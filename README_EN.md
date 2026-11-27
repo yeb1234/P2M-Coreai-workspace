@@ -1,0 +1,193 @@
+<p align="center">
+  <img src="docs/assets/brand/p2-mark.png" width="84" alt="P2 Lingjing Workbench logo">
+</p>
+
+<h1 align="center">P2 · Lingjing Workbench</h1>
+
+<p align="center">
+  <strong>A local-first learning workspace that brings videos, notes, tasks, calendar, focus and an AI assistant into one place.</strong><br>
+  Video learning · learning paths · time management · governed agent · standalone transcription console · Lite
+</p>
+
+<p align="center">
+  <a href="README.md">中文主页</a> · <a href="docs/2026-11-15-3.0-architecture.md">Architecture</a> · <a href="docs/README.md">Documentation</a>
+</p>
+
+![P2 runtime architecture](docs/assets/architecture.svg)
+
+## Overview
+
+P2 is not another course bookmark manager. It brings local videos, subtitles, notes, tasks, calendar, Pomodoro, time tracking and an AI assistant into one workspace, then turns subtitles and semantic chunks into searchable, citable learning evidence. Learning paths are bound to videos that actually exist in the library.
+
+The current line is **P2 7.2**. One repository ships four modes:
+
+| Mode | Default entry | Purpose |
+|---|---|---|
+| **P2 7.2 Media** | `80` / `12302` | Main site: video browsing, subtitle reading, search, notes, workspace, learning paths and the AI assistant |
+| **P2 7.2 Transcribe** | `127.0.0.1:12703` | Local control console: scan video folders, batch transcribe / summarize, pause the queue and inspect workers |
+| **P2 7.2 Lite** | `12305` / `12705` | 2 GB lightweight profile: keeps the agent, questions, notes, tasks and calendar; drops video, vectors and workers |
+| **P2 7.2 Lite Demo** | `12306` / `12706` | Separate demo database with seeded sample data; the login page is prefilled with `demo / P2Demo2026` |
+
+When P5 and P6 run on the same host, Lite uses `12315` / `12715` and Lite Demo uses `12316` / `12716`. These overrides belong in each profile's local `.env`, not in the shared Compose defaults.
+
+Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271 (100% vector coverage); `subtitle_segments` 5,667,374; 14,160 videos have subtitles.
+
+## Screens
+
+<p align="center">
+  <img src="docs/demo/assets/01-dashboard.png" width="49%" alt="Workspace with tasks, calendar, Pomodoro and recent notes">
+  <img src="docs/demo/assets/02-video-library.png" width="49%" alt="IT video library with folder navigation and continue watching">
+</p>
+
+<p align="center">
+  <img src="docs/demo/assets/03-learning-path.png" width="49%" alt="Learning path with goals, weekly time and real video steps">
+  <img src="docs/demo/assets/04-chat-history.png" width="49%" alt="Lingjing assistant with conversation history and learning suggestions">
+</p>
+
+## Capabilities
+
+- **Video learning**: local library, folder navigation, continue watching, subtitle reading and AI summaries. Search has two modes: title / folder and subtitle content. The main site reads existing subtitles and summaries; it does not scan or transcribe.
+- **Learning paths**: generate a step-by-step path from profile, target role, deadline and weekly time. Every step points to a real video in the library, can be opened directly, and exposes progress to the chat agent.
+- **Learning trail**: levels, weekly comparison, streaks, achievement badges and a 90-day heatmap.
+- **Daily workspace**: tasks, month / week calendar, Pomodoro, time center, sticky notes and Markdown notes; the left plugin rail expands by workflow.
+- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Thirteen governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling and Todo creation.
+- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local models and OpenAI-compatible external models can switch on a fallback policy without changing tool contracts or permissions.
+- **Confirmable, reversible writes**: saving a note, calendar event or Todo opens a LangGraph `interrupt` confirmation card. Nothing is written before confirmation; at most one write action is allowed per turn, followed by a receipt and an undo entry in the message.
+- **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search and video-level metadata, then fuses and reranks with weighted RRF.
+- **Configuration and governance**: seven configuration assets—prompts, retrieval, vectors, LLM routing, database policy and tool governance—live in a PostgreSQL-native version store with commit, branch, tag, diff, merge, rollback, release and audit.
+- **Lite / Lite Demo**: an independent profile that does not import the video, category, AI job, retrieval, learning path, watch event or ops route groups; it creates no vector tables and starts no video scan or embedding warm-up, making it suitable for a 2 GB shared data plane.
+
+## Architecture
+
+The frontend is a React single-page application. Nginx serves the static assets and proxies `/api` to FastAPI on the same origin. The backend owns authentication, business APIs, SSE, agent orchestration, the Ops control plane and MCP. PostgreSQL 17 with pgvector stores both business data and vectors. Redis and RQ run asynchronous jobs; workers transcribe, chunk, embed, summarize and generate thumbnails. Model access supports a local LM Studio endpoint and OpenAI-compatible external providers, with timeout, retry, budget and circuit-breaker policies.
+
+| Component | Responsibility |
+|---|---|
+| `frontend` | React 19 + Vite; pages, plugins, state and API client; Nginx static hosting and `/api` proxy |
+| `backend` | FastAPI; JWT / multi-user identity, business APIs, SSE, agent, MCP, Ops API and health probes |
+| `postgres` | PostgreSQL 17 + pgvector; videos, subtitles, semantic chunks and vectors, notes, tasks, calendar, memory, jobs and audit |
+| `redis` | Redis 7 + RQ; `ai_jobs` / `background` queues, cache, pause and retry state |
+| `worker` | `SimpleWorker` reusing the backend image; transcription, chunking, embeddings, summaries and thumbnails |
+| Model channel | LM Studio / OpenAI-compatible; local first, external fallback |
+
+**P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See [docs/2026-11-15-3.0-architecture.md](docs/2026-11-15-3.0-architecture.md) and [docs/2026-11-20-p2-7.2-media-split.md](docs/2026-11-20-p2-7.2-media-split.md) for request flows, retrieval strategy and deployment details.
+
+## Stack
+
+- **Frontend**: React 19.2, TypeScript ~6.0, Vite 8, react-router-dom 7 (HashRouter), Tailwind CSS 3.4, lucide-react, Zustand 5, IndexedDB / Dexie 4.
+- **Backend**: FastAPI 0.115, SQLAlchemy 2.0.36, Alembic 1.13.3, psycopg3, pgvector, Pydantic 2.9, PyJWT 2.9.
+- **Agent / LLM**: langchain-core 1.x, langchain-openai 1.x, langgraph 1.x, LM Studio or an OpenAI-compatible API.
+- **Data / queue**: PostgreSQL 17 + pgvector, Redis 7, RQ 1.16.
+- **Video / AI**: ffmpeg, Faster-Whisper 1.0.3, whisper.cpp.
+- **Tests**: Vitest 4, jsdom, Playwright 1.57; pytest for the backend.
+
+## Quick start
+
+Prerequisites: Docker Desktop or Docker Engine with Compose, plus at least one `.env` file.
+
+```bash
+cp .env.example .env
+# Fill POSTGRES_PASSWORD and JWT_SECRET (at least 32 characters).
+# Add EXTERNAL_LLM_API_KEY only when using an external LLM.
+```
+
+On Windows, open `ops\start.bat` and choose:
+
+- `[1]` Full stack: postgres + redis + backend + worker + frontend (use this for transcription and indexing)
+- `[2]` Web only: postgres + redis + backend + frontend, without a worker
+- `[7]` Stop everything, keeping data volumes
+
+From a WSL, macOS or Linux shell:
+
+```bash
+./ops/start.sh            # full stack, including the AI worker
+./ops/start.sh web        # web only, no worker
+./ops/start.sh stop       # stop everything, keep data volumes
+./ops/start.sh status     # container status and probes
+```
+
+Or use Compose directly:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml up -d
+```
+
+Then open `http://localhost` or `http://localhost:12302`. For troubleshooting and the development loop, see [docs/run.md](docs/run.md).
+
+## Ports
+
+Ports follow `<service prefix><two-digit project number>`; P2 uses the `02` suffix.
+
+| Port | Purpose |
+|---|---|
+| `80` / `12302` | P2 Media web UI; Nginx static site and `/api` proxy |
+| `127.0.0.1:12402` | Backend API loopback; external traffic goes through `http://localhost/api` |
+| `127.0.0.1:12502` | PostgreSQL; loopback only |
+| `127.0.0.1:12602` | Redis; loopback only |
+| `127.0.0.1:12702` | Read-only pipeline monitor |
+| `127.0.0.1:12703` | P2 Transcribe console |
+| `12322` | Vite dev server; `/api` proxied to `12302` |
+| `12305` / `12705` | P2 Lite frontend / API |
+| `12306` / `12706` | P2 Lite Demo frontend / API |
+
+The `worker` publishes no host port. The backend listens on `8000` inside the container and is mapped only to loopback `12402` on the host.
+
+## Repository layout
+
+```text
+SiteYeb/
+  frontend/             React app, pages, plugins, state, contract tests and e2e
+  backend/              FastAPI app, agent, retrieval, migrations and pytest
+  configs/              prompts and retrieval / vector / LLM / database / tool governance settings
+  infra/                main Compose, Lite / Demo, Nginx, HTTPS / GPU / cloud deployment
+  ops/                  start, stop, diagnostics, logs and backup scripts
+  artifacts/            demos, monitors and design assets
+  data/                 video library, models, logs and caches (not tracked by default)
+  docs/                 architecture, releases, troubleshooting, operations and showcase assets
+    assets/             README architecture and brand mark
+    demo/assets/        README screenshots and demo recordings
+```
+
+## Tests and build
+
+```bash
+cd frontend
+npm test
+npm run build
+npm run test:e2e
+
+cd ../backend
+python -m compileall app
+pytest
+```
+
+Current P2 7.2 baseline: 52 frontend files / 406 test cases; 99 backend tests; Media and Lite / Demo builds at 2,700 modules. Lite with four concurrent agents peaks at about 189.8 MiB (backend 177.7 + frontend 12.1).
+
+## Operations and troubleshooting
+
+- **Configuration asset registry**: Settings → Configuration Assets, or `/asset-registry.html`. Seven text assets support editing, commit, branch, tag, diff, merge, rollback, release and audit. Secrets still come only from `.env`.
+- **MCP**: `POST /api/mcp`, JSON-RPC 2.0, using the same login session as the site. The Lite profile filters the tool list to its capability boundary.
+- **Read-only diagnostics**: `bash ops/scripts/diagnose.sh` reports container state, probes, PostgreSQL lock waits, worker registration, Nginx errors and recent logs.
+- **Per-request logs**: `bash ops/scripts/logq.sh req <request_id>`; aggregate errors with `logq.sh errors --since 1h`.
+
+## Documentation
+
+- [Documentation index](docs/README.md)
+- [Runbook](docs/run.md)
+- [Docker and container layout](docs/docker.md)
+- [Deployment](docs/deploy.md)
+- [Testing workflow](docs/testing-workflow.md)
+- [MCP and note AI](docs/mcp.md)
+- [Performance notes](docs/PERFORMANCE.md)
+- [Bugfix log](docs/BUGFIXES.md)
+- [Changelog](CHANGELOG.md)
+
+## Scope
+
+P2 is currently an internal tool for individuals, families and small teams on a trusted LAN, not a turnkey public SaaS. Before exposing it to the internet, add HTTPS, access control, account and permission policy, backups, video-folder isolation, and quotas, logging and audit for AI calls.
+
+> Historical note: the root `README_cn.md` is an older Chinese copy from 2026-11-20, retained for compatibility with old links. This `README_EN.md` is the English entry point; the Chinese `README.md` is the source of truth.
+
+## License
+
+MIT

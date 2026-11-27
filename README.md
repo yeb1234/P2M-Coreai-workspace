@@ -10,10 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.md">文档索引</a> ·
-  <a href="docs/2026-11-20-p2-7.2-media-split.md">7.2 产品线</a> ·
-  <a href="docs/run.md">运行说明</a> ·
-  <a href="CHANGELOG.md">更新日志</a>
+  中文 · <a href="README_EN.md">English</a> ·
+  <a href="docs/2026-11-15-3.0-architecture.md">架构说明</a> ·
+  <a href="docs/README.md">文档索引</a>
 </p>
 
 ![P2 运行时架构](docs/assets/architecture.svg)
