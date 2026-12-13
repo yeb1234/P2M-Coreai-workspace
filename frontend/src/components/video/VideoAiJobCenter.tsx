@@ -505,9 +505,9 @@ export function VideoAiJobCenter({
                 </p>
                 {skippedSummary && <p className="truncate">跳过原因：{skippedSummary}</p>}
                 {batchPreview.skipped_items.length > 0 && (
-                  <div className="mt-1 space-y-0.5">
+                  <div className="mt-1 space-y-0.5" data-testid="batch-skipped-items">
                     {batchPreview.skipped_items.slice(0, 3).map((item) => (
-                      <p key={`${item.video_id}-${item.reason}`} className="truncate" title={item.title}>
+                      <p key={`${item.video_id}-${item.reason}`} className="truncate" title={item.title} data-testid="batch-skipped-item">
                         {skipReasonLabel(item.reason)}：{item.title}
                       </p>
                     ))}

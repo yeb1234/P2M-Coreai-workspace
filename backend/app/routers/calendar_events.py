@@ -8,11 +8,13 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.models import CalendarEvent, User
 from app.schemas import CalendarEventCreate, CalendarEventListOut, CalendarEventOut, CalendarEventUpdate
+from app.services.api_cache import cached_api, invalidate_api_cache
 
 router = APIRouter(prefix="/api/calendar-events", tags=["calendar-events"])
 
 
 @router.get("", response_model=CalendarEventListOut)
+@cached_api("calendar", ttl=15)
 def list_calendar_events(
     start: str | None = None,
     end: str | None = None,
@@ -29,6 +31,7 @@ def list_calendar_events(
 
 
 @router.post("", response_model=CalendarEventOut, status_code=status.HTTP_201_CREATED)
+@invalidate_api_cache("calendar")
 def create_calendar_event(
     body: CalendarEventCreate,
     user: User = Depends(get_current_user),
@@ -57,6 +60,7 @@ def create_calendar_event(
 
 
 @router.patch("/{event_id}", response_model=CalendarEventOut)
+@invalidate_api_cache("calendar")
 def update_calendar_event(
     event_id: str,
     body: CalendarEventUpdate,
@@ -83,6 +87,7 @@ def update_calendar_event(
 
 
 @router.delete("/{event_id}")
+@invalidate_api_cache("calendar")
 def delete_calendar_event(
     event_id: str,
     user: User = Depends(get_current_user),
@@ -101,6 +106,7 @@ def delete_calendar_event(
 
 
 @router.delete("")
+@invalidate_api_cache("calendar")
 def clear_calendar_events(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

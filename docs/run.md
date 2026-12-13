@@ -1,6 +1,6 @@
 # 怎么把服务跑起来
 
-> 状态：事实已核实（核对基线 2026-11-21，7.0 monorepo）
+> 状态：事实已核实（基线 2026-11-21，7.0 monorepo；2026-11-30 复核端口表与开发备注）
 
 这份文档回答两个问题：**为什么启动方式和以前不一样了**，以及**本机/服务器上分别怎么起、起完看哪里**。容器组成、镜像、卷的口径见 `docs/docker.md`。
 
@@ -47,13 +47,13 @@
 
 | 端口 | 服务 | 绑定 | 说明 | 依据 |
 |---|---|---|---|---|
-| `12302` | frontend:80 | — | 浏览器入口，`WEB_PORT` 默认 12302；另占裸 80 | `docker-compose.yml:407-408` |
+| `12302` | frontend:80 | — | 浏览器入口，`WEB_PORT` 默认 12302；另占裸 80 | `docker-compose.yml:500-501` |
 | `12402` | backend:8000 | 只绑 `127.0.0.1` | API 回环口，供宿主调试；对外访问仍走 nginx `/api` | `docker-compose.yml:134-135` |
-| `11112` | — | — | 已作废（2026-11-16 起换号，后端 API 见 12402） | `docker-compose.yml:3,135` |
+| `11112` | — | — | 已作废（2026-11-16 起换号，后端 API 见 12402），旧注释不要再照抄 | `docs/README.md` 端口表 |
 | `12322` | Vite dev | `127.0.0.1` | dev = 12302 + 20，代理到 `127.0.0.1:12302` | `vite.config.ts:12,16`；`playwright.config.ts:12,17` |
 | `12502` | postgres:5432 | 只绑 `127.0.0.1` | `POSTGRES_PORT` 可覆盖 | `docker-compose.yml:75` |
 | `12602` | redis:6379 | 只绑 `127.0.0.1` | `REDIS_PORT` 可覆盖 | `docker-compose.yml:107` |
-| 监控段 | — | — | 未分配；旧 11162 作废 | `docker-compose.yml:6` |
+| `12702` | 只读看板 | `127.0.0.1` | 独立进程 `artifacts/pipeline-monitor/monitor_server.py`，不在 compose；旧 11162 作废 | `docker-compose.yml:6`；`monitor_server.py:35` |
 
 起完访问：`http://localhost:12302`（或 `http://localhost`）。API 路径同源 `/api`；本机直连后端调试用 `http://127.0.0.1:12402`，公网不经过这个口。
 
@@ -68,9 +68,9 @@ curl -s http://localhost/ready     # database / vectors / transactions / embeddi
 
 ## 四、本机开发（非默认路径）
 
-- 后端：venv 下 `uvicorn app.main:app --port 8100 --reload`（`README_cn.md:72` 口径；本次未复核 venv 启动命令）。
+- 后端：venv 下 `uvicorn app.main:app --port 8100 --reload`（旧版 README 的写法，2026-11-30 复核时已无对应段落，未实跑；日常启动以 `ops/start` 起容器为准）。
 - 前端：`cd frontend && npm run dev`，Vite 端口 12322，`/api` 代理到 `127.0.0.1:12302`，不需要再单独配 `VITE_API_BASE_URL`。
-- embedding：本机跑 LM Studio 等兼容服务时，容器侧用 `EMBEDDING_BASE_URL_DOCKER=http://host.docker.internal:1234/v1`（`docker-compose.yml:164`；`.env.example:100`）。
+- embedding：本机跑 LM Studio 等兼容服务时，容器侧用 `EMBEDDING_BASE_URL_DOCKER=http://host.docker.internal:1234/v1`（`docker-compose.yml:167`；`.env.example:115`）。
 
 ## 五、当前数据基线（2026-11-20 口径）
 
@@ -90,7 +90,6 @@ curl -s http://localhost/ready     # database / vectors / transactions / embeddi
 - 转写一直排队：看第 4 段 worker 注册数（正常 1；0 没有消费者，2+ 是重复 worker）。
 - 接口 500 但日志没细节：`bash ops/scripts/logq.sh errors`，再按 `request_id` 用 `logq.sh req <id>` 拉全量；日志口径见 `docs/logging.md`。
 
-## 待用户确认
+## 已知未复核项
 
-- `start.bat:125,143` 与 `start.sh:31,80` 已改用 compose 生成名 `p2-siteyeb-backend-1` 取日志/探针状态。
-- 本机后端 8100 启动命令来自 `README_cn.md`，本次没有在 venv 里实跑复核。
+- 本机 venv 后端启动命令（`--port 8100`）未实跑；日常启动以 `ops/start` 起容器为准。

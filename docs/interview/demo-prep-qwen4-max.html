@@ -1,0 +1,161 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>P2 演示作战手册 · qwen4-max 标注版</title><style>
+:root{--bg:#0C0F12;--panel:#14181D;--panel2:#1B2128;--ink:#E8EAED;--muted:#9AA3AD;--line:#2A313A;--green:#46E08C;--green-soft:rgba(70,224,140,.12);--amber:#F5B841;--amber-soft:rgba(245,184,65,.12);--red:#F0655A;--red-soft:rgba(240,101,90,.12);--mono:ui-monospace,'SF Mono','Cascadia Code',Consolas,'Courier New',monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font:15px/1.65 -apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:var(--mono)}
+.topbar{position:sticky;top:0;z-index:50;background:rgba(12,15,18,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.topbar .in{max-width:1100px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:14px}
+.brand{font-weight:800;font-size:15px}
+.brand small{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;color:var(--muted);font-weight:400}
+.internal{margin-left:auto;font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--red);border:1.5px solid var(--red);border-radius:4px;padding:4px 10px;transform:rotate(-2deg)}
+.icon-btn{appearance:none;background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:15px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 24px}
+.hero{padding:40px 0 28px;display:grid;grid-template-columns:1.1fr .9fr;gap:32px;align-items:center}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:.16em;color:var(--green);margin-bottom:10px}
+h1{font-size:34px;font-weight:800;line-height:1.2;margin-bottom:12px}
+.hero p{color:var(--muted);font-size:15px}
+.console{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.console-top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--muted);margin-bottom:8px}
+.console-top em{font-style:normal;color:var(--green)}
+.clock{font-family:var(--mono);font-size:64px;font-weight:700;letter-spacing:.02em;text-align:center;color:var(--ink);line-height:1.1}
+.clock.warn{color:var(--amber)}.clock.danger{color:var(--red)}
+.scene-now{text-align:center;font-size:13.5px;color:var(--amber);margin:6px 0 14px;min-height:22px}
+.segbar{display:flex;gap:3px;margin-bottom:16px}
+.segbar i{flex:1;height:5px;background:var(--panel2);border-radius:99px}
+.segbar i.done{background:var(--green)}.segbar i.now{background:var(--amber)}
+.console-actions{display:flex;gap:8px}
+.console-actions button{appearance:none;font:inherit;font-weight:700;font-size:13.5px;border-radius:8px;padding:9px 0;cursor:pointer;flex:1;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}
+.console-actions button.main{background:var(--green);color:#0C0F12;border-color:var(--green)}
+.sec{padding:36px 0;border-top:1px solid var(--line)}
+h2{font-size:22px;font-weight:800;margin-bottom:6px}
+.sub{color:var(--muted);font-size:14px;margin-bottom:22px}
+.check-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:20px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0}
+.check-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.check-top b{font-size:15px}.check-top span{font-family:var(--mono);font-size:13px;color:var(--green)}
+.check{display:flex;gap:10px;align-items:flex-start;padding:7px 6px;border-radius:8px;cursor:pointer;font-size:13.5px}
+.check:hover{background:var(--panel2)}
+.check input{width:15px;height:15px;margin:3px 0 0;accent-color:var(--green);cursor:pointer;flex:none}
+.check input:checked+span{text-decoration:line-through;color:var(--muted)}
+.check-progress{height:5px;background:var(--panel2);border-radius:99px;margin:12px 0;overflow:hidden}
+.check-progress i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+.check-reset{appearance:none;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:12px;padding:6px 12px;border-radius:8px;cursor:pointer}
+.check-reset:hover{color:var(--red);border-color:var(--red)}
+.cmds{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px;color:var(--green);white-space:pre-wrap;word-break:break-all;margin-bottom:12px}
+.cmd-hint{font-size:12.5px;color:var(--muted)}
+.route-switch{display:flex;gap:8px;margin-bottom:18px}
+.route-switch button{appearance:none;font:inherit;font-family:var(--mono);font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:99px;padding:7px 18px;cursor:pointer}
+.route-switch button.on{border-color:var(--green);color:var(--green);background:var(--green-soft)}
+.route-note{display:none;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--green);border-radius:10px;padding:14px 18px;font-size:13.5px;margin-bottom:20px}
+.route-note.show{display:block}
+.scene{display:grid;grid-template-columns:90px 1fr;gap:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+.scene .tc{font-family:var(--mono)}
+.scene .tc .t{font-size:17px;font-weight:700;color:var(--green)}
+.scene .tc .d{font-size:11.5px;color:var(--muted)}
+.scene h3{font-size:16.5px;margin-bottom:8px}
+.scene ol{margin:0 0 10px 18px;font-size:13.5px;color:var(--ink)}
+.scene ol li{margin-bottom:3px}
+.say{border-left:3px solid var(--amber);background:var(--amber-soft);padding:8px 12px;border-radius:0 6px 6px 0;font-size:13.5px;margin-bottom:8px}
+.ev{font-family:var(--mono);font-size:12px;color:var(--muted);margin-bottom:4px}
+.dont{font-family:var(--mono);font-size:12px;color:var(--red)}
+.qa-tools{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+.qa-tools input{flex:1;font:inherit;font-size:14px;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 14px}
+.qa-tools input:focus{outline:none;border-color:var(--green)}
+.qa-tools span{font-family:var(--mono);font-size:12.5px;color:var(--muted);white-space:nowrap}
+.qa{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:8px;overflow:hidden}
+.qa summary{cursor:pointer;padding:13px 16px;font-size:14px;font-weight:700;list-style:none;display:flex;gap:10px;align-items:center}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary .cat{font-family:var(--mono);font-size:10.5px;color:var(--green);border:1px solid var(--line);border-radius:4px;padding:2px 7px;flex:none}
+.qa summary::after{content:'+';margin-left:auto;color:var(--muted);font-family:var(--mono)}
+.qa[open] summary::after{content:'−'}
+.qa .a{padding:0 16px 14px;font-size:13.5px;color:var(--muted)}
+.traptable{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.traptable th{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--muted)}
+.traptable td{padding:9px 14px;border-bottom:1px solid var(--line)}
+.traptable tr:last-child td{border-bottom:0}
+.traptable .bad{color:var(--red);font-family:var(--mono)}
+.traptable .good{color:var(--green);font-family:var(--mono)}
+.falls{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fall{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;padding:16px}
+.fall .t{font-weight:700;font-size:14.5px;margin-bottom:6px}
+.fall p{font-size:13px;color:var(--muted)}
+.close-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px}
+.close-line{font-size:18px;font-weight:800;border-left:4px solid var(--green);padding-left:14px;margin-bottom:18px}
+.close-steps{list-style:none;display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.close-steps li{font-size:13.5px;padding-left:26px;position:relative}
+.close-steps li::before{content:attr(data-n);position:absolute;left:0;font-family:var(--mono);color:var(--green);font-weight:700}
+.redlines{display:flex;gap:8px;flex-wrap:wrap}
+.redlines span{font-family:var(--mono);font-size:12px;color:var(--red);border:1px solid var(--red);border-radius:99px;padding:5px 12px}
+.foot{border-top:1px solid var(--line);margin-top:36px;padding:20px 0 60px;font-family:var(--mono);font-size:11.5px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+@media (max-width:860px){.hero,.check-grid,.falls{grid-template-columns:1fr}.clock{font-size:52px}h1{font-size:27px}.scene{grid-template-columns:70px 1fr}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.check-progress i{transition:none}}
+@media print{body{background:#fff;color:#111}.topbar,.console-actions,.route-switch,.qa-tools,.check-reset,.icon-btn{display:none!important}.panel,.scene,.qa,.fall,.close-card,.console{background:#fff;border-color:#ccc;box-shadow:none}.clock,.scene .tc .t{color:#111}.say{background:#f5f5f5}.qa .a,.sub,.cmd-hint{color:#444}.route-note{display:block!important}.sec{break-inside:avoid}}
+</style></head><body>
+<div class="topbar"><div class="in"><div class="brand">P2 演示作战手册<small>INTERNAL RUNBOOK · 不投屏 · QWEN4-MAX</small></div><span class="internal">INTERNAL</span><button class="icon-btn" id="printBtn" type="button" title="打印 / 存 PDF" aria-label="打印">⎙</button></div></div>
+<div class="wrap">
+<div class="hero"><div><div class="kicker">DEMO BRIEFING · 8 MIN</div><h1>八分钟，把 P2 演示成一条证据链</h1><p>这页只给自己看：每个时间点手上做什么、嘴上留哪句、被追问时拿哪条证据。开场先给失败，收尾把边界留在桌面上。</p></div>
+<div class="console"><div class="console-top"><span>DEMO TIMER</span><em id="timerState">READY</em></div><div class="clock" id="clock">08:00</div><div class="scene-now" id="sceneNow"></div><div class="segbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="console-actions"><button type="button" class="main" id="startBtn">开始</button><button type="button" id="pauseBtn">暂停</button><button type="button" id="resetBtn">重置</button></div></div></div>
+<section class="sec" id="preflight"><div class="kicker">PRE-FLIGHT · T-10 MIN</div><h2>开场前 10 分钟，只查会翻车的东西</h2><p class="sub">检查单存本地，刷新不丢。</p>
+<div class="check-grid"><div class="panel"><div class="check-top"><b>起飞检查单</b><span id="checkCount">0 / 10</span></div><div id="checkList"><label class="check"><input type="checkbox" data-i="0"><span>五个容器都在：frontend / backend / worker / postgres / redis</span></label><label class="check"><input type="checkbox" data-i="1"><span>后端 /health 返回 200</span></label><label class="check"><input type="checkbox" data-i="2"><span>前端 localhost:12302 能打开，不是 502</span></label><label class="check"><input type="checkbox" data-i="3"><span>用 demo 账号登录，不用真实账号</span></label><label class="check"><input type="checkbox" data-i="4"><span>浏览器只留 4 个标签：工作台 / IT视频站 / 学习路径 / 演示页</span></label><label class="check"><input type="checkbox" data-i="5"><span>关掉微信、邮件和带 API Key 的终端</span></label><label class="check"><input type="checkbox" data-i="6"><span>任务中心没有失败任务</span></label><label class="check"><input type="checkbox" data-i="7"><span>分辨率 1920×1080，浏览器 100% 缩放</span></label><label class="check"><input type="checkbox" data-i="8"><span>演示页图片不裂、检索按钮能点</span></label><label class="check"><input type="checkbox" data-i="9"><span>手机静音，录屏软件选对窗口</span></label></div><div class="check-progress"><i id="checkBar"></i></div><button class="check-reset" type="button" id="checkReset">重置检查单</button></div>
+<div class="panel"><div class="check-top"><b>三条命令，够用了</b></div><div class="cmds">docker compose -f docker-compose.yml ps
+curl.exe -s http://127.0.0.1:12402/health
+curl.exe -s -o NUL -w "%{http_code}" http://localhost:12302</div><p class="cmd-hint">健康检查看 status 和数据库探针，别只看容器 Up；前端 200 不代表 API 通，再发一句话确认 SSE。</p></div></div></section>
+<section class="sec" id="route"><div class="kicker">TIMELINE · 8 SCENES</div><h2>一条时间轴，八个场景</h2><p class="sub">先选路线，再按时间轴走。</p>
+<div class="route-switch"><button type="button" data-route="8" class="on">8 分钟</button><button type="button" data-route="3">3 分钟</button><button type="button" data-route="1">60 秒</button></div>
+<div class="route-note show" data-route-panel="8">按完整时间轴走：开场先给失败，中段只讲三个证据，最后把边界留在桌面上。</div>
+<div class="route-note" data-route-panel="3">0:00–0:30 三个失败；0:30–1:20 架构+检索自指；1:20–2:10 工作台+路径；2:10–2:40 任务恢复；2:40–3:00 边界。</div>
+<div class="route-note" data-route-panel="1">1.4 万条视频的学习站：中文检索从 0 命中修到 3–32ms，向量 26 秒修到 6–25ms，三路 RRF 能命中库里讲 RRF 的课，路径每步绑真实视频。腾讯云是轻量 demo，不假装 GPU 转写。</div>
+<div class="scene"><div class="tc"><div class="t">00:00</div><div class="d">40s</div></div><div><h3>开场：先给失败</h3><ol><li>停在演示页首屏，指三个失败</li><li>先让 0 命中、26 秒、8,770 进画面</li></ol><div class="say">“这一版不是把页面做漂亮，是把三个失败修到能验证。”</div><div class="ev">证据 · 0→3–32ms；26s→6–25ms</div><div class="dont">别说 · 全量评测通过</div></div></div><div class="scene"><div class="tc"><div class="t">00:40</div><div class="d">70s</div></div><div><h3>工作台 + 小助手</h3><ol><li>滚到工作台截图，指右侧小助手</li><li>真机点一条回答里的课程链接</li></ol><div class="say">“回答里的课程名来自检索，点进去是真实条目。”</div><div class="ev">证据 · 32 页面 / 5 插件 / 历史带主题+#id</div><div class="dont">别说 · 「29 页面」「13 工具」</div></div></div><div class="scene"><div class="tc"><div class="t">01:50</div><div class="d">90s</div></div><div><h3>检索：三路 + 自指</h3><ol><li>切四个通道，跑一次融合 trace</li><li>讲自指：查 RRF 命中讲 RRF 的课</li></ol><div class="say">“查「RRF 融合重排」，命中的正是库里讲 RRF 的那门课。”</div><div class="ev">证据 · 权重 0.8/1.2/1.5；K=60；1.2s→157ms</div><div class="dont">别说 · 「18/18 是全量 benchmark」</div></div></div><div class="scene"><div class="tc"><div class="t">03:20</div><div class="d">50s</div></div><div><h3>学习路径</h3><ol><li>指路径 4/7 步</li><li>每步点开是真实视频</li></ol><div class="say">“每一步都绑真实视频，进度来自播放行为。”</div><div class="ev">证据 · 4/7 步可执行；进度来自播放</div><div class="dont">别说 · 「路径是模型编的」</div></div></div><div class="scene"><div class="tc"><div class="t">04:10</div><div class="d">50s</div></div><div><h3>四层记忆</h3><ol><li>讲 L1 原始 / L2 摘要 / L3 长期 / L4 档案</li><li>主动说 4 条缺陷未修</li></ol><div class="say">“四层各有失败模式，4 条缺陷排下一版。”</div><div class="ev">证据 · L2 超 24 条压缩留 10 条</div><div class="dont">别说 · 「记忆已解决」</div></div></div><div class="scene"><div class="tc"><div class="t">05:00</div><div class="d">80s</div></div><div><h3>任务恢复</h3><ol><li>打开任务中心</li><li>讲 DB / RQ 双向校对</li></ol><div class="say">“worker 崩了，状态自己回来，不会永远 queued。”</div><div class="ev">证据 · DB/RQ 双向校对；崩溃自愈</div><div class="dont">别说 · 「任务不会失败」</div></div></div><div class="scene"><div class="tc"><div class="t">06:20</div><div class="d">70s</div></div><div><h3>形态 + 架构</h3><ol><li>指四种形态与五服务链</li><li>主动说腾讯云是预置数据</li></ol><div class="say">“一套代码四种形态；腾讯云是轻量演示，不假装 GPU 转写。”</div><div class="ev">证据 · Media/Transcribe/Lite/Lite Demo</div><div class="dont">别说 · 等人拆穿腾讯云</div></div></div><div class="scene"><div class="tc"><div class="t">07:30</div><div class="d">30s</div></div><div><h3>边界收尾</h3><ol><li>停在边界区</li><li>留一句收尾</li></ol><div class="say">“能验证的写进页面，不能验证的写在边界里。”</div><div class="ev">证据 · 单租户无 RLS；无 API 集成测试</div><div class="dont">别说 · 「全部完成」</div></div></div></section>
+<section class="sec" id="qa"><div class="kicker">Q&amp;A · 16</div><h2>被追问时，拿哪条证据</h2><p class="sub">搜索关键词定位追问。</p>
+<div class="qa-tools"><input id="qaSearch" type="search" placeholder="搜索追问，如 Milvus / 记忆 / RQ" aria-label="搜索追问"><span id="qaCount">16 / 16</span></div><details class="qa"><summary><span class="cat">架构</span>为什么不用 Milvus？</summary><div class="a">问题不只在向量库，SQLite 15GB 单写锁也在拖后腿。Milvus 还要 etcd+MinIO，两套系统两份备份。当前规模 PG+pgvector HNSW 够，运维两套变一套；千万级或多租户再考虑。</div></details><details class="qa"><summary><span class="cat">检索</span>RRF 权重怎么定的？</summary><div class="a">按通路可靠性给初值，再用小评测调：词法 0.8、向量 1.2、元数据 1.5。这不是全量 benchmark，18/18 只是 6 条查询的快照。</div></details><details class="qa"><summary><span class="cat">检索</span>中文原来为什么 0 命中？</summary><div class="a">旧实现是 SQLite FTS5，unicode61 分词器对中文几乎不切词。换 PostgreSQL pg_trgm+ILIKE 后中文稳定命中，延迟 3–32ms。</div></details><details class="qa"><summary><span class="cat">检索</span>元数据权重为什么最高？</summary><div class="a">路径只能证明「这门课对」，不能证明「这一节对」。一个视频最多贡献 1 条 meta 候选，不挤占内容通道，最终仍低于 rerank。</div></details><details class="qa"><summary><span class="cat">检索</span>pgvector 不如专用向量库吧？</summary><div class="a">承认边界：当前 9.8 万块、千万级以下。先保业务库和向量库一致，再谈极限 QPS。</div></details><details class="qa"><summary><span class="cat">记忆</span>摘要怎么防覆盖？</summary><div class="a">summary_upto_message_id 乐观锁防并发覆盖；超 24 条压缩，保留最近 10 条。</div></details><details class="qa"><summary><span class="cat">记忆</span>记忆缺陷为什么不修？</summary><div class="a">4 条已知缺陷（召回/去重/TTL）排进下一版；这一版先保任务恢复与检索正确性。</div></details><details class="qa"><summary><span class="cat">任务</span>任务恢复怎么做的？</summary><div class="a">DB 与 RQ 双向校对；worker 崩溃后状态自愈，不会永远 queued。</div></details><details class="qa"><summary><span class="cat">任务</span>为什么用 RQ 不用 Celery？</summary><div class="a">单机小规模，RQ 依赖少、代码可读；Redis 已有，不需要 Celery 的路由复杂度。</div></details><details class="qa"><summary><span class="cat">架构</span>HITL 怎么实现？</summary><div class="a">LangGraph interrupt 弹确认卡；每轮最多 1 个写动作；agent_actions 可从 applied 撤回为 undone。</div></details><details class="qa"><summary><span class="cat">边界</span>多租户安全吗？</summary><div class="a">单租户多用户，应用层 user_id/scope 隔离，无 tenant_id、无 RLS。不声称多租户安全。</div></details><details class="qa"><summary><span class="cat">边界</span>测试覆盖怎么样？</summary><div class="a">后端 134 passed / 1 deselected service 单测、前端 55 文件 428 用例；无 API 级集成测试，是明确缺口。</div></details><details class="qa"><summary><span class="cat">边界</span>腾讯云版是真的吗？</summary><div class="a">预置数据的轻量演示，不声称真实 GPU 转写；真实批量入队尚未跑完一条新转写。</div></details><details class="qa"><summary><span class="cat">产品</span>转写为什么独立进程？</summary><div class="a">7.2 拆分：Media 主站去转写，Transcribe 独立控制台 12703，重负载不拖垮主站。</div></details><details class="qa"><summary><span class="cat">产品</span>Lite 和完整版差多少？</summary><div class="a">Lite 15 页 vs 完整 29+3；同一代码库按 profile 裁剪，2GB 内存验收口径。</div></details><details class="qa"><summary><span class="cat">产品</span>这项目是不是玩具？</summary><div class="a">用三个失败→修复→验证的链条回答：1.4 万条真实数据、可复现的检索与恢复，边界全部写在页面上。</div></details></section>
+<section class="sec" id="traps"><div class="kicker">NUMBERS · 口径</div><h2>数字口径，说错就是翻车</h2><p class="sub">左列是雷，右列是现行基线。</p>
+<table class="traptable"><thead><tr><th>别说</th><th>要说</th></tr></thead><tbody><tr><td class="bad">14,327</td><td class="good">14,380</td></tr><tr><td class="bad">359 万</td><td class="good">5,667,374</td></tr><tr><td class="bad">60,259</td><td class="good">98,271</td></tr><tr><td class="bad">13 个工具</td><td class="good">18 个工具</td></tr><tr><td class="bad">29 个页面</td><td class="good">32 个页面</td></tr><tr><td class="bad">18/18 全量 benchmark</td><td class="good">仅 6 条查询快照</td></tr><tr><td class="bad">多租户安全</td><td class="good">单租户，无 RLS</td></tr><tr><td class="bad">腾讯云真实转写</td><td class="good">预置数据轻量演示</td></tr><tr><td class="bad">记忆已解决</td><td class="good">4 条缺陷未修</td></tr><tr><td class="bad">转写已验收</td><td class="good">未做端到端批量验收</td></tr></tbody></table></section>
+<section class="sec" id="falls"><div class="kicker">CONTINGENCY · 6</div><h2>翻车预案</h2><p class="sub">出事先切预案，别临场发挥。</p><div class="falls"><div class="fall"><div class="t">小助手 502</div><p>切演示页聊天截图讲架构，坦白本地模型没起。</p></div><div class="fall"><div class="t">检索空结果</div><p>换「依赖注入」这类已验证词，说明词法通道边界。</p></div><div class="fall"><div class="t">任务卡住</div><p>当场讲双向校对机制，把事故变证据。</p></div><div class="fall"><div class="t">投屏图裂</div><p>演示页图片已内嵌不会裂；真机裂就切演示页。</p></div><div class="fall"><div class="t">时间不够</div><p>切 3 分钟版，砍记忆和形态。</p></div><div class="fall"><div class="t">被质疑玩具</div><p>用失败→修复→验证链条回应，边界全部诚实。</p></div></div></section>
+<section class="sec" id="close"><div class="kicker">CLOSE · 30s</div><h2>收尾</h2><div class="close-card"><div class="close-line">能验证的写进页面，不能验证的写在边界里。</div>
+<ul class="close-steps"><li data-n="1">关掉 demo 会话</li><li data-n="2">清掉测试写入的笔记和待办</li><li data-n="3">把演示页链接发给面试官</li></ul>
+<div class="redlines"><span>不声称多租户安全</span><span>不声称全量 benchmark</span><span>不声称生产级转写</span></div></div></section>
+<div class="foot"><span>P2 · INTERNAL RUNBOOK · QWEN4-MAX EDITION</span><span>REV 2026-12-13</span><span>原版与 qwen3-8b 版保留</span><span>内部使用 · 不投屏</span></div>
+</div>
+<script>
+(function(){
+var TOTAL=480,BOUND=[440,370,280,230,180,100,30,0];
+var NAMES=["开场：先给失败", "工作台 + 小助手", "检索：三路 + 自指", "学习路径", "四层记忆", "任务恢复", "形态 + 架构", "边界收尾"];
+var left=TOTAL,timer=null;
+var clock=document.getElementById('clock'),stateEl=document.getElementById('timerState'),sceneEl=document.getElementById('sceneNow'),startBtn=document.getElementById('startBtn');
+var segs=[].slice.call(document.querySelectorAll('.segbar i'));
+function fmt(s){var m=Math.floor(s/60),x=s%60;return (m<10?'0':'')+m+':'+(x<10?'0':'')+x;}
+function sceneIdx(){for(var i=0;i<BOUND.length;i++){if(left>BOUND[i])return i;}return BOUND.length-1;}
+function render(){clock.textContent=fmt(left);clock.className='clock'+(left<=30?' danger':(left<=100?' warn':''));
+var idx=sceneIdx();sceneEl.textContent=NAMES[idx];
+segs.forEach(function(s,i){s.className=i<idx?'done':(i===idx?'now':'');});}
+function stop(){if(timer){clearInterval(timer);timer=null;}}
+function tick(){if(left>0){left--;render();}if(left<=0){stop();if(stateEl)stateEl.textContent='DONE';}}
+if(startBtn)startBtn.addEventListener('click',function(){if(left<=0){left=TOTAL;}if(!timer){timer=setInterval(tick,1000);if(stateEl)stateEl.textContent='RUNNING';startBtn.textContent='继续';}render();});
+var pauseBtn=document.getElementById('pauseBtn');if(pauseBtn)pauseBtn.addEventListener('click',function(){stop();if(stateEl&&left>0&&left<TOTAL)stateEl.textContent='PAUSED';render();});
+var resetBtn=document.getElementById('resetBtn');if(resetBtn)resetBtn.addEventListener('click',function(){stop();left=TOTAL;if(stateEl)stateEl.textContent='READY';if(startBtn)startBtn.textContent='开始';render();});
+render();
+var KEY='p2-prep-qwen4max-check';
+var boxes=[].slice.call(document.querySelectorAll('.check input'));
+var saved=[];try{saved=JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){saved=[];}
+boxes.forEach(function(b){b.checked=saved.indexOf(parseInt(b.getAttribute('data-i'),10))!==-1;b.addEventListener('change',updateChecks);});
+function updateChecks(){var n=boxes.filter(function(b){return b.checked;}).map(function(b){return parseInt(b.getAttribute('data-i'),10);});
+var c=document.getElementById('checkCount');if(c)c.textContent=n.length+' / '+boxes.length;
+var bar=document.getElementById('checkBar');if(bar)bar.style.width=(boxes.length?n.length/boxes.length*100:0)+'%';
+try{localStorage.setItem(KEY,JSON.stringify(n));}catch(e){}}
+updateChecks();
+var cr=document.getElementById('checkReset');if(cr)cr.addEventListener('click',function(){boxes.forEach(function(b){b.checked=false;});updateChecks();});
+var rbtns=[].slice.call(document.querySelectorAll('.route-switch button'));
+var panels=[].slice.call(document.querySelectorAll('[data-route-panel]'));
+rbtns.forEach(function(b){b.addEventListener('click',function(){var r=b.getAttribute('data-route');rbtns.forEach(function(x){x.classList.toggle('on',x===b);});panels.forEach(function(p){p.classList.toggle('show',p.getAttribute('data-route-panel')===r);});});});
+var qas=[].slice.call(document.querySelectorAll('.qa'));
+var search=document.getElementById('qaCount')?document.getElementById('qaSearch'):null;
+function filter(){var q=(search&&search.value||'').trim().toLowerCase();var n=0;
+qas.forEach(function(d){var hit=!q||d.textContent.toLowerCase().indexOf(q)!==-1;d.style.display=hit?'':'none';if(hit)n++;});
+var c=document.getElementById('qaCount');if(c)c.textContent=n+' / '+qas.length;}
+if(search)search.addEventListener('input',filter);filter();
+var printBtn=document.getElementById('printBtn');
+function restore(){document.querySelectorAll('details.qa[data-print-opened]').forEach(function(d){d.removeAttribute('open');d.removeAttribute('data-print-opened');});}
+if(printBtn)printBtn.addEventListener('click',function(){document.querySelectorAll('details.qa:not([open])').forEach(function(d){d.setAttribute('open','');d.setAttribute('data-print-opened','1');});window.addEventListener('afterprint',restore,{once:true});window.setTimeout(restore,4000);window.print();});
+})();
+</script></body></html>

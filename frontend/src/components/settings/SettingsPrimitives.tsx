@@ -75,13 +75,17 @@ export function SettingsTextInput(props: React.InputHTMLAttributes<HTMLInputElem
   );
 }
 
-export function ToggleSwitch({ checked, onClick }: { checked: boolean; onClick: () => void }) {
+export function ToggleSwitch({ checked, onClick, label }: { checked: boolean; onClick: () => void; label?: string }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
       onClick={onClick}
       className={`relative h-5 w-10 rounded-full transition-colors ${checked ? 'bg-[var(--accent)]' : 'bg-[var(--border-medium)]'}`}
     >
+      {/* 开关滑块压在强调色/灰轨道上，保留白色以保证轨道两侧都有对比度；不跟随主题表面色 */}
       <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'left-[22px]' : 'left-0.5'}`} />
     </button>
   );

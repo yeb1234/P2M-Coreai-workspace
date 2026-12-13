@@ -21,7 +21,7 @@
 | 面试记录 | 4 | 82 / 76 / 91 / 68 分，平均约 79 分 |
 | AI 会话 | 2 | 近期学习复盘、Lite 演示讲解 |
 
-每次执行 seed 都会把这些数据恢复成同一份状态。
+每次执行 seed 都会把这些数据恢复成同一份状态。日期按执行当天重新计算，因此“今日/明日/昨日”不会写成固定历史日期。
 
 ## 产品展示页
 
@@ -65,6 +65,17 @@ docker compose --env-file infra/lite-demo/.env `
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra/lite-demo/provision_db.ps1
 ```
+
+## 日期滚动（演示放久了）
+
+Demo 数据是滚动样本，不是固定历史。若演示已经放了几天，日历/待办会落到过去，打开当天看不到内容。此时跑 `refresh`：
+
+```powershell
+docker compose --env-file infra/lite-demo/.env `
+  -f infra/lite-demo/docker-compose.yml run --rm refresh
+```
+
+它只把所有日期字段整体平移到今天，保留便签、笔记、待办、面试和对话内容；同一天重复跑不会二次平移。`seed` 仍是完整重置并重新生成，`refresh` 是“保留内容、只挪日期”的轻量刷新。
 
 ## 重置 / 重建 / 停止
 

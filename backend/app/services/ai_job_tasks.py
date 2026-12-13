@@ -11,6 +11,7 @@ import logging
 import os
 from datetime import datetime
 
+from app.core import tracing
 from app.database import SessionLocal
 from app.models import AiJob, Video
 from app.services.ai_jobs import (
@@ -54,6 +55,27 @@ def _enqueue_chunk_index(video_id: int) -> None:
 
 def run_ai_job_task(job_id: str) -> None:
     """RQ task entry point: execute a single AI job end-to-end."""
+    # worker 是独立进程，trace 根在这里；job 内部的检索/LLM span 会自动挂上去。
+    with tracing.job_scope(job_id=job_id, kind="ai_job") as observation:
+        try:
+            _run_ai_job_task_impl(job_id)
+        except Exception as exc:
+            try:
+                observation.update(
+                    level="ERROR",
+                    status_message=f"{type(exc).__name__}: {exc}"[:500],
+                )
+            except Exception:
+                pass
+            raise
+        try:
+            observation.update(output={"job_id": job_id, "status": "finished"})
+        except Exception:
+            pass
+
+
+def _run_ai_job_task_impl(job_id: str) -> None:
+    """RQ task 的实际执行体（不含观测包裹）。"""
     # 用 job_id 当 request_id：一次转写会打十几条日志，
     # 有了这个就能 grep 一个 id 看完整过程（和 HTTP 请求同一套字段）
     from app.core.observability import bind_request_id

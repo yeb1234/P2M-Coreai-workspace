@@ -108,6 +108,7 @@ function WatchView({ video, onBack, onOpenMedia, onOpenTranscribe }: {
             >
               <PlayCircle size={38} />
             </button>
+            {/* 静态预览遮罩是永久深色底，进度条与徽标保留半透明白色以压在缩略图上可读，不跟随主题表面色 */}
             <div className="absolute inset-x-0 bottom-0 px-4 pb-3 pt-10 text-white">
               <div className="mb-2 flex items-center gap-2 text-[11px] text-white/70">
                 <span className="font-mono">00:00</span>

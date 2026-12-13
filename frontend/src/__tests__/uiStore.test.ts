@@ -28,7 +28,7 @@ beforeEach(async () => {
     displayName: '',
     fontSize: 'md',
     compactMode: false,
-    themeId: 'warm-wood',
+    themeId: 'jade-scroll',
     customTheme: null,
     noteEnterBehavior: 'enter_save',
     videoRightPanelWidth: 340,

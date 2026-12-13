@@ -3,7 +3,7 @@
 #                   12302 前端 Web（另占 80 作本地 localhost 入口）
 #                   12402 后端 API / 12322 前端 dev（= 12302 + 20，沿用旧号惯例）
 #                   12502 PostgreSQL / 12602 Redis（这三个只绑 127.0.0.1）
-#                   12702 监控与运维（预留，当前未启用）
+#                   12702 监控与运维（只读看板独立进程，不在 compose；当前未常驻）
 # 固定项目名：否则在不同目录（主仓库 / worktree）执行 compose 会被识别成
 # 不同 project，导致同名容器互相冲突
 name: p2-siteyeb
@@ -132,7 +132,7 @@ services:
     # API：12402 = 124（后端 API 段）+ 02（项目号）。只绑回环 ——
     # 宿主调试和前端 dev 代理能连，公网扫不到；对外仍走 nginx /api。
     ports:
-      - "127.0.0.1:${API_PORT:-12702}:8000"
+      - "127.0.0.1:${API_PORT:-12402}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -176,9 +176,10 @@ services:
       # ---- 外部 LLM ----
       EXTERNAL_LLM_BASE_URL: ${EXTERNAL_LLM_BASE_URL}
       EXTERNAL_LLM_API_KEY: ${EXTERNAL_LLM_API_KEY}
-      EXTERNAL_LLM_MODEL: ${EXTERNAL_LLM_MODEL:-deepseek-v4.1-flash-1017}
+      EXTERNAL_LLM_MODEL: ${EXTERNAL_LLM_MODEL:-deepseek-flash}
       EXTERNAL_LLM_THINKING: ${EXTERNAL_LLM_THINKING:-false}
-      LLM_USAGE_POLICY: ${LLM_USAGE_POLICY:-external_first}
+      LLM_USAGE_POLICY: ${LLM_USAGE_POLICY:-external_only}
+      LLM_CONTEXT_TOKEN_LIMIT: ${LLM_CONTEXT_TOKEN_LIMIT:-16000}
       # ---- 转写 ----
       # 这组变量之前完全没透传，容器一直在用代码默认值（faster-whisper + small + int8），
       # .env 里配的 whisper.cpp / large-v3 从来没生效过 —— 而且 Linux 容器也跑不了 Windows exe。
@@ -207,6 +208,15 @@ services:
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-12}
       # 本机 P2 Transcribe 控制台的服务令牌。空值=关闭 /api/ops。
       OPS_TOKEN: ${OPS_TOKEN:-}
+      # ---- Langfuse 观测 ----
+      # 容器里的 127.0.0.1 是容器自己；Langfuse 跑在宿主机，必须走
+      # host.docker.internal（下面 extra_hosts 已声明 host-gateway）。
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL_DOCKER:-http://host.docker.internal:1275}
+      LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-p2-media}
+      LANGFUSE_CAPTURE_CONTENT: ${LANGFUSE_CAPTURE_CONTENT:-true}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://localhost:12302,http://localhost:12322,http://127.0.0.1,http://127.0.0.1:12302,http://127.0.0.1:12322}
       # 注册默认关闭：公网/局域网被扫到就会有人灌号。
       # 首个账号建好后保持 false，后续账号由管理员通过 /api/auth/create-user 开通。
@@ -383,9 +393,10 @@ services:
       # ---- 外部 LLM ----
       EXTERNAL_LLM_BASE_URL: ${EXTERNAL_LLM_BASE_URL}
       EXTERNAL_LLM_API_KEY: ${EXTERNAL_LLM_API_KEY}
-      EXTERNAL_LLM_MODEL: ${EXTERNAL_LLM_MODEL:-deepseek-v4.1-flash-1017}
+      EXTERNAL_LLM_MODEL: ${EXTERNAL_LLM_MODEL:-deepseek-flash}
       EXTERNAL_LLM_THINKING: ${EXTERNAL_LLM_THINKING:-false}
-      LLM_USAGE_POLICY: ${LLM_USAGE_POLICY:-external_first}
+      LLM_USAGE_POLICY: ${LLM_USAGE_POLICY:-external_only}
+      LLM_CONTEXT_TOKEN_LIMIT: ${LLM_CONTEXT_TOKEN_LIMIT:-16000}
       # ---- 转写 ----
       # 这组变量之前完全没透传，容器一直在用代码默认值（faster-whisper + small + int8），
       # .env 里配的 whisper.cpp / large-v3 从来没生效过 —— 而且 Linux 容器也跑不了 Windows exe。
@@ -412,6 +423,14 @@ services:
       # ---- 安全 ----
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 必须设置且长度 >= 32}
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-12}
+      # ---- Langfuse 观测 ----
+      # worker 与 backend 写同一个 project，环境标签默认沿用 p2-media。
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL_DOCKER:-http://host.docker.internal:1275}
+      LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-p2-media}
+      LANGFUSE_CAPTURE_CONTENT: ${LANGFUSE_CAPTURE_CONTENT:-true}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://localhost:12302,http://localhost:12322,http://127.0.0.1,http://127.0.0.1:12302,http://127.0.0.1:12322}
       # 注册默认关闭：公网/局域网被扫到就会有人灌号。
       # 首个账号建好后保持 false，后续账号由管理员通过 /api/auth/create-user 开通。
@@ -483,6 +502,10 @@ services:
       args:
         # 构建期注入，留空则走 nginx 同源代理
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        # 悬浮聊天泡里的产品入口；留空时按当前 hostname + 端口推导
+        VITE_P2_LITE_URL: ${VITE_P2_LITE_URL:-}
+        VITE_P2_TRANSCRIBE_URL: ${VITE_P2_TRANSCRIBE_URL:-}
+        VITE_P2_DEMO_URL: ${VITE_P2_DEMO_URL:-}
     image: p2-siteyeb-frontend:3.0
     # docker 侧兜底轮转：应用自己已有 RotatingFileHandler，
     # 但 stdout 同样会被 docker 落盘，不设上限迟早写满磁盘

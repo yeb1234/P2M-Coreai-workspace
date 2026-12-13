@@ -58,7 +58,6 @@ export default defineConfig({
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('/react') || id.includes('\\react') || id.includes('react-router-dom')) return 'react';
           if (id.includes('zustand') || id.includes('dexie')) return 'state';
-          if (id.includes('lucide-react')) return 'icons';
           return 'vendor';
         },
       },

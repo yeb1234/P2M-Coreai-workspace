@@ -271,12 +271,12 @@ Redis 尤其危险：**没有密码**，任何人都能读写队列、注入任�
 端口规则为 `<服务前缀><两位项目号>`，P2 尾号 02——Web `80` + `12302`（同一 nginx）；
 API `127.0.0.1:12402:8000`（只绑回环，对外仍走 `http://localhost/api`）；
 PG `127.0.0.1:12502:5432`；Redis `127.0.0.1:12602:6379`；dev `12322`（=12302+20）；
-监控段未分配，旧 `11162` 已作废。
+监控 `127.0.0.1:12702`（只读看板，独立进程，不在 compose）；旧 `11162` 已作废。
 
 **CORS 白名单（已统一，2026-11-16）**：中间件 `allow_origins=settings.cors_origin_list`、
 `allow_credentials=True`（Cookie 会话必须显式来源，不能用 `"*"`，`main.py:212-214`）。
 
-`.env` / `.env.example:74`、`docker-compose.yml:205,341` 内联默认值、`database.py:25` 代码内置回退默认三处已统一为六源：`http://localhost,http://localhost:12302,http://localhost:12322,http://127.0.0.1,http://127.0.0.1:12302,http://127.0.0.1:12322`。
+`.env` / `.env.example:84`、`docker-compose.yml:205,341` 内联默认值、`database.py:25` 代码内置回退默认三处已统一为六源：`http://localhost,http://localhost:12302,http://localhost:12322,http://127.0.0.1,http://127.0.0.1:12302,http://127.0.0.1:12322`。
 
 显式 `.env` 覆盖时以 `.env` 为准；不再保留 5002 / 5173 旧号。
 

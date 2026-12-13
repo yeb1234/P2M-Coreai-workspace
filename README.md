@@ -11,7 +11,7 @@
 
 <p align="center">
   中文 · <a href="README_EN.md">English</a> ·
-  <a href="docs/2026-11-15-3.0-architecture.md">架构说明</a> ·
+  <a href="docs/2026-11-20-p2-7.2-media-split.md">架构与拆分</a> ·
   <a href="docs/README.md">文档索引</a>
 </p>
 
@@ -52,7 +52,7 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 - **学习路径**：按画像、目标岗位、期限和每周投入生成分步路径；每一步绑定视频库里真实存在的视频，可直接跳转，进度也会被对话 Agent 读取。
 - **学习轨迹**：等级、本周对比、连续天数、成就徽章和 90 天热力图。
 - **日常工作台**：待办、月历 / 周历、番茄钟、时间中心、便签与 Markdown 笔记；左侧插件导航可按工作流展开。
-- **灵境小助手**：LangGraph ReAct Agent，SSE 流式输出，支持中止生成；13 个受治理工具覆盖检索片段、搜视频、看画像、查路径、推荐视频、搜索和保存笔记、安排日历、创建 Todo。
+- **灵境小助手**：LangGraph ReAct Agent，SSE 流式输出，支持中止生成；18 个受治理工具覆盖检索片段、搜视频、看画像、查路径、推荐视频、搜索和保存笔记、安排日历、创建 Todo。
 - **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM 与 OpenAI-compatible 外部模型可以按兜底策略切换，工具契约和权限边界不变。
 - **写动作可确认、可撤回**：保存笔记、日历事件和 Todo 由 LangGraph `interrupt` 弹出确认卡，确认后才写库；每轮最多 1 个写动作，写入后生成回执，可在消息里撤回。
 - **记忆与检索**：四层记忆（原始消息、会话摘要、长期记忆、用户档案 KV）；检索走词法 `pg_trgm + ILIKE`、HNSW 向量和视频级元数据三路召回，加权 RRF 融合后再重排。
@@ -72,7 +72,7 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 | `worker` | 复用后端镜像的 `SimpleWorker`；转写、分块、向量化、总结、缩略图 |
 | 模型通道 | LM Studio / OpenAI-compatible；本地优先，外部兜底 |
 
-**P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略和部署形态见 [docs/2026-11-15-3.0-architecture.md](docs/2026-11-15-3.0-architecture.md) 与 [docs/2026-11-20-p2-7.2-media-split.md](docs/2026-11-20-p2-7.2-media-split.md)。
+**P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略和部署形态见 [7.2 产品线拆分](docs/2026-11-20-p2-7.2-media-split.md)、[检索与元数据设计](docs/retrieval-metadata-design.md) 与 [部署文档](docs/deploy.md)。
 
 ## 技术栈
 
@@ -129,7 +129,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d
 | `127.0.0.1:12402` | 后端 API 回环口；对外仍走 `http://localhost/api` |
 | `127.0.0.1:12502` | PostgreSQL；只绑回环 |
 | `127.0.0.1:12602` | Redis；只绑回环 |
-| `127.0.0.1:12702` | 只读流水线监控 |
+| `127.0.0.1:12702` | 只读流水线监控（独立进程，不走 compose） |
 | `127.0.0.1:12703` | P2 Transcribe 控制台 |
 | `12322` | Vite 开发服务器；`/api` 代理到 `12302` |
 | `12305` / `12705` | P2 Lite 前端 / API |

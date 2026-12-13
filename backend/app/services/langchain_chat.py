@@ -12,6 +12,7 @@ from typing import Literal
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
+from app.core import tracing
 from app.database import SessionLocal, settings
 from app.models import ChatMessage, ChatSession
 from app.services.admin_settings import load_assistant_runtime_settings
@@ -137,9 +138,9 @@ def _resolve_provider() -> tuple[Provider, dict]:
     if policy in ("external_first", "external_only"):
         if _has_config(external_config):
             return _provider_for_config(external_config, "external"), external_config
-        if policy == "external_only" and _has_config(local_config):
-            # external_only 但外部未配置，降级到 local
-            return _provider_for_config(local_config, "local"), local_config
+        # external_only 不允许降级到本地或其它模型；配置缺失时让上层报错
+        if policy == "external_only":
+            return "openai", external_config
         if _has_config(local_config):
             return _provider_for_config(local_config, "local"), local_config
 
@@ -168,14 +169,23 @@ def _normalize_base_url(base_url: str) -> str:
 def create_llm(provider: Provider, config: dict, temperature: float = 0.2, max_tokens: int = 1024):
     """创建 LangChain ChatModel 实例。"""
     if provider in ("openai", "external"):
-        return ChatOpenAI(
-            model=config["model"],
-            base_url=_normalize_base_url(config["base_url"]),
-            api_key=config.get("api_key") or "no-key",
-            temperature=temperature,
-            max_tokens=max_tokens,
-            timeout=60,
-        )
+        kwargs = {
+            "model": config["model"],
+            "base_url": _normalize_base_url(config["base_url"]),
+            "api_key": config.get("api_key") or "no-key",
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "timeout": 60,
+        }
+        if provider == "external":
+            if "api.deepseek.com" in (config.get("base_url") or "").lower():
+                kwargs["extra_body"] = {
+                    "thinking": {"type": "disabled"},
+                    "reasoning_effort": "none",
+                }
+            else:
+                kwargs["extra_body"] = {"chat_template_kwargs": {"thinking": False}}
+        return ChatOpenAI(**kwargs)
     else:
         # Ollama 也走 OpenAI 兼容接口（LM Studio 风格）
         # 如果是纯 Ollama，用 ChatOllama
@@ -193,6 +203,38 @@ def create_llm(provider: Provider, config: dict, temperature: float = 0.2, max_t
 # ---------------------------------------------------------------------------
 
 def chat_with_memory(
+    *,
+    message: str,
+    session_id: str,
+    system_prompt: str = "",
+    page_context: str = "",
+    references: list[dict] | None = None,
+    depth: str = "basic",
+    max_history_turns: int = MAX_HISTORY_TURNS,
+) -> tuple[str, str]:
+    """带记忆的聊天；整轮包一条 trace（旧版 LangChain 链路也用同一套）。"""
+    with tracing.chat_scope(
+        session_id=session_id,
+        message=message,
+        channel="chat.compat",
+    ) as observation:
+        answer, mode = _chat_with_memory_impl(
+            message=message,
+            session_id=session_id,
+            system_prompt=system_prompt,
+            page_context=page_context,
+            references=references,
+            depth=depth,
+            max_history_turns=max_history_turns,
+        )
+        try:
+            observation.update(output={"answer": answer[:2000], "mode": mode})
+        except Exception:
+            pass
+        return answer, mode
+
+
+def _chat_with_memory_impl(
     *,
     message: str,
     session_id: str,
@@ -243,7 +285,7 @@ def chat_with_memory(
 
     # 6. 调用 LLM
     llm = create_llm(provider, config)
-    response = llm.invoke(messages)
+    response = llm.invoke(messages, config=tracing.with_callbacks())
     answer = response.content.strip()
 
     # 7. 存储消息到数据库

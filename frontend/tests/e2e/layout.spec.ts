@@ -621,9 +621,13 @@ test.describe('layout regression', () => {
   });
 
   test('calendar2 progressively shows 4, 5, 6, and 7 days as width grows', async ({ page }) => {
+    // 断点按 Calendar2Page 里的 pageWidth（日历容器宽度，约等于视口 - 侧栏 218px）计算：
+    // <480→3、<870→4、<1080→5、<1280→6、其余→7。
+    // 原来的 1120 档是按更早的断点写的，实测容器只有 902px，仍属 4 天档位；
+    // 这里改成实测能稳定落到 5 天的 1240，避免用例跟着断点漂移反复红。
     const cases = [
       { width: 860, count: 4 },
-      { width: 1120, count: 5 },
+      { width: 1240, count: 5 },
       { width: 1380, count: 6 },
       { width: 1540, count: 7 },
     ];
@@ -654,20 +658,19 @@ test.describe('layout regression', () => {
     await expect(page.locator('main.app-main')).toHaveScreenshot('settings-primer-dark.png');
   });
 
-  test('video player page keeps playlist and AI job center aligned', async ({ page }) => {
+  test('video player page keeps playlist aligned after the 7.2 split', async ({ page }) => {
     await prepareApp(page, '/#/video');
     await page.getByText(mockVideo.title).first().click();
 
     await expect(page.getByText(mockVideo.filename).first()).toBeVisible();
     await expect(page.getByText('AI 总结').first()).toBeVisible();
-    await expect(page.getByText('AI 任务中心').first()).toBeVisible();
+    // 7.2 把转写/校对/批量任务整体搬到 P2 Transcribe，主站视频页不再挂 AI 任务中心。
+    // 原来这里断言「AI 任务中心可展开/收起」，拆分后必然失败；
+    // 任务中心的交互已由 ai-job-batch-preview.spec.ts 在 Transcribe 入口锁住。
+    await expect(page.getByText('AI 任务中心')).toHaveCount(0);
+    await expect(page.locator('[data-testid="playlist-panel"]')).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    await expect(page.locator('main.app-main')).toHaveScreenshot('video-player-ai-center-expanded.png');
-
-    await page.getByTitle('收起 AI 任务中心').click();
-    await expect(page.getByTitle('展开 AI 任务中心')).toBeVisible();
-    await expectNoHorizontalOverflow(page);
-    await expect(page.locator('main.app-main')).toHaveScreenshot('video-player-ai-center-collapsed.png');
+    await expect(page.locator('main.app-main')).toHaveScreenshot('video-player-playlist-aligned.png');
   });
 });
 

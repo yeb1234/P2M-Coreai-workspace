@@ -1,5 +1,7 @@
 # 2026-11-19 故障修复日志
 
+> 状态：历史留档（`P2U-3.0-LangChain` @ `bfac078` 时点，正文不随主线更新）
+
 **项目**：SiteYeb（P2M CoreAI Workspace 5.0）
 **分支**：`P2U-3.0-LangChain` @ `bfac078`
 **运行环境**：Windows + Docker Desktop（WSL2 后端）

@@ -13,7 +13,7 @@ const MOCK_PACKAGES = [
 
 export const OpenClawPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="OpenClaw"
         subtitle="开源包搜索、对比、下载管理"
@@ -35,7 +35,7 @@ export const OpenClawPage: React.FC = () => {
                 <span className="text-xs px-1.5 py-0.5 bg-[var(--bg-base)] text-[var(--text-secondary)] rounded font-mono">v{pkg.version}</span>
               </div>
               <div className="flex items-center gap-2">
-                <button className="p-1.5 text-[var(--text-muted)] hover:text-[var(--success)] hover:bg-[var(--success-bg)] rounded-lg"><Download size={14} /></button>
+                <button aria-label="下载此工具包" className="p-1.5 text-[var(--text-muted)] hover:text-[var(--success)] hover:bg-[var(--success-bg)] rounded-lg"><Download size={14} /></button>
                 <ExternalLink size={14} className="text-[var(--border-medium)] group-hover:text-[var(--text-secondary)]" />
               </div>
             </div>

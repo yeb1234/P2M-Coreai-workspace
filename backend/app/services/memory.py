@@ -82,8 +82,12 @@ def backfill_session_title(db: Session, session: ChatSession) -> str:
     return session.title
 
 
-COMPRESS_THRESHOLD = 24  # 超过这么多条就压缩
-KEEP_RECENT = 10  # 压缩后保留的原文条数
+# 压缩窗口要和 chat_agent 的历史窗口对齐，否则「未压缩但已被截断」的
+# 中间几轮会凭空消失。窗口放大到 32 条，压缩后保留 16 条：
+# - 32 条以内完整读回，前缀只追加、不移动，DeepSeek 上下文缓存才能连续命中；
+# - 每积累约 16 条才重写一次摘要，避免每轮都改 system 前缀把缓存全部打掉。
+COMPRESS_THRESHOLD = 32  # 超过这么多条才压缩
+KEEP_RECENT = 16  # 压缩后保留的原文条数
 
 
 @dataclass
@@ -228,15 +232,22 @@ def append_message(
 
 
 def load_conversation(db: Session, session_id: str, recent_limit: int = KEEP_RECENT) -> ConversationContext:
-    """读回 summary + 最近 N 条消息。这是「有记忆」的关键一步。"""
+    """读回 summary + 摘要之后最近 N 条消息。这是「有记忆」的关键一步。"""
     session = db.query(ChatSession).filter(ChatSession.id == session_id).first()
     if session is None:
         return ConversationContext(session_id=session_id)
 
     total = db.query(ChatMessage).filter(ChatMessage.session_id == session_id).count()
+    # 只读「摘要之后」的消息。压缩不会删除原文，如果这里仍按最近 N 条读，
+    # 已进摘要的旧消息会被重复塞回 prompt：既浪费 token，又让每轮前缀右移，
+    # DeepSeek 的上下文缓存永远接不上。
+    recent_query = db.query(ChatMessage).filter(ChatMessage.session_id == session_id)
+    if session.summary_upto_message_id:
+        recent_query = recent_query.filter(
+            ChatMessage.id > session.summary_upto_message_id
+        )
     recent = (
-        db.query(ChatMessage)
-        .filter(ChatMessage.session_id == session_id)
+        recent_query
         .order_by(desc(ChatMessage.created_at))
         .limit(recent_limit)
         .all()
@@ -287,15 +298,21 @@ def maybe_compress(db: Session, session_id: str, *, force: bool = False) -> bool
     if session is None:
         return False
 
-    total = db.query(ChatMessage).filter(ChatMessage.session_id == session_id).count()
-    if total <= COMPRESS_THRESHOLD and not force:
+    # 只统计「尚未进摘要」的消息；否则压缩过一次后 total 永远大于阈值，
+    # 每轮都会把整段历史重新摘要一遍，既慢又让 system 前缀每轮变化。
+    pending_query = db.query(ChatMessage).filter(ChatMessage.session_id == session_id)
+    if session.summary_upto_message_id:
+        pending_query = pending_query.filter(
+            ChatMessage.id > session.summary_upto_message_id
+        )
+    pending = pending_query.count()
+    if pending <= COMPRESS_THRESHOLD and not force:
         return False
 
     to_compress = (
-        db.query(ChatMessage)
-        .filter(ChatMessage.session_id == session_id)
+        pending_query
         .order_by(ChatMessage.created_at)
-        .limit(max(total - KEEP_RECENT, 0))
+        .limit(max(pending - KEEP_RECENT, 0))
         .all()
     )
     if not to_compress:
@@ -311,10 +328,10 @@ def maybe_compress(db: Session, session_id: str, *, force: bool = False) -> bool
     db.rollback()
 
     # ─── ② 无事务：调 LLM（最慢的一步） ───
+    summary = None
     try:
         from app.services.llm import build_chat_model
 
-        model = build_chat_model("external", temperature=0.0, max_tokens=400, timeout_s=20)
         prompt = (
             "把下面的学习对话压缩成要点摘要，供后续对话保持连续性。\n"
             "保留：用户的目标、已确认的结论、待办与未解决的问题、明确表达的偏好。\n"
@@ -322,12 +339,25 @@ def maybe_compress(db: Session, session_id: str, *, force: bool = False) -> bool
             "用中文，不超过 300 字，分条列出。\n\n"
             f"已有摘要：\n{previous}\n\n新增对话：\n{transcript}\n\n输出更新后的完整摘要："
         )
-        summary = model.invoke(prompt).content
-    except Exception as exc:
+        # 压缩是为对话连续性服务的，不能因为外部通道配额耗尽就永远不压缩。
+        # 先本地、再外部；两条都失败就保留原文，等下一轮再试。
+        for provider in ("local", "external"):
+            try:
+                model = build_chat_model(
+                    provider, temperature=0.0, max_tokens=400, timeout_s=20
+                )
+                candidate = model.invoke(prompt).content
+                if isinstance(candidate, str) and candidate.strip():
+                    summary = candidate
+                    break
+            except Exception as exc:  # noqa: BLE001 - 换下一个通道
+                logger.warning("会话压缩失败 provider=%s: %s", provider, exc)
+    except Exception as exc:  # noqa: BLE001
         logger.warning("会话压缩失败，保留原文: %s", exc)
         return False
 
-    if not isinstance(summary, str) or not summary.strip():
+    if not summary:
+        logger.warning("会话压缩失败，所有通道都没有返回摘要")
         return False
 
     # ─── ③ 写：短事务，重新取一次（这期间别人可能也压过） ───
@@ -336,7 +366,9 @@ def maybe_compress(db: Session, session_id: str, *, force: bool = False) -> bool
         return False
 
     # 期间已经被别的请求压得更远，就不要用旧结果覆盖
-    if not force and (session.summary_upto_message_id or 0) >= last_id:
+    # 首次压缩时 pointer 是 None，不能拿 0 和字符串 ID 直接比较。
+    previous_pointer = session.summary_upto_message_id
+    if not force and previous_pointer and str(previous_pointer) >= str(last_id):
         db.rollback()
         return False
 
@@ -356,9 +388,15 @@ def add_memory(
     importance: int = 3,
     user_id: int | None = None,
     ttl_days: int | None = None,
+    status: str = "confirmed",
+    confidence: float = 0.8,
+    source_session_id: str | None = None,
+    source_message_id: str | None = None,
 ) -> MemoryItem:
     if kind not in ("preference", "constraint", "goal", "fact", "ability"):
         kind = "fact"
+    if status not in ("pending", "confirmed", "rejected"):
+        status = "confirmed"
     item = MemoryItem(
         id=unique_suffix(),
         user_id=user_id,
@@ -366,6 +404,11 @@ def add_memory(
         content=content.strip()[:1000],
         source=source,
         importance=max(1, min(int(importance), 5)),
+        confidence=max(0.0, min(float(confidence), 1.0)),
+        status=status,
+        source_session_id=source_session_id,
+        source_message_id=source_message_id,
+        reviewed_at=datetime.now() if status == "confirmed" and source == "manual" else None,
         expires_at=(datetime.now() + timedelta(days=ttl_days)) if ttl_days else None,
     )
     db.add(item)
@@ -381,14 +424,19 @@ def recall_memories(
     kinds: list[str] | None = None,
     limit: int = 12,
 ) -> list[MemoryItem]:
-    """按重要度 + 新鲜度召回长期记忆。过期和被替代的自动忽略。
+    """按重要度、置信度 + 新鲜度召回长期记忆。
 
-    必须过滤 superseded_by：软删除和「被新记忆替代」的条目如果还能被召回，
-    用户删掉的记忆就等于没删 —— 这是最伤信任的失败模式。
+    只召回 confirmed：
+    - pending 是自动提取、还没被用户确认的猜测，不能当成「用户已确认」；
+    - rejected 是用户明确否定的，任何情况下都不能再进 prompt。
+
+    过期和被替代的自动忽略。必须过滤 superseded_by：软删除和「被新记忆替代」
+    的条目如果还能被召回，用户删掉的记忆就等于没删 —— 这是最伤信任的失败模式。
     """
     query = db.query(MemoryItem).filter(
         (MemoryItem.expires_at.is_(None)) | (MemoryItem.expires_at > datetime.now()),
         MemoryItem.superseded_by.is_(None),
+        MemoryItem.status == "confirmed",
     )
     if user_id is not None:
         query = query.filter(MemoryItem.user_id == user_id)
@@ -397,9 +445,10 @@ def recall_memories(
 
     items = (
         query.order_by(
-            # 用户置顶的排最前，其次是重要度，最后看新鲜度
+            # 用户置顶的排最前，其次是重要度、置信度，最后看新鲜度
             MemoryItem.pinned.desc(),
             MemoryItem.importance.desc(),
+            MemoryItem.confidence.desc(),
             MemoryItem.updated_at.desc(),
         )
         .limit(limit)

@@ -29,6 +29,7 @@ from app.schemas import (
 )
 from app.services.admin_ai_queue import _is_queue_paused, enqueue_ai_jobs
 from app.services.ai_jobs import create_ai_job_from_payload
+from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.quota import quota_exceeded_detail, search_quota_for
 from app.services.rate_limit import search_limiter
 from app.services.sprite import get_or_generate_sprite, get_sprite_meta_path, get_sprite_path, has_sprite
@@ -264,6 +265,7 @@ def search_segments(
 
 
 @router.get("", response_model=VideoPage)
+@cached_api("videos", ttl=20)
 def get_videos(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=999999),
@@ -325,6 +327,7 @@ def get_videos(
 
 
 @router.get("/continue/last", response_model=VideoOut)
+@cached_api("video_progress", ttl=10)
 def get_continue_video(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
@@ -364,6 +367,7 @@ def get_continue_video(
 
 
 @router.get("/history/recent", response_model=list[VideoOut])
+@cached_api("video_progress", ttl=10)
 def get_recent_history(
     limit: int = Query(8, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -416,6 +420,7 @@ def get_recent_history(
 
 
 @router.get("/recent", response_model=list[VideoOut])
+@cached_api("videos", ttl=20)
 def get_recent_videos(
     limit: int = Query(8, ge=1, le=30),
     category_id: int | None = None,
@@ -451,6 +456,7 @@ def get_recent_videos(
 
 
 @router.get("/{video_id}", response_model=VideoOut)
+@cached_api("videos", ttl=20)
 def get_video(
     video_id: int,
     db: Session = Depends(get_db),
@@ -592,6 +598,7 @@ def get_thumbnail(video_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/history")
+@invalidate_api_cache("video_progress", "learning_profile")
 def save_watch_history(
     payload: WatchHistoryIn,
     db: Session = Depends(get_db),
@@ -643,6 +650,7 @@ def save_watch_history(
 
 
 @router.post("/{video_id}/ai-jobs")
+@invalidate_api_cache("videos")
 def start_ai_job(
     video_id: int,
     payload: AiJobCreate,
@@ -661,6 +669,7 @@ def start_ai_job(
 
 
 @router.post("/{video_id}/favorite", response_model=VideoOut)
+@invalidate_api_cache("videos")
 def set_video_favorite(
     video_id: int,
     payload: VideoFavoriteIn,
@@ -710,6 +719,7 @@ def set_video_favorite(
 
 
 @router.get("/{video_id}/playlist")
+@cached_api("videos", ttl=20)
 def get_playlist(
     video_id: int,
     scope: str = "leaf",
@@ -763,6 +773,7 @@ def get_playlist(
 
 
 @router.get("/{video_id}/notes", response_model=NoteOut)
+@cached_api("video_notes", ttl=30)
 def get_video_note(
     video_id: int,
     db: Session = Depends(get_db),
@@ -814,6 +825,7 @@ def get_subtitle_file(video_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{video_id}/segments", response_model=list[SubtitleSegmentOut])
+@cached_api("video_segments", ttl=60)
 def get_video_segments(video_id: int, db: Session = Depends(get_db)):
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
@@ -870,6 +882,7 @@ def get_sprite_sheet(video_id: int):
 
 
 @router.put("/{video_id}/segments/{segment_index}")
+@invalidate_api_cache("video_segments", "videos", shared=True)
 def update_segment(
     video_id: int,
     segment_index: int,

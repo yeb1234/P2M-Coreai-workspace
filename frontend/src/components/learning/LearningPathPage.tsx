@@ -21,9 +21,9 @@ import { userScopedStorage } from '../../lib/userScopedStorage';
 const PENDING_VIDEO_KEY = 'p2m_pending_recommended_video_id';
 
 const STATUS_META: Record<StepStatus, { label: string; className: string }> = {
-  pending: { label: '未开始', className: 'text-[var(--text-muted)] bg-[#f3f1ec] border-[var(--border-light)]' },
-  in_progress: { label: '进行中', className: 'text-[var(--accent)] bg-[var(--bg-accent)] border-[#f0dcc0]' },
-  done: { label: '已完成', className: 'text-[var(--success)] bg-[#f0f9f1] border-[#c8e6cc]' },
+  pending: { label: '未开始', className: 'text-[var(--text-muted)] bg-[var(--bg-elevated)] border-[var(--border-light)]' },
+  in_progress: { label: '进行中', className: 'text-[var(--accent)] bg-[var(--bg-accent)] border-[var(--accent)]/30' },
+  done: { label: '已完成', className: 'text-[var(--success)] bg-[var(--success-bg)] border-[var(--success)]/30' },
   skipped: { label: '已跳过', className: 'text-[var(--text-secondary)] bg-[var(--bg-base)] border-[var(--border-light)]' },
 };
 
@@ -85,7 +85,7 @@ const StepRow: React.FC<{
         className={`absolute left-[11px] top-6 h-full w-px ${isDone ? 'bg-[#c8e6cc]' : 'bg-[var(--border-light)]'}`}
         aria-hidden
       />
-      <span className="absolute left-0 top-1 flex h-[22px] w-[22px] items-center justify-center rounded-full border border-[var(--border-light)] bg-white">
+      <span className="absolute left-0 top-1 flex h-[22px] w-[22px] items-center justify-center rounded-full border border-[var(--border-light)] bg-[var(--bg-card)]">
         {isDone ? (
           <CheckCircle2 size={15} className="text-[var(--success)]" />
         ) : step.status === 'in_progress' ? (
@@ -95,7 +95,7 @@ const StepRow: React.FC<{
         )}
       </span>
 
-      <div className="mb-3 rounded-xl border border-[var(--border-light)] bg-white">
+      <div className="mb-3 rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)]">
         <button
           type="button"
           onClick={() => onToggle(step.id)}
@@ -330,7 +330,7 @@ export const LearningPathPage: React.FC = () => {
   }
 
   return (
-    <div className="w-full pt-2 space-y-5">
+    <div className="w-full space-y-5">
       <PageTitle
         title="学习路径"
         subtitle="每一步都绑定你视频库里真实存在的视频，不是编出来的课程名"
@@ -339,7 +339,7 @@ export const LearningPathPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-light)] bg-white px-3 py-1.5 text-xs text-[#4b5563] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-1.5 text-xs text-[#4b5563] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
           >
             <Sparkles size={14} />
             {showForm ? '收起' : '规划新路径'}
@@ -401,7 +401,7 @@ export const LearningPathPage: React.FC = () => {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
-                className="w-full rounded-lg border border-[var(--border-light)] bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 placeholder="例如：3 个月补齐 RAG 工程能力"
               />
             </label>
@@ -410,7 +410,7 @@ export const LearningPathPage: React.FC = () => {
               <input
                 value={targetRole}
                 onChange={(e) => setTargetRole(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-light)] bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 placeholder="AI Agent 工程师"
               />
             </label>
@@ -420,7 +420,7 @@ export const LearningPathPage: React.FC = () => {
                 type="date"
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-light)] bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
               />
             </label>
             <div className="block md:col-span-2">
@@ -432,7 +432,7 @@ export const LearningPathPage: React.FC = () => {
               <input
                 value={skills}
                 onChange={(e) => setSkills(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-light)] bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 placeholder="Python, FastAPI, LangGraph, RAG"
               />
             </label>
@@ -473,7 +473,7 @@ export const LearningPathPage: React.FC = () => {
               className={`rounded-lg border px-2.5 py-1 text-xs transition ${
                 path.id === activePathId
                   ? 'border-[var(--accent)] bg-[var(--bg-accent)] text-[var(--accent)]'
-                  : 'border-[var(--border-light)] bg-white text-[var(--text-secondary)] hover:border-[var(--accent)]'
+                  : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
               }`}
             >
               {path.title.replace(' · 学习路径', '')}
@@ -495,7 +495,7 @@ export const LearningPathPage: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[var(--border-light)] bg-white p-4">
+          <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)] p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">{activePath.title}</h3>
@@ -524,7 +524,7 @@ export const LearningPathPage: React.FC = () => {
                   {formatMinutes(activePath.total_est_minutes)}
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f0ede8]">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-light)]">
                 <div
                   className="h-full rounded-full bg-[var(--success)] transition-all"
                   style={{ width: `${activePath.progress.percent}%` }}

@@ -12,7 +12,7 @@ const MOCK_DECKS = [
 
 export const FlashcardsPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="闪卡记忆"
         subtitle="间隔重复，高效记忆"
@@ -53,7 +53,7 @@ export const FlashcardsPage: React.FC = () => {
                 <Play size={12} />
                 {deck.due > 0 ? `复习 ${deck.due} 张` : '已完成'}
               </button>
-              <button className="p-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] bg-[var(--bg-base)] rounded-lg">
+              <button aria-label="重置此卡组" className="p-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] bg-[var(--bg-base)] rounded-lg">
                 <RotateCcw size={14} />
               </button>
             </div>

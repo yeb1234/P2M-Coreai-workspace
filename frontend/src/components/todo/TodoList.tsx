@@ -161,16 +161,16 @@ export const TodoList: React.FC = () => {
           icon={<CheckSquare size={22} />}
           action={
             <div className="flex items-center gap-2">
-              <button onClick={() => setShowToolbar(!showToolbar)} className={`p-2 rounded-lg transition-colors ${showToolbar ? 'text-[var(--accent)] bg-[var(--bg-accent)]' : 'text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-accent)]'}`} title="筛选/统计">
+              <button onClick={() => setShowToolbar(!showToolbar)} aria-label="筛选与统计" className={`p-2 rounded-lg transition-colors ${showToolbar ? 'text-[var(--accent)] bg-[var(--bg-accent)]' : 'text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-accent)]'}`} title="筛选/统计">
                 <SlidersHorizontal size={16} />
               </button>
-              <button onClick={() => { undo(); playInteractionSound('restore'); }} className="p-2 text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-accent)] rounded-lg transition-colors" title="撤销 (Ctrl+Z)">
+              <button onClick={() => { undo(); playInteractionSound('restore'); }} aria-label="撤销" className="p-2 text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-accent)] rounded-lg transition-colors" title="撤销 (Ctrl+Z)">
                 <Undo2 size={16} />
               </button>
-              <button onClick={() => { redo(); playInteractionSound('tap'); }} className="p-2 text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-accent)] rounded-lg transition-colors" title="重做 (Ctrl+Y)">
+              <button onClick={() => { redo(); playInteractionSound('tap'); }} aria-label="重做" className="p-2 text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-accent)] rounded-lg transition-colors" title="重做 (Ctrl+Y)">
                 <RotateCw size={16} />
               </button>
-              <button onClick={() => setShowTrash(!showTrash)} className={`p-2 rounded-lg transition-colors relative ${showTrash ? 'text-[var(--danger)] bg-[var(--danger-bg)]' : 'text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]'}`} title="垃圾箱">
+              <button onClick={() => setShowTrash(!showTrash)} aria-label="查看垃圾箱" className={`p-2 rounded-lg transition-colors relative ${showTrash ? 'text-[var(--danger)] bg-[var(--danger-bg)]' : 'text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]'}`} title="垃圾箱">
                 <Trash2 size={16} />
                 {trashedTodos.length > 0 && <span className="absolute -top-1 -right-1 w-4 h-4 bg-[var(--danger)] text-white text-xs rounded-full flex items-center justify-center">{trashedTodos.length}</span>}
               </button>
@@ -224,7 +224,7 @@ export const TodoList: React.FC = () => {
                   清空垃圾箱
                 </button>
               )}
-              <button onClick={() => setShowTrash(false)} className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+              <button onClick={() => setShowTrash(false)} aria-label="关闭垃圾箱" className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
                 <X size={14} />
               </button>
             </div>
@@ -245,7 +245,7 @@ export const TodoList: React.FC = () => {
                       <RotateCcw size={12} />
                       恢复
                     </button>
-                    <button onClick={() => { permanentDeleteItem(item.id); playInteractionSound('delete'); }} className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors" title="永久删除">
+                    <button onClick={() => { permanentDeleteItem(item.id); playInteractionSound('delete'); }} aria-label="永久删除待办" className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors" title="永久删除">
                       <X size={14} />
                     </button>
                   </div>
@@ -271,7 +271,7 @@ export const TodoList: React.FC = () => {
           <EmptyState icon={<ListTodo size={24} className="text-[var(--text-muted)]" />} title="暂无待办事项" description="在下面输入，回车即可添加" />
           {/* 空状态下也要有输入框。原来这里只有提示没有入口，
               文案写着「点击下方输入框」但那个框在 else 分支里，自相矛盾。 */}
-          <div className="mt-3 rounded-xl border border-[var(--border-light)] bg-white py-2">
+          <div className="mt-3 rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)] py-2">
             <InlineAddInput />
           </div>
         </>

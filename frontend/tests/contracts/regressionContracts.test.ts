@@ -378,7 +378,7 @@ describe('regression contracts', () => {
     const css = readRepoFile('src/index.css');
     const desktopMainBlock = css.match(/@media \(min-width: 768px\)\s*\{\s*\.app-main\s*\{[\s\S]*?\}\s*\}/)?.[0] ?? '';
 
-    expect(desktopMainBlock).toContain('padding: 0.875rem');
+    expect(desktopMainBlock).toContain('padding: 1rem 1.125rem');
   });
 
   it('keeps the ambient volume fill and thumb on a single ratio variable', () => {

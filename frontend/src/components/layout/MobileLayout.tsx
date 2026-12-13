@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { MobileTabBar } from './MobileTabBar';
 import { MobileNavSheet } from './MobileNavSheet';
 import { AIChatPanel } from './AIChatPanel';
+import { FloatingChatDock } from './FloatingChatDock';
 import { PAGES } from '../../config/pageRegistry';
 import { useAIStore, useUIStore } from '../../stores';
 
@@ -122,6 +123,7 @@ export const MobileLayout: React.FC = () => {
         onToggleAI={toggleAI}
       />
       <MobileNavSheet open={navOpen} onClose={() => setNavOpen(false)} />
+      <FloatingChatDock />
       {chatOpen && (
         <div className="mobile-ai-layer">
           <AIChatPanel mobile />

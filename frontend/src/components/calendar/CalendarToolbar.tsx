@@ -51,12 +51,14 @@ export const CalendarToolbar: React.FC = () => {
         <div className="flex shrink-0 items-center">
           <button
             onClick={handlePrev}
+            aria-label="上一个月"
             className="p-1.5 hover:bg-[var(--bg-base)] rounded-lg transition-colors"
           >
             <ChevronLeft size={20} className="text-[var(--text-secondary)]" />
           </button>
           <button
             onClick={handleNext}
+            aria-label="下一个月"
             className="p-1.5 hover:bg-[var(--bg-base)] rounded-lg transition-colors"
           >
             <ChevronRight size={20} className="text-[var(--text-secondary)]" />

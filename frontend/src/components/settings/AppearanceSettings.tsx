@@ -203,6 +203,7 @@ export function AppearanceSettings() {
           <ToggleSwitch
             checked={themeScheduleEnabled}
             onClick={() => setThemeScheduleEnabled(!themeScheduleEnabled)}
+            label="自动主题切换"
           />
         </div>
 
@@ -311,6 +312,7 @@ export function AppearanceSettings() {
                         </button>
                         <button
                           onClick={() => handleDeleteRule(rule.id)}
+                          aria-label="删除该规则"
                           className="text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]"
                         >
                           <Trash2 size={14} />

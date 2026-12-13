@@ -1,0 +1,138 @@
+# P2 灵境工作台 · 项目证据地图
+
+> 状态：现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描）
+>
+> 生成时间：2026-12-13｜仓库 `C:\SiteYeb`｜分支 `main`｜HEAD `1d313d7`
+> 执行模式：`interview`（只读业务代码，只更新面试材料与文档）
+> 目标岗位：中小企业 AI Agent 工程师 / FDE
+
+## 0. 基线
+
+| 项 | 事实 |
+|---|---|
+| 产品线 | P2 7.2，一个仓库四种形态：Media / Transcribe / Lite / Lite Demo |
+| 技术栈 | React 19 + Vite + Tailwind / FastAPI / PostgreSQL 17 + pgvector / Redis 7 + RQ / LangGraph / Langfuse |
+| 规模 | 34 个 ORM 模型 + 1 张 pgvector Core 表；21 个路由组；18 个受治理 Agent 工具 |
+| 数据基线 | 2026-11-20 扫描（历史）：videos 14,380；content_chunks 98,271（向量覆盖 100%）；subtitle_segments 5,667,374；有字幕视频 14,160 |
+| 最新回归 | 2026-12-13：后端 pytest 134 passed / 1 deselected；前端 55 文件 / 428 用例；真实后端 E2E 1 passed；Media/Lite `/health` 200 |
+| 部署 | Docker Compose；Media `80`/`12302`，Transcribe `127.0.0.1:12703`，Lite `12305`/`12705` |
+| 工作树 | 本轮只更新 `docs/interview/`；业务代码存在切分支前就有的未提交改动，未触碰 |
+
+## 1. 20 分钟五问
+
+| # | 问题 | 一句话回答 | 主要证据 | 状态 |
+|---|---|---|---|---|
+| 1 | 请求从哪进？ | 浏览器打 Nginx 同源 `/api`，FastAPI 路由层先过 CSRF 校验与 JWT 会话，再进入业务路由；对话入口是 `POST /api/assistant/chat/stream`（SSE）。 | `backend/app/main.py:286`（include_router）、`backend/app/main.py:280`（CSRF）、`backend/app/auth.py:214`（get_current_user）、`backend/app/routers/assistant.py:260` | 已验证（代码 + 单测） |
+| 2 | 数据从哪来、写到哪？ | 视频与字幕由 worker 用 ffmpeg/Faster-Whisper 落 PostgreSQL；98,271 个语义块带 halfvec 向量进 HNSW；Redis 只放队列、缓存、限流与任务状态。 | `backend/app/tables.py`（content_chunks / halfvec）、`backend/app/migrations.py:221`（向量版本索引）、`backend/app/migrations.py:232`（pg_trgm GIN）、`backend/app/services/rq_client.py:71` | 已验证（代码 + 文档基线） |
+| 3 | LLM 在哪被调？ | 统一走 `services/llm.py` 的 provider 封装；Agent 侧由 `chat_agent` 组装 LangGraph ReAct；主站/ Lite 支持本地 Qwen4 与外部 DeepSeek 双通道、四种策略；检索侧另有 embedding 与 cross-encoder reranker。 | `backend/app/services/llm.py`（ProviderRuntime / fallback_order / call_with_fallback）、`backend/app/agents/chat_agent.py`（_invoke_with_fallback）、`backend/app/services/hybrid_search.py`（embedding）、`backend/app/services/reranker.py` | 已验证（代码 + 双 LLM 报告） |
+| 4 | 失败怎么处理？ | 四层：工具层（预算/超时/重试/熔断）、模型层（通道级错误分类 + 退避 + 换 provider + SSE 不重放）、任务层（RQ 超时 + 启动恢复 + 30s 对账）、交互层（HITL 确认 + 跨进程兜底）。 | `backend/app/agents/tool_runtime.py`、`backend/app/services/llm.py`、`backend/app/worker.py`、`backend/app/agents/chat_agent.py` | 已验证（单测 + 代码 + 真实兜底） |
+| 5 | 结果怎么被验？ | 前端 55 文件 / 428 用例、后端 134 passed / 1 deselected、真实后端 E2E 1 passed；检索质量用 27 条固定集与 8 条人工集，但只在 2.94/SQLite 时代跑过，7.2/pgvector 未复测。 | 本次实测命令见 `04-test-and-evaluation.md`；`docs/eval/p2_retrieval_eval.py`、`docs/eval/P2-2.94-summary.json` | 部分验证（缺口见 §4） |
+
+## 2. 六大主题证据索引
+
+### Business Goal｜解决什么问题
+
+- 目标用户：个人 / 家庭 / 小团队，在可信局域网里自建学习工作台，不想把视频、笔记、待办、日程散在四五个 SaaS 里。
+- 痛点：本地视频课有字幕但没有结构；收藏夹不产生学习路径；通用聊天助手不知道你的视频库和进度。
+- 可量化结果：14,380 个视频、5,667,374 条字幕、98,271 个语义块进入同一检索面；一条学习路径的每一步都绑定真实存在的视频（`backend/app/models.py:477`，`learning_path_steps.video_ids`）。
+- **没有**真实客户、付费转化或 ROI 数据；这是个人项目，不能编商业指标。
+
+### Architecture｜整体架构
+
+- 入口：Nginx 静态站点 + `/api` 同源反代；Lite 是同一代码库的裁剪 profile，不是分叉。
+- 应用：FastAPI 单体，路由按域拆 19 组；Agent 编排在进程内，SSE 直出。
+- 数据：PostgreSQL 17 同时承载 OLTP 与向量（pgvector `halfvec` + HNSW），Redis 承载队列/缓存/限流。
+- 异步：RQ `ai_jobs` / `summary_jobs` / `background` 三条队列，worker 复用后端镜像。
+- 关键取舍：转写做成**独立控制面**而非第二套数据面（ADR-001，`docs/2026-11-20-p2-7.2-media-split.md:54`）。
+
+### Core Capabilities｜核心能力
+
+| 能力 | 实现 | 证据 |
+|---|---|---|
+| 三路混合检索 | 词法 pg_trgm + 向量 HNSW + 元数据通道，RRF 融合（K=60，权重 0.8/1.2/1.5），再 cross-encoder 重排 | `services/hybrid_search.py:38,436,591` |
+| 受治理工具调用 | 18 个 ToolSpec，工具预算、单工具上限、写操作上限 1、超时、重试、熔断 | `agents/tool_registry.py:46`、`agents/tool_runtime.py:61` |
+| 双 LLM 兜底 | 本地 Qwen4 / 外部 DeepSeek，四条策略；每通道独立超时/重试/退避/提示；SDK 不重试 | `services/llm.py`、`assistant_runtime_settings` |
+| 意图→能力包 | 10 个完整 profile 能力包，意图决定本轮工具集，不把全部工具塞给模型 | `agents/skills.py:39` |
+| 写操作 HITL | LangGraph `interrupt` 出确认卡；许可由 post-model hook 发放、工具侧消费，10 分钟过期 | `agents/chat_agent.py:404`、`agents/write_guard.py:37` |
+| 撤回 | 每次写入落 `agent_actions`，状态 `applied` 可撤回为 `undone` | `services/agent_actions.py:151` |
+| 四层记忆 | 原始消息 / 会话摘要 / 长期记忆 / 用户档案 KV | `services/memory.py:230,264,377,434` |
+| 配置资产版本库 | 7 个文本资产，Git 语义（commit/branch/tag/merge/rollback/publish/audit）落在 PG | `services/asset_registry.py`、`models.py:730` 起 8 张表 |
+| MCP | JSON-RPC 子集（initialize / tools/list / tools/call / ping），按 profile 过滤工具 | `routers/mcp.py:49`、`mcp/registry.py:352` |
+
+### Data Flow｜数据流
+
+抓取/导入 → 扫描入库（子目录扫描不误删，ADR-003）→ 转写（Faster-Whisper / whisper.cpp）→ 语义分块（约 565 字/块）→ embedding → `content_chunks`（带 `vector_version`）→ 查询改写 + 同义扩展 → 三路并行召回 → RRF → 重排 → 拼上下文 → LLM 生成 → SSE 流式返回 → AgentRun/AgentAction 审计。
+
+可信边界：模型只看到检索片段与画像摘要；工具参数经 schema 校验；写操作必须人工确认；Transcribe 控制面用 `X-Ops-Token` 且只绑回环。
+
+### Engineering｜工程保障
+
+- 超时与重试：工具 `timeout_s` / `max_retries` / `breaker_failures`；LLM 只对 network/429/5xx 重试，401/403/404 直接换 provider（`services/llm.py:69`）。
+- 双 LLM：本地 Qwen4 / 外部 DeepSeek，`local_first / external_first / local_only / external_only`；每通道独立超时、尝试、退避、no reasoning、提示；SDK `max_retries=0`，只由业务层重试。
+- 并发与成本：provider 级节流（local 串行、external 最小间隔 0.3s）、每日对话额度、登录/注册限流（`services/rate_limit.py:59`）、工具总预算。
+- 幂等与恢复：RQ `compute_job_timeout`；worker 启动恢复（requeue interrupted / sync DB queue / stale tasks）+ 30s 对账（`worker.py:105,139`）。
+- 观测：`request_id` contextvar、JSON 日志、日志脱敏 `redact()`（`core/observability.py:39,85`）；Langfuse v4 `chat_scope` / `job_scope` / `retrieval.hybrid`，fail-open。
+- Trace 边界：同进程内可继承；worker 是独立根 trace，靠 `job_id` 关联，没有 W3C `traceparent` 跨进程传播。
+- 前端：SSE 用 `fetch + ReadableStream` 手写解析（EventSource 不支持 POST），中断后续跑同一 `run_id`。
+
+### Evaluation｜有效性证明
+
+- 检索：2.94 时代 27 条固定集，hit@6 = 18/27（66.7%），MRR 0.3963，P50 1753ms；块检索切换时 8 条人工集从 25% → 100%。
+- 重排：LLM listwise 约 5000ms → cross-encoder 484ms，且分数可当阈值。
+- 回归：前端 55 文件 / 428 用例、后端 134 passed / 1 deselected、真实后端 E2E 1 passed；但**没有** CI 闸门，也**没有** 7.2 时代的检索复测。
+- 缺口：任务成功率、工具失败率、平均步数、P95、单次 token 成本没有形成每日看板。
+
+## 3. 证据清单
+
+| ID | 结论 | 位置 | 验证 | 状态 |
+|---|---|---|---|---|
+| E-01 | 19 组路由统一挂载，Lite 条件挂载（裁 7 组） | `backend/app/main.py:286-306` | 代码 | 已验证 |
+| E-02 | 会话用 httpOnly Cookie，Secure/SameSite 可配 | `backend/app/auth.py:191` | 代码 | 已验证 |
+| E-03 | 写请求做 Origin/Referer 同源校验 | `backend/app/core/csrf.py:60` | 代码 | 已验证 |
+| E-04 | 密码 pbkdf2_sha256，可迭代升级 | `backend/app/auth.py:37,47,92` | 代码 | 已验证 |
+| E-05 | 语义块表用 halfvec，维度由配置决定 | `backend/app/tables.py` | 代码 | 已验证 |
+| E-06 | HNSW 查询开 iterative_scan，避免过滤后召回枯竭 | `backend/app/services/vector_store.py:109-113` | 代码 | 已验证 |
+| E-07 | 三路检索并行提交 | `backend/app/services/hybrid_search.py:436,449,456` | 代码 | 已验证 |
+| E-08 | RRF K=60，权重 lexical .8 / vector 1.2 / meta 1.5 | `backend/app/services/hybrid_search.py:38,591-593` | 代码 | 已验证 |
+| E-09 | 查询向量 LRU 256 / TTL 1h | `backend/app/services/hybrid_search.py:48-85` | `tests/test_retrieval_cache.py` | 已验证 |
+| E-10 | 重排失败降级为原序，不 500 | `backend/app/services/hybrid_retriever.py:457-466` | 代码 | 已验证 |
+| E-11 | LLM 错误分类；401/403/404 不重试 | `backend/app/services/llm.py:69,134,173` | 代码 | 已验证 |
+| E-12 | provider 兜底顺序可配 | `backend/app/services/llm.py:678` | 代码 | 已验证 |
+| E-13 | Agent 递归上限 12，防工具死循环 | `backend/app/agents/chat_agent.py:730,1105` | 代码 | 已验证 |
+| E-14 | 工具预算：总次数、单工具次数、写 1 次 | `backend/app/agents/tool_runtime.py:61-108` | `tests/test_tool_governance.py` | 已验证 |
+| E-15 | 工具超时/重试/熔断 | `backend/app/agents/tool_runtime.py:228,264,280` | `tests/test_tool_governance.py` | 已验证 |
+| E-16 | 写许可一次性、10 分钟过期 | `backend/app/agents/write_guard.py:31,37,46` | `tests/test_write_guard.py` | 已验证 |
+| E-17 | 确认卡用 LangGraph interrupt | `backend/app/agents/chat_agent.py:367,404` | `tests/test_hitl_recovery.py` | 已验证 |
+| E-18 | 重启后确认卡兜底：按审计轨迹执行或明确拒绝 | `backend/app/agents/chat_agent.py:854` | `tests/test_hitl_recovery.py` | 已验证 |
+| E-19 | 写入可撤回 | `backend/app/services/agent_actions.py:151` | `tests/test_action_linkage.py` | 已验证 |
+| E-20 | 四层记忆与会话摘要压缩 | `backend/app/services/memory.py:230,264,377` | 代码 | 已验证 |
+| E-21 | Transcribe 控制面独立令牌，空令牌 503 | `backend/app/routers/ops.py:52` | `tests/test_ops.py` | 已验证 |
+| E-22 | MCP JSON-RPC 子集 + profile 过滤 | `backend/app/routers/mcp.py:49,80`、`mcp/registry.py:379` | 代码 | 已验证 |
+| E-23 | 配置资产 8 表 + 审计 | `backend/app/models.py:730-832`、`services/asset_registry.py` | `tests/test_asset_registry.py` | 已验证 |
+| E-24 | worker 启动恢复与 30s 对账 | `backend/app/worker.py:105,139` | `tests/test_ai_job_recovery.py` | 已验证 |
+| E-25 | Lite 不装 pgvector、不建向量表 | `backend/app/migrations.py:108`、`main.py:192` | `tests/test_lite_profile.py` | 已验证 |
+| E-26 | 学习路径步骤绑定真实视频 | `backend/app/models.py:477`、`routers/learning.py:100` | 代码 | 已验证 |
+| E-27 | 学习投入上限 70 小时/周 | `backend/app/routers/learning.py:58` | `tests/test_weekly_hours_limit.py` | 已验证 |
+| E-28 | 请求级 trace id 与日志脱敏 | `backend/app/core/observability.py:39,85` | 代码 | 已验证 |
+| E-29 | 检索质量 27 条集 66.7% hit@6 | `docs/eval/P2-2.94-summary.json` | 历史评估（2.94/SQLite） | 仅历史证据 |
+| E-30 | 块检索 8 条集 25%→100% | `docs/retrieval-tuning.md:176-191` | 人工评估（2026-11-16） | 仅历史证据 |
+| E-31 | 双 LLM 通道与四种策略 | `backend/app/services/llm.py`、`backend/app/routers/admin.py` | 双 LLM 报告 + 真实调用 | 已验证 |
+| E-32 | 每通道独立超时/重试/退避/no reasoning/提示 | `app_settings.assistant_runtime_settings`、`backend/app/schemas.py` | 设置页 + DB | 已验证 |
+| E-33 | SDK 内层重试关闭，业务层统一重试 | `ChatOpenAI(max_retries=0)`、`call_with_retry` / `call_with_fallback` | 代码 + 实测 | 已验证 |
+| E-34 | SSE 降级元数据与前端提示 | `provider` / `degraded_from` / `degraded_notice` | 双向坏地址实测 | 已验证 |
+| E-35 | Langfuse v4 trace 与 fail-open | `backend/app/core/tracing.py`、`docs/langfuse-tracing.md` | 真实 trace 落库 | 已验证 |
+| E-36 | 视频任务用 `job_id` 关联 trace 与业务 | `AiJob.id`、`job_scope(job_id=...)`、`AiJob.video_id` | 代码 + worker 验证 | 已验证（边界见 §4） |
+
+## 4. 缺口与不能吹的部分
+
+1. **没有 RLS、没有 tenant_id**：P2 是单租户多用户，隔离靠应用层 `user_id` / `scope` 判断（如 `routers/notes.py:65`）。不能把 P1 的行级安全说成 P2 的。
+2. **没有 API 级集成测试**：后端 19 个文件全是 service 直连单测，没有 `TestClient` 打端点验鉴权/越权；前端 E2E 只有 1 条规格。
+3. **检索评估过期**：27 条集跑在 2.94 / SQLite / 向量覆盖 0 的库上；7.2 的 pgvector + 98k 块没有复测。引用时必须带版本。
+4. **checkpoint 不持久**：LangGraph 用 `MemorySaver`，进程重启后靠 `AgentRun.steps` 兜底，不是真正的持久化图状态。
+5. **转写未做端到端验收**：7.2 文档明确记录"真实批量入队与 worker 完成一条新转写"尚未执行，避免消耗转写时长。
+6. **没有成本看板**：`AgentRun` 存了 tokens_in/out 与耗时，但没有按请求聚合成本、没有预算告警。
+7. **MCP 是子集实现**，不是完整 SDK；没有按客户端划分 scope。
+8. **硬沙箱未落地**：现有的是应用策略层软沙箱（白名单、预算、确认、递归上限）。
+9. **文档漂移**：README 写“13 个工具”，代码 `tool_registry.py` 实为 18 个。
+10. **双 LLM 不是高可用集群**：外部 discovery 网关 429 很密；本地 35B 在 8G 卡上面试评估 45 秒超时；本地策略会跳过外部 rerank，排序质量下降。兜底是“可用性兜底”，不是“等价替换”。
+11. **Trace 不是完整分布式链路**：同进程内可继承 trace；worker 是独立根 trace，靠 `job_id` 关联业务，没有做 W3C `traceparent` 跨进程父子传播。

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.database import get_db
 from app.models import Category, Video
 from app.schemas import CategoryOut, CategoryTreeOut, CategoryTreeWithVideosOut
+from app.services.api_cache import cached_api
 
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
@@ -23,6 +24,7 @@ def build_full_path(node: Category, by_id: dict[int, Category]) -> str:
 
 
 @router.get("", response_model=list[CategoryOut])
+@cached_api("categories", ttl=60, shared=True)
 def get_categories(db: Session = Depends(get_db)):
     rows = (
         db.query(Category, func.count(Video.id))
@@ -48,6 +50,7 @@ def get_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/tree", response_model=list[CategoryTreeOut])
+@cached_api("categories", ttl=60, shared=True)
 def get_category_tree(db: Session = Depends(get_db)):
     rows = db.query(Category, func.count(Video.id)).outerjoin(Video, Video.category_id == Category.id).group_by(Category.id).all()
     categories = {category.id: category for category, _count in rows}
@@ -95,6 +98,7 @@ def get_category_tree(db: Session = Depends(get_db)):
 
 
 @router.get("/tree/videos", response_model=list[CategoryTreeWithVideosOut])
+@cached_api("categories", ttl=60, shared=True)
 def get_category_tree_with_videos(db: Session = Depends(get_db)):
     rows = db.query(Category, func.count(Video.id)).outerjoin(Video, Video.category_id == Category.id).group_by(Category.id).all()
     categories = {category.id: category for category, _count in rows}

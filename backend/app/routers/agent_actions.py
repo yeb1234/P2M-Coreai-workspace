@@ -13,11 +13,13 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
 from app.services.agent_actions import list_actions, undo_action
+from app.services.api_cache import cached_api, invalidate_api_cache
 
 router = APIRouter(prefix="/api/agent-actions", tags=["agent-actions"])
 
 
 @router.get("")
+@cached_api("agent_actions", ttl=10)
 def get_actions(
     limit: int = Query(default=30, ge=1, le=100),
     session_id: str | None = Query(default=None),
@@ -29,6 +31,7 @@ def get_actions(
 
 
 @router.post("/{action_id}/undo")
+@invalidate_api_cache("agent_actions", "notes", "calendar", "schedule")
 def undo(
     action_id: str,
     user: User = Depends(get_current_user),

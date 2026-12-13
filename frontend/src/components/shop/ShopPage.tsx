@@ -17,7 +17,7 @@ const MOCK_ALERTS = [
 
 export const ShopPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="电商中心"
         subtitle="订单、库存、物流、售后一站式管理"

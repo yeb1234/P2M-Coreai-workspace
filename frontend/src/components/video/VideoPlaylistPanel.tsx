@@ -42,6 +42,7 @@ function PlaylistRow({ item, currentVideo, isPlaying, onSelectItem }: PlaylistRo
         ) : (
           <PlayCircle size={16} className="absolute inset-0 m-auto text-[var(--text-muted)]" />
         )}
+        {/* 缩略图上的黑色遮罩是永久深色底，跳动音量条保留白色作为遮罩上的装饰指示 */}
         {isCurrent && isPlaying && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/30">
             <div className="flex gap-0.5">
@@ -86,6 +87,7 @@ export function VideoPlaylistPanel({
 
   return (
     <div
+      data-testid="playlist-panel"
       className="relative flex min-w-0 flex-col gap-3 lg:shrink-0"
       style={isMobile ? { width: '100%', maxWidth: '100%' } : { width: `${width}px`, maxWidth: '100%' }}
     >
@@ -132,6 +134,7 @@ export function VideoPlaylistPanel({
           onClick={onToggleScope}
           className={`ml-1 rounded p-1 transition-colors ${playlistScope === 'descendants' ? 'bg-[var(--accent-bg)] text-[var(--accent)]' : 'text-[var(--text-muted)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]'}`}
           title={playlistScope === 'descendants' ? '切换到当前文件夹' : '切换到全部视频'}
+          aria-label={playlistScope === 'descendants' ? '切换到当前文件夹' : '切换到全部视频'}
         >
           <FolderTree size={13} />
         </button>

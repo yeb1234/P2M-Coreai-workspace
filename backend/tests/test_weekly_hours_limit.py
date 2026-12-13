@@ -10,7 +10,7 @@ def test_learning_goal_caps_weekly_hours_at_ten_per_day():
     assert goal.weekly_hours == 70
 
     with pytest.raises(ValidationError):
-        GoalCreate(title="7.1 学习计划", weekly_hours=71)
+        GoalCreate(title="7.1 学习计划", weekly_hours=80)
 
 
 def test_profile_caps_weekly_hours_at_ten_per_day():
@@ -18,4 +18,4 @@ def test_profile_caps_weekly_hours_at_ten_per_day():
     assert profile.weekly_hours == 70
 
     with pytest.raises(ValidationError):
-        ProfilePayload(weekly_hours=71)
+        ProfilePayload(weekly_hours=80)

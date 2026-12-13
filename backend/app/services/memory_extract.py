@@ -3,10 +3,11 @@
 设计要点
 -------
 1. **异步**：不阻塞回答。同步会让每轮多 2-3 秒，而记忆收益是长期的。
-2. **二次校验**：LLM 判断「该覆盖」和代码「真的覆盖」之间必须有闸门。
-   LLM 只是提议，落库规则由代码决定。
+2. **只提议、不覆盖**：自动提取先落 pending，用户在记忆页确认后才生效。
+   冲突不自动裁决，交给人工对照处理。
 3. **pinned 免疫**：用户锁定的条目，自动提取永远不能改、不能删。
 4. **软删除**：冲突时标 superseded_by，不物理删，保留改主意的历史。
+5. **新鲜度**：自动条目 180 天后过期，不再进 prompt；手动新增不设过期。
 
 调用的是外部 LLM（deepseek-v4.1），因为本地 qwen3-4b 做这种结构化判断不稳定。
 """
@@ -17,16 +18,20 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
 from app.models import MemoryItem
-from app.services.llm import build_chat_model
+from app.services.llm import build_chat_model, current_policy
 
 logger = logging.getLogger(__name__)
 
 VALID_KINDS = {"fact", "preference", "goal", "constraint", "ability"}
+
+# 自动提取的记忆不是永久真理：给一个复核窗口，过期后不再进 prompt。
+# 用户在记忆页确认/续期即可延长；手动新增的不设过期。
+INFERRED_TTL_DAYS = 180
 
 EXTRACT_PROMPT = """你是一个记忆提取器。从下面的对话片段里，找出**值得长期记住**的信息。
 
@@ -80,14 +85,21 @@ def _parse_json_array(raw: str) -> list[dict]:
     return [d for d in data if isinstance(d, dict) and d.get("content")]
 
 
-def extract_memories(db: Session, user_id: int, conversation: str) -> dict:
+def extract_memories(
+    db: Session,
+    user_id: int,
+    conversation: str,
+    *,
+    source_session_id: str | None = None,
+    source_message_id: str | None = None,
+) -> dict:
     """从一段对话里提取记忆并落库。返回统计信息，供日志和测试使用。
 
     落库规则（代码说了算，不听 LLM 的）：
-      - 目标条目 pinned=True          → 跳过，绝不覆盖
-      - 新条目 confidence < 0.6       → 存但标低置信，不进 prompt 优先队列
-      - conflicts_with 指向 pinned    → 跳过冲突，改为新增一条
-      - 内容与已有条目高度重复        → 跳过
+      - 新条目一律 pending，等用户在记忆页确认后才进 prompt
+      - 自动提取不覆盖任何已有条目；冲突交给记忆页人工处理
+      - 内容与已有条目完全相同（含已否定）→ 跳过，避免反复生成同一条
+      - 自动条目 180 天后过期；用户确认/续期可延长
     """
     conversation = (conversation or "").strip()
     if len(conversation) < 20:
@@ -103,7 +115,6 @@ def extract_memories(db: Session, user_id: int, conversation: str) -> dict:
         .limit(30)
         .all()
     )
-    by_id = {m.id: m for m in existing}
 
     prompt = EXTRACT_PROMPT.format(
         existing=_existing_text(existing),
@@ -111,7 +122,10 @@ def extract_memories(db: Session, user_id: int, conversation: str) -> dict:
     )
 
     try:
-        model = build_chat_model("external", temperature=0.0, max_tokens=800, timeout_s=40)
+        # local_only / local_first 时不能再去打 external；LM Studio 的 Qwen4
+        # 已具备结构化抽取能力，直接用本地模型，失败仍按原逻辑跳过。
+        provider = "local" if current_policy() in ("local_only", "local_first") else "external"
+        model = build_chat_model(provider, temperature=0.0, max_tokens=800, timeout_s=40)
         raw = model.invoke(prompt)
         raw_text = raw.content if hasattr(raw, "content") else str(raw)
     except Exception as exc:
@@ -120,7 +134,6 @@ def extract_memories(db: Session, user_id: int, conversation: str) -> dict:
 
     candidates = _parse_json_array(raw_text)
     added = 0
-    superseded = 0
     skipped = 0
 
     existing_contents = {m.content.strip() for m in existing}
@@ -144,14 +157,10 @@ def extract_memories(db: Session, user_id: int, conversation: str) -> dict:
         except (TypeError, ValueError):
             confidence = 0.7
 
-        conflict_id = cand.get("conflicts_with")
-        target = by_id.get(str(conflict_id)) if conflict_id else None
-
-        # 闸门：pinned 的条目绝不覆盖
-        if target is not None and not target.pinned and confidence >= 0.6:
-            target.superseded_by = "__auto__"
-            superseded += 1
-
+        # 自动提取只提议，不覆盖。哪怕 LLM 给了 conflicts_with，也只落一条
+        # pending，等用户在记忆页对照旧条目决定保留哪条。这样「系统猜错」
+        # 不会静默把用户确认过的记忆顶掉。
+        now = datetime.now()
         row = MemoryItem(
             id=uuid.uuid4().hex,
             user_id=user_id,
@@ -161,14 +170,18 @@ def extract_memories(db: Session, user_id: int, conversation: str) -> dict:
             importance=importance,
             pinned=False,
             confidence=confidence,
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
+            status="pending",
+            source_session_id=source_session_id,
+            source_message_id=source_message_id,
+            expires_at=now + timedelta(days=INFERRED_TTL_DAYS),
+            created_at=now,
+            updated_at=now,
         )
         db.add(row)
         existing_contents.add(content)
         added += 1
 
-    if added or superseded:
+    if added:
         db.commit()
 
-    return {"added": added, "superseded": superseded, "skipped": skipped}
+    return {"added": added, "superseded": 0, "skipped": skipped}

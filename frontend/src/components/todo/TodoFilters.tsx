@@ -52,7 +52,7 @@ export const TodoFilters: React.FC<TodoFiltersProps> = ({ collapsed, children })
               key={item.value || 'all'}
               onClick={() => setFilter({ priority: item.value })}
               className={`px-2 py-0.5 text-xs rounded-full transition-colors flex items-center gap-1 ${
-                filter.priority === item.value ? 'text-white' : 'bg-[var(--bg-base)] text-[var(--text-secondary)]'
+                filter.priority === item.value ? (item.value ? 'text-white' : 'text-[var(--bg-body)]') : 'bg-[var(--bg-base)] text-[var(--text-secondary)]'
               }`}
               style={{ backgroundColor: filter.priority === item.value ? (item.value ? PRIORITY_COLORS[item.value] : '#c87d2f') : undefined }}
             >
@@ -108,7 +108,7 @@ export const TodoFilters: React.FC<TodoFiltersProps> = ({ collapsed, children })
               key={item.value || 'all'}
               onClick={() => setFilter({ priority: item.value })}
               className={`px-2.5 py-1 text-xs rounded-full transition-colors flex items-center gap-1.5 ${
-                filter.priority === item.value ? 'text-white' : 'bg-[var(--bg-base)] text-[var(--text-secondary)] hover:bg-[var(--border-light)]'
+                filter.priority === item.value ? (item.value ? 'text-white' : 'text-[var(--bg-body)]') : 'bg-[var(--bg-base)] text-[var(--text-secondary)] hover:bg-[var(--border-light)]'
               }`}
               style={{ backgroundColor: filter.priority === item.value ? (item.value ? PRIORITY_COLORS[item.value] : '#c87d2f') : undefined }}
             >

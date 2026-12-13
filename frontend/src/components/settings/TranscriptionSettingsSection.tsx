@@ -260,7 +260,7 @@ export function TranscriptionSettings() {
             className={`rounded-lg border px-3 py-2 text-left transition-colors ${
               form.whisperEngine === 'faster-whisper'
                 ? 'border-[var(--accent)] bg-[var(--warn-bg)] text-[var(--accent-hover)]'
-                : 'border-[var(--border-light)] bg-white text-[var(--text-primary)] hover:border-[var(--accent)]/50'
+                : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-[var(--accent)]/50'
             }`}
           >
             <p className="text-sm font-medium">Faster-Whisper路线</p>
@@ -286,7 +286,7 @@ export function TranscriptionSettings() {
             className={`rounded-lg border px-3 py-2 text-left transition-colors ${
               form.whisperEngine === 'whisper.cpp'
                 ? 'border-[var(--accent)] bg-[var(--warn-bg)] text-[var(--accent-hover)]'
-                : 'border-[var(--border-light)] bg-white text-[var(--text-primary)] hover:border-[var(--accent)]/50'
+                : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-[var(--accent)]/50'
             }`}
           >
             <p className="text-sm font-medium">Whisper.cpp路线</p>
@@ -298,7 +298,7 @@ export function TranscriptionSettings() {
               syncNumberDrafts(DEFAULT_TRANSCRIPTION_SETTINGS);
               setFieldHint('已恢复默认草稿：whisper.cpp + large-v3，保存后生效。');
             }}
-            className="rounded-lg border border-[var(--border-light)] bg-white px-3 py-2 text-left transition-colors hover:border-[#1a1a1a]/30 hover:bg-[var(--bg-base)]"
+            className="rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-left transition-colors hover:border-[var(--border-medium)] hover:bg-[var(--bg-base)]"
           >
             <p className="text-sm font-medium text-[var(--text-primary)]">恢复默认</p>
             <p className="mt-1 text-xs leading-4 text-[var(--text-secondary)]">回到系统默认参数，不会立刻保存。</p>
@@ -538,6 +538,7 @@ export function TranscriptionSettings() {
               onClick={() => updateForm({ vadFilter: !form.vadFilter })}
               className={`relative shrink-0 ml-2 w-10 h-5 rounded-full transition-colors ${form.vadFilter ? 'bg-[var(--accent)]' : 'bg-[#d1cdc6]'}`}
             >
+              {/* 开关滑块压在强调色/灰轨道上，保留白色以保证对比度；不跟随主题表面色 */}
               <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.vadFilter ? 'left-[22px]' : 'left-0.5'}`} />
             </button>
           </div>
@@ -572,7 +573,7 @@ export function TranscriptionSettings() {
                   className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                     form.llmUsagePolicy === item.value
                       ? 'border-[var(--accent)] bg-[var(--warn-bg)] text-[var(--accent-hover)]'
-                      : 'border-[var(--border-light)] bg-white text-[var(--text-secondary)] hover:border-[var(--accent)]/50'
+                      : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--accent)]/50'
                   }`}
                 >
                   <p className="text-sm font-medium">{item.label}</p>

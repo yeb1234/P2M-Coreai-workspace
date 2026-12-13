@@ -39,7 +39,7 @@ export class VideoErrorBoundary extends React.Component<React.PropsWithChildren,
             <p className="mt-1 break-words text-xs leading-5 text-[#991b1b]">{this.state.message}</p>
             <button
               onClick={this.reset}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-[#991b1b] shadow-sm hover:bg-[#fff7f7]"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[#991b1b] shadow-sm hover:bg-[var(--bg-elevated)]"
             >
               <RotateCcw size={13} />
               重试

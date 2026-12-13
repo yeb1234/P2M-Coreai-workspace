@@ -247,6 +247,7 @@ export const UserManagementSection: React.FC = () => {
                             disabled={busy || isSelf}
                             onClick={() => void handleToggleActive(user)}
                             title={user.is_active ? '停用' : '启用'}
+                            aria-label={user.is_active ? '停用账号' : '启用账号'}
                             className="rounded p-1 text-[var(--text-secondary)] transition hover:bg-[var(--bg-base)] hover:text-[var(--accent)] disabled:opacity-30"
                           >
                             {user.is_active ? <UserX size={13} /> : <UserCheck size={13} />}
@@ -256,6 +257,7 @@ export const UserManagementSection: React.FC = () => {
                             disabled={busy}
                             onClick={() => void handleResetPassword(user)}
                             title="重置密码"
+                            aria-label="重置密码"
                             className="rounded p-1 text-[var(--text-secondary)] transition hover:bg-[var(--bg-base)] hover:text-[var(--info)] disabled:opacity-30"
                           >
                             <KeyRound size={13} />
@@ -265,6 +267,7 @@ export const UserManagementSection: React.FC = () => {
                             disabled={busy || isSelf}
                             onClick={() => void handleDelete(user)}
                             title="删除账号"
+                            aria-label="删除账号"
                             className="rounded p-1 text-[var(--text-secondary)] transition hover:bg-[#fdf2f2] hover:text-[var(--danger)] disabled:opacity-30"
                           >
                             <Trash2 size={13} />

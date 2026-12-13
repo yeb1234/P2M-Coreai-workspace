@@ -204,7 +204,8 @@ def assistant_chat(payload: AssistantChatCreate, user: User = Depends(get_curren
             db, payload.session_id, video_id=payload.video_id, user_id=user.id
         )
         session_id = session.id
-        append_message(db, session_id, "user", payload.message)
+        user_message = append_message(db, session_id, "user", payload.message)
+        user_message_id = user_message.id
     except Exception:
         # 会话建立/用户消息落库失败时还没调用模型，退额度。
         quota.refund(user.id)
@@ -220,6 +221,7 @@ def assistant_chat(payload: AssistantChatCreate, user: User = Depends(get_curren
         note_context=payload.page_note.model_dump() if payload.page_note else None,
         system_prompt_extra=payload.system_prompt,
         intent=payload.intent,
+        user_message_id=user_message_id,
     )
 
     try:
@@ -284,8 +286,10 @@ async def assistant_chat_stream(payload: AssistantChatCreate, user: User = Depen
             db, payload.session_id, video_id=payload.video_id, user_id=user.id
         )
         session_id = session.id
+        user_message_id = None
         if not is_resume:
-            append_message(db, session_id, "user", payload.message)
+            user_message = append_message(db, session_id, "user", payload.message)
+            user_message_id = user_message.id
     except Exception:
         # 还没开始流式生成就失败（会话无法建立/用户消息写不进去），退额度。
         if quota is not None:
@@ -302,6 +306,7 @@ async def assistant_chat_stream(payload: AssistantChatCreate, user: User = Depen
         note_context=payload.page_note.model_dump() if payload.page_note else None,
         system_prompt_extra=payload.system_prompt,
         intent=payload.intent,
+        user_message_id=user_message_id,
     )
 
     async def event_stream():

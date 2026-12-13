@@ -21,6 +21,7 @@ from app.auth import get_current_user, get_optional_user
 from app.database import SessionLocal
 from app.models import User, Video, WatchEvent
 from app.services.profile import VALID_EVENT_TYPES, invalidate_profile_cache, recompute_profile
+from app.services.api_cache import invalidate_api_cache
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ class WatchEventBatchOut(BaseModel):
 
 
 @router.post("", response_model=WatchEventBatchOut)
+@invalidate_api_cache("learning_profile")
 def ingest_watch_events(
     payload: WatchEventBatchIn,
     user: User | None = Depends(get_optional_user),
@@ -157,6 +159,7 @@ def watch_event_stats(
 
 
 @router.post("/recompute-profile")
+@invalidate_api_cache("learning_profile")
 def recompute(user: User = Depends(get_current_user)):
     """手动触发画像重算（埋点灌入后、或想立刻看到最新画像时用）。"""
     db = SessionLocal()

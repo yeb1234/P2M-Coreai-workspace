@@ -113,7 +113,7 @@ export const StatsPage: React.FC = () => {
   ];
 
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle
         title="数据中心"
         subtitle="全局数据洞察，量化你的成长"

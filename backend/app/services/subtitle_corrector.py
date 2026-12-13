@@ -94,6 +94,11 @@ def correct_segments_with_openai(
             ],
             temperature=0.1,
             max_tokens=4096,
+            extra_body=(
+                {"thinking": {"type": "disabled"}, "reasoning_effort": "none"}
+                if "api.deepseek.com" in (base_url or "").lower()
+                else None
+            ),
         )
 
         for item in _extract_json_array(content):

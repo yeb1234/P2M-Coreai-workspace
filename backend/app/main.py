@@ -32,6 +32,7 @@ from app.routers import (
 )
 from app.routers import asset_registry
 from app.schemas import StatsOut
+from app.services.api_cache import cached_api
 
 # Lite 只注册无视频、无检索的控制面；完整版保留全部路由。
 if not settings.is_lite:
@@ -51,6 +52,12 @@ APP_STARTED_AT = time.time()
 setup_from_settings("backend")
 logger = logging.getLogger(__name__)
 
+# Langfuse 初始化放在模块导入期：Lite 与 Media 都会执行，且必须在任何
+# LangGraph/LLM 调用之前完成；失败只降级为 no-op，不阻断启动。
+from app.core import tracing  # noqa: E402
+
+tracing.init("backend")
+
 
 def run_startup_scan() -> None:
     try:
@@ -60,35 +67,6 @@ def run_startup_scan() -> None:
         logger.info("Startup video scan finished: %s", result)
     except Exception:
         logger.exception("Startup video scan failed")
-
-
-def _run_background_sprites() -> None:
-    """空闲时补雪碧图。
-
-    缩略图已经迁到 app.services.thumbnail_worker（线程池并发），
-    这里只留雪碧图 —— 雪碧图要抽多帧再拼图，比缩略图重得多，
-    保持慢节奏反而合适。
-    """
-    import time
-
-    if not settings.sprite_background_enabled:
-        return
-
-    idle_cycles = 0
-    while True:
-        time.sleep(max(1, settings.ai_worker_poll_interval or 2))
-        idle_cycles += 1
-        cycles = max(1, int(settings.thumbnail_background_idle_cycles or 10))
-        limit = max(1, int(settings.thumbnail_background_limit or 1))
-        if idle_cycles % cycles != 0:
-            continue
-        if settings.sprite_background_enabled:
-            try:
-                from app.services.file_scanner import generate_missing_sprites
-
-                generate_missing_sprites(limit=limit)
-            except Exception:
-                logger.exception("后台生成雪碧图失败，跳过本轮")
 
 
 def _drain_worker_stdout(proc: subprocess.Popen) -> None:
@@ -194,6 +172,7 @@ async def lifespan(_app: FastAPI):
         # 这一步很关键：少起 4 类后台线程，2G 云实例的启动峰值会低很多。
         logger.info("P2 Lite profile：跳过视频扫描、缩略图、embedding 与 worker")
         yield
+        tracing.shutdown()
         return
 
     from app.services.file_scanner import start_file_watcher, stop_file_watcher
@@ -209,11 +188,13 @@ async def lifespan(_app: FastAPI):
     #
     # 现在 4 个线程并发 + 每 5 分钟扫一次库，单批最多 200 个，
     # 实际吞吐取决于 ffmpeg 速度（单张约 0.3-2 秒）。
+    from app.services.media_asset_queue import get_media_asset_queue
     from app.services.thumbnail_worker import get_thumbnail_worker
 
     get_thumbnail_worker().start_auto_scan()
+    # 雪碧图补齐：统一队列里的 SpriteWorker（线程池 + 去重 + 失败计数 + 暂停）。
     if settings.sprite_background_enabled:
-        threading.Thread(target=_run_background_sprites, name="sprite-worker", daemon=True).start()
+        get_media_asset_queue().start_auto_scan()
     # AI 转写 worker：独立进程 + 监督线程，崩了自动重拉。
     #
     # 只在「没有外部 worker」时启用。docker compose 里 worker 是独立服务，
@@ -230,6 +211,8 @@ async def lifespan(_app: FastAPI):
     stop_file_watcher()
     if supervisor is not None:
         supervisor.stop()
+    # 把 Langfuse 缓冲区刷完再退出，避免最后一轮对话的 trace 丢在内存里。
+    tracing.shutdown()
 
 app = FastAPI(
     title=f"P2 7.2 {'Lite' if settings.is_lite else 'Media'} API",
@@ -438,6 +421,7 @@ def ready():
 
 
 @app.get("/api/stats", response_model=StatsOut)
+@cached_api("stats", ttl=30, shared=True)
 def get_stats():
     db = SessionLocal()
     try:

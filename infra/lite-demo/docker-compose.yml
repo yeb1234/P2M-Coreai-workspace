@@ -54,6 +54,11 @@ services:
         VITE_DEMO_MODE: "true"
         VITE_DEMO_USERNAME: ${DEMO_USERNAME:-demo}
         VITE_DEMO_PASSWORD: ${DEMO_PASSWORD:-P2Demo2026}
+        # 悬浮聊天泡里的产品入口；留空时按当前 hostname + 端口推导
+        VITE_P2_MEDIA_URL: ${VITE_P2_MEDIA_URL:-}
+        VITE_P2_LITE_URL: ${VITE_P2_LITE_URL:-}
+        VITE_P2_TRANSCRIBE_URL: ${VITE_P2_TRANSCRIBE_URL:-}
+        VITE_P2_DEMO_URL: ${VITE_P2_DEMO_URL:-}
         BACKEND_HOST: demo-backend
     image: p2-siteyeb-lite-demo-frontend:7.2
     depends_on:
@@ -95,6 +100,27 @@ services:
     volumes:
       - ./seed_demo.py:/demo/seed_demo.py:ro
     command: ["python", "/demo/seed_demo.py"]
+    restart: "no"
+    networks:
+      - shared
+
+  # 演示放几天后，数据库里的日历/待办会落在过去。
+  # refresh 只把日期整体平移到今天，保留内容，不重置 demo。
+  refresh:
+    image: p2-siteyeb-lite-backend:7.2
+    env_file:
+      - ./.env
+    environment:
+      APP_PROFILE: lite
+      TZ: Asia/Shanghai
+      PYTHONPATH: /app
+      DEMO_USERNAME: ${DEMO_USERNAME:-demo}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-P2Demo2026}
+      DEMO_DISPLAY_NAME: ${DEMO_DISPLAY_NAME:-演示用户}
+    working_dir: /app
+    volumes:
+      - ./seed_demo.py:/demo/seed_demo.py:ro
+    command: ["python", "/demo/seed_demo.py", "--refresh"]
     restart: "no"
     networks:
       - shared

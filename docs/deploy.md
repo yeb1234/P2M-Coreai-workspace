@@ -9,10 +9,10 @@
 
 1. 装好 Docker Engine 与 Compose 插件；仓库克隆到服务器。
 2. 复制 `.env.example` 为 `.env`，至少改这几项：
-   - `JWT_SECRET`：随机串，长度 ≥ 32，不能用示例值（`.env.example:70`）。
+   - `JWT_SECRET`：随机串，长度 ≥ 32，不能用示例值（`.env.example:77`）。
    - `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`：库账号口令。
-   - 公网部署：`ALLOW_REGISTRATION=false`（`.env.example:78`）、`COOKIE_SECURE=true`（`.env.example:89`）。
-   - 本机 embedding 服务：`EMBEDDING_BASE_URL_DOCKER` 默认 `http://host.docker.internal:1234/v1`（`.env.example:100`；`docker-compose.yml:164`）。
+   - 公网部署：`ALLOW_REGISTRATION=false`（`.env.example:88`）、`COOKIE_SECURE=true`（`.env.example:99`）。
+   - 本机 embedding 服务：`EMBEDDING_BASE_URL_DOCKER` 默认 `http://host.docker.internal:1234/v1`（`.env.example:115`；`docker-compose.yml:167`）。
 3. 媒体库放在 `./data/` 与 `VIDEO_HOST_PATH` 对应目录，路径口径见 `docs/docker.md` 第三节。
 
 ## 二、构建与启动
@@ -31,7 +31,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d postgres redis 
 
 ## 三、访问入口
 
-- 本机/局域网：`http://localhost:12302`，同时也映射了裸 80（`docker-compose.yml:407-408`）。
+- 本机/局域网：`http://localhost:12302`，同时也映射了裸 80（`docker-compose.yml:500-501`）。
 - API 走 nginx 同源代理 `/api`。backend 回环口 `127.0.0.1:12402` 只绑本机，供宿主调试；对外服务不经过这个口（`docker-compose.yml:132-135`）。容器内网地址是 `backend:8000`（`nginx.conf:100`）。
 - nginx 用 resolver + 变量形式的 `proxy_pass`，backend 重建换 IP 后不需要重启 frontend（`nginx.conf:87-100`）。
 

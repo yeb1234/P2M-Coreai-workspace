@@ -182,7 +182,7 @@ export const BookmarksPage: React.FC = () => {
   };
 
   return (
-    <div className="w-full pt-2 space-y-5">
+    <div className="w-full space-y-5">
       <PageTitle
         title="书签收藏"
         subtitle="AI Agent 开发真正用得上的官方文档、工程模板与评估入口"

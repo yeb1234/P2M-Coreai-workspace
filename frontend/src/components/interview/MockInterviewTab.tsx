@@ -34,6 +34,7 @@ interface MockInterviewTabProps {
   progress: Record<string, InterviewState>;
   attempts: InterviewAttempt[];
   pinnedQuestionId: string | null;
+  onCurrentQuestionChange: (question: InterviewQuestionSummary | null) => void;
   onEvaluationDone: (result: InterviewEvaluation) => void;
   onOpenDetail: (question: InterviewQuestionSummary) => void;
   onMastered: (question: { id: string }, mastered: boolean) => void;
@@ -89,6 +90,7 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
   progress,
   attempts,
   pinnedQuestionId,
+  onCurrentQuestionChange,
   onEvaluationDone,
   onOpenDetail,
   onMastered,
@@ -116,6 +118,12 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
   const [roundFinished, setRoundFinished] = useState(false);
   const [roundScores, setRoundScores] = useState<Record<string, number>>({});
   const answerCacheRef = React.useRef<Map<string, string>>(new Map());
+
+  // 把模拟面试当前题回传给面试页，供灵境小助手构建页面上下文。
+  // 否则首屏默认抽到的题只在组件内部，助手会说“没有打开具体题目”。
+  React.useEffect(() => {
+    onCurrentQuestionChange(selected);
+  }, [onCurrentQuestionChange, selected]);
 
   React.useEffect(() => {
     let alive = true;

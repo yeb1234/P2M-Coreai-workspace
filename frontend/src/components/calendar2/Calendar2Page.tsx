@@ -576,12 +576,12 @@ export const Calendar2Page: React.FC = () => {
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-[var(--text-primary)]">{monthTitle}</p>
               <div className="flex gap-1">
-                <button type="button" onClick={() => setWeekStart((date) => addDays(date, -7))} className="grid h-7 w-7 place-items-center rounded-lg hover:bg-[var(--bg-elevated)]" title="上一周"><ChevronLeft size={15} /></button>
-                <button type="button" onClick={() => setWeekStart((date) => addDays(date, 7))} className="grid h-7 w-7 place-items-center rounded-lg hover:bg-[var(--bg-elevated)]" title="下一周"><ChevronRight size={15} /></button>
-                <button type="button" onClick={() => setMonthCollapsed((value) => !value)} className="grid h-7 w-7 place-items-center rounded-lg hover:bg-[var(--bg-elevated)]" title={monthCollapsed ? '展开月历' : '折叠月历'}><ChevronDown size={15} className={`transition-transform ${monthCollapsed ? '-rotate-90' : ''}`} /></button>
+                <button type="button" onClick={() => setWeekStart((date) => addDays(date, -7))} aria-label="上一周" className="grid h-7 w-7 place-items-center rounded-lg hover:bg-[var(--bg-elevated)]" title="上一周"><ChevronLeft size={15} /></button>
+                <button type="button" onClick={() => setWeekStart((date) => addDays(date, 7))} aria-label="下一周" className="grid h-7 w-7 place-items-center rounded-lg hover:bg-[var(--bg-elevated)]" title="下一周"><ChevronRight size={15} /></button>
+                <button type="button" onClick={() => setMonthCollapsed((value) => !value)} aria-label={monthCollapsed ? '展开月历' : '折叠月历'} className="grid h-7 w-7 place-items-center rounded-lg hover:bg-[var(--bg-elevated)]" title={monthCollapsed ? '展开月历' : '折叠月历'}><ChevronDown size={15} className={`transition-transform ${monthCollapsed ? '-rotate-90' : ''}`} /></button>
                 {/* 收起整个侧栏。用双箭头是为了和「上一周」的单箭头区分开 ——
                     两个都是左箭头的话，很容易点错。 */}
-                <button type="button" onClick={() => setSidePanelOpen(false)} className="grid h-7 w-7 place-items-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]" title="收起侧栏"><ChevronsLeft size={15} /></button>
+                <button type="button" onClick={() => setSidePanelOpen(false)} aria-label="收起侧栏" className="grid h-7 w-7 place-items-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]" title="收起侧栏"><ChevronsLeft size={15} /></button>
               </div>
             </div>
             {!monthCollapsed && (
@@ -856,7 +856,7 @@ export const Calendar2Page: React.FC = () => {
           <div className="mx-auto w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-[var(--text-primary)]">新建日程</p>
-              <button type="button" onClick={closeDraftEditor} className="grid h-7 w-7 place-items-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"><X size={15} /></button>
+              <button type="button" onClick={closeDraftEditor} aria-label="关闭日程编辑" className="grid h-7 w-7 place-items-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"><X size={15} /></button>
             </div>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
               {weekDays[editingDraft.dayIndex].label} {formatTime(editingDraft.startMinutes)} - {formatTime(editingDraft.endMinutes)}

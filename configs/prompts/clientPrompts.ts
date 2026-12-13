@@ -254,6 +254,10 @@ const VIDEO_SEEKING_RE =
 const NOTE_SAVE_RE =
   /(?:(?:保存|存到|存入|写进|写入|记到|放到|归档).{0,10}(?:笔记|md|markdown)|(?:笔记|md|markdown).{0,10}(?:保存|存到|存入|归档))/i;
 
+// 面试题号：B-1-1 / X-PROJ-01 / C-2-3。用户在书库或知识库页直接报题号时，
+// 也要把面试工具包挂上，否则页面上下文里没有题目就会误判成“没有题库能力”。
+const INTERVIEW_QUESTION_ID_RE = /[A-Za-z]{1,4}-\d+(?:-[A-Za-z0-9]+)*/;
+
 export function detectIntent(input: string, pageKind?: string | null): string | null {
   // 先用剥完口语的关键词判断；剥空了（「那个是啥来着」）退回原文
   const keywords = extractIntentKeywords(input);
@@ -270,7 +274,8 @@ export function detectIntent(input: string, pageKind?: string | null): string | 
   // 不该被课程推荐或通用知识问答抢走；但「怎么学」仍归路径规划。
   if (pageKind === 'interview') {
     if (
-      /(?:这题|这道题|当前题|本页|这页|题目|题干|参考答案|标准答案|怎么答|答题|讲讲|展开|继续讲|追问|考点|评分点|评分|下一题|再来一题|同类题|相关视频|视频推荐)/.test(raw) ||
+      INTERVIEW_QUESTION_ID_RE.test(raw) ||
+      /(?:这题|这道题|当前题|本页|这页|题目|题干|题号|同组|按组|题库|刷题|练题|知识库|知识文章|专题文章|查知识|检索知识|原理|版本演进|版本差异|演进路线|设计取舍|参考答案|标准答案|怎么答|答题|讲讲|展开|继续讲|追问|考点|评分点|评分|下一题|再来一题|同类题|相关视频|视频推荐)/.test(raw) ||
       /^(?:继续|展开|再讲|再讲讲|为什么|怎么说|还有呢|然后呢|这题呢|不会|没思路|给点提示|提示一下)[？?！!。.\s]*$/.test(raw)
     ) {
       return 'interview-question';

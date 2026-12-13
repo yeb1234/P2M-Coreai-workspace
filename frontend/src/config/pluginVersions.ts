@@ -32,6 +32,7 @@ export const PLUGIN_VERSIONS: Record<ActiveView, PluginVersionMeta> = {
   media: { version: '1.0.0', updatedAt: '2026-11-20', group: '产品线', stage: 'stable', summary: '真实视频检索、字幕命中与 Agent 学习建议说明' },
   transcribe: { version: '1.0.0', updatedAt: '2026-11-20', group: '产品线', stage: 'stable', summary: '独立转写控制台与 AI 检测类应用说明' },
   learning: { version: '1.1.1', updatedAt: '2026-11-20', group: '学习', stage: 'stable', summary: '每日投入上限扩到 10 小时' },
+  memory: { version: '1.0.0', updatedAt: '2026-12-13', group: '学习', stage: 'beta', summary: '学习记忆治理：确认/否定、冲突提示与 JSON 导入导出' },
   journey: { version: '1.0.0', updatedAt: '2026-11-16', group: '学习', stage: 'stable', summary: '学习轨迹与阶段复盘' },
   health: { version: '0.1.0', updatedAt: '2026-11-16', group: '工具', stage: 'dev', summary: '健康记录占位页' },
   compare: { version: '0.1.0', updatedAt: '2026-11-16', group: '工具', stage: 'dev', summary: '产品对比占位页' },

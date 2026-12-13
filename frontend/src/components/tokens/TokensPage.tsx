@@ -41,7 +41,7 @@ export const TokensPage: React.FC = () => {
   const maxSpend = Math.max(...WEEKLY_SPEND.map((d) => d.amount));
 
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="Token 用量"
         subtitle="AI API 调用统计与成本监控"

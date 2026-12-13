@@ -1,5 +1,20 @@
 import { create } from 'zustand';
-import type { InterviewQuestion } from '../data/interview/types';
+import type { InterviewQuestion, KnowledgeArticle } from '../data/interview/types';
+
+export interface InterviewProjectGroup {
+  label: string;
+  count: number;
+  mastered: number;
+}
+
+export interface InterviewBookLocation {
+  bookId: string;
+  page: number;
+  totalPages: number;
+  title: string;
+  /** 当前页原文开头，供助手回答「这一页讲什么」；不把整本书塞进全局。 */
+  text: string;
+}
 
 /**
  * 面试页给灵境小助手看的轻量上下文。
@@ -10,13 +25,26 @@ import type { InterviewQuestion } from '../data/interview/types';
 interface InterviewContextState {
   tab: string;
   activeQuestion: InterviewQuestion | null;
+  activeArticle: KnowledgeArticle | null;
+  bookLocation: InterviewBookLocation | null;
+  /** 项目特训当前按简历组聚合的题量；由题库页写入，供助手回答「有几组/每组几题」。 */
+  projectGroups: InterviewProjectGroup[] | null;
   setTab: (tab: string) => void;
   setActiveQuestion: (question: InterviewQuestion | null) => void;
+  setActiveArticle: (article: KnowledgeArticle | null) => void;
+  setBookLocation: (location: InterviewBookLocation | null) => void;
+  setProjectGroups: (groups: InterviewProjectGroup[] | null) => void;
 }
 
 export const useInterviewContextStore = create<InterviewContextState>()((set) => ({
   tab: 'all',
   activeQuestion: null,
+  activeArticle: null,
+  bookLocation: null,
+  projectGroups: null,
   setTab: (tab) => set({ tab }),
   setActiveQuestion: (activeQuestion) => set({ activeQuestion }),
+  setActiveArticle: (activeArticle) => set({ activeArticle }),
+  setBookLocation: (bookLocation) => set({ bookLocation }),
+  setProjectGroups: (projectGroups) => set({ projectGroups }),
 }));

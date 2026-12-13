@@ -14,13 +14,13 @@ export const EmptyState: React.FC<EmptyStateProps> = React.memo(({
   action,
 }) => {
   return (
-    <div className="flex flex-col items-center justify-center py-12 px-4">
-      <div className="w-16 h-16 rounded-full bg-[var(--bg-base)] flex items-center justify-center mb-4">
+    <div className="flex flex-col items-center justify-center px-4 py-10">
+      <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--border-light)_70%,transparent)] bg-[var(--bg-base)]">
         {icon}
       </div>
-      <h3 className="text-lg font-medium text-[var(--text-primary)] mb-1">{title}</h3>
+      <h3 className="mb-1 text-[15px] font-medium text-[var(--text-primary)]">{title}</h3>
       {description && (
-        <p className="text-sm text-[var(--text-muted)] text-center max-w-sm mb-4">{description}</p>
+        <p className="mb-3 max-w-sm text-center text-[12.5px] leading-5 text-[var(--text-muted)]">{description}</p>
       )}
       {action}
     </div>

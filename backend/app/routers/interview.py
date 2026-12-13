@@ -25,6 +25,7 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.models import InterviewAttempt, InterviewCardState, InterviewQuestionReport, User
 from app.services import interview_library
+from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
 from app.services.interview_kb_compare import (
     KBCompareError,
@@ -188,6 +189,7 @@ def _state_dict(state: InterviewCardState) -> dict:
 
 
 @router.post("/evaluate")
+@invalidate_api_cache("interview_progress")
 def evaluate(
     payload: EvaluateIn,
     user: User = Depends(get_current_user),
@@ -313,6 +315,7 @@ def kb_compare(
 
 
 @router.get("/progress")
+@cached_api("interview_progress", ttl=15)
 def list_progress(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -328,6 +331,7 @@ def list_progress(
 
 
 @router.post("/progress")
+@invalidate_api_cache("interview_progress")
 def upsert_progress(
     payload: ProgressIn,
     user: User = Depends(get_current_user),
@@ -352,6 +356,7 @@ def upsert_progress(
 
 
 @router.get("/question-reports/{question_id}")
+@cached_api("interview_progress", ttl=15)
 def get_my_question_report(
     question_id: str,
     user: User = Depends(get_current_user),
@@ -371,6 +376,7 @@ def get_my_question_report(
 
 
 @router.post("/question-reports")
+@invalidate_api_cache("interview_progress")
 def create_question_report(
     payload: QuestionReportIn,
     user: User = Depends(get_current_user),
@@ -401,6 +407,7 @@ def create_question_report(
 
 
 @router.get("/attempts")
+@cached_api("interview_progress", ttl=15)
 def list_attempts(
     limit: int = Query(default=20, ge=1, le=100),
     question_id: str | None = Query(default=None, max_length=80),
@@ -428,6 +435,7 @@ def list_attempts(
 
 
 @router.get("/stats")
+@cached_api("interview_progress", ttl=15)
 def stats(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

@@ -198,7 +198,7 @@ export const TodoItem: React.FC<TodoItemProps> = React.memo(({ todo, onEdit, onD
                     setEditing(false);
                   }
                 }}
-                className="flex-1 min-w-0 px-1 py-0.5 text-sm font-medium text-[var(--text-primary)] bg-white border border-[var(--accent)] rounded outline-none"
+                className="flex-1 min-w-0 px-1 py-0.5 text-sm font-medium text-[var(--text-primary)] bg-[var(--bg-card)] border border-[var(--accent)] rounded outline-none"
               />
             ) : (
               <h3 className={`font-medium text-[var(--text-primary)] truncate text-[16px] md:text-sm ${todo.status === 'completed' ? 'line-through text-[var(--text-muted)]' : ''}`}>
@@ -255,15 +255,15 @@ export const TodoItem: React.FC<TodoItemProps> = React.memo(({ todo, onEdit, onD
 
         <div className="flex items-center gap-1">
           {todo.status !== 'completed' && (
-            <button onClick={handleStartPomodoro} className="p-1.5 rounded-lg bg-[var(--success-bg)] text-[var(--success)] hover:bg-[#dcfce7] transition-colors" title="开始专注">
+            <button onClick={handleStartPomodoro} aria-label="开始专注" className="p-1.5 rounded-lg bg-[var(--success-bg)] text-[var(--success)] hover:bg-[#dcfce7] transition-colors" title="开始专注">
               <Play size={16} />
             </button>
           )}
           <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-            <button onClick={() => { playInteractionSound('tap'); onEdit(todo); }} className="p-1.5 rounded-lg hover:bg-[var(--bg-accent)] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors" title="编辑">
+            <button onClick={() => { playInteractionSound('tap'); onEdit(todo); }} aria-label="编辑待办" className="p-1.5 rounded-lg hover:bg-[var(--bg-accent)] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors" title="编辑">
               <Edit size={16} />
             </button>
-            <button onClick={() => { deleteItem(todo.id); playInteractionSound('delete'); }} className="p-1.5 rounded-lg hover:bg-[var(--danger-bg)] text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors" title="删除">
+            <button onClick={() => { deleteItem(todo.id); playInteractionSound('delete'); }} aria-label="删除待办" className="p-1.5 rounded-lg hover:bg-[var(--danger-bg)] text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors" title="删除">
               <Trash2 size={16} />
             </button>
           </div>

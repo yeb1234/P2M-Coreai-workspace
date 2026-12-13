@@ -1,6 +1,6 @@
 # Docker 部署组成
 
-> 状态：事实已核实（核对基线 2026-11-16，`docker-compose.yml` 现状，未跑容器）
+> 状态：事实已核实（基线 2026-11-16；2026-11-30 复核端口表、监控口与 `.env.example` 行号，未跑容器）
 
 ## 一、服务清单
 
@@ -20,18 +20,18 @@ compose 项目名 `p2-siteyeb`（`docker-compose.yml:9`）。主 compose 文件�
 
 | 宿主端口 | 映射目标 | 绑定 | 说明 | 依据 |
 |---|---|---|---|---|
-| `80` | `frontend:80` | `0.0.0.0` | 裸 localhost 入口 | `docker-compose.yml:407` |
-| `12302` | `frontend:80` | `0.0.0.0` | Web 入口，`WEB_PORT` 默认 12302 | `docker-compose.yml:408`；`.env.example:95` |
-| `12402` | `backend:8000` | **只绑 `127.0.0.1`** | API 常驻发布回环口：宿主调试、前端 dev 代理能连，公网扫不到；对外访问仍走 nginx `/api` | `docker-compose.yml:132-135`；`.env.example:96` |
-| `11112` | — | — | **已作废（2026-11-16 起换号，后端 API 见 12402）**；`docker-compose.yml:3` 旧注释里那句「11112 API」是过期残留，勿照抄 | `docker-compose.yml:3,135` |
+| `80` | `frontend:80` | `0.0.0.0` | 裸 localhost 入口 | `docker-compose.yml:500` |
+| `12302` | `frontend:80` | `0.0.0.0` | Web 入口，`WEB_PORT` 默认 12302 | `docker-compose.yml:501`；`.env.example:105` |
+| `12402` | `backend:8000` | **只绑 `127.0.0.1`** | API 常驻发布回环口：宿主调试、前端 dev 代理能连，公网扫不到；对外访问仍走 nginx `/api` | `docker-compose.yml:132-135`；`.env.example:106` |
+| `11112` | — | — | **已作废（2026-11-16 起换号，后端 API 见 12402）**，旧文档与旧注释里的写法不要再照抄 | `docs/README.md` 端口表 |
 | `12322` | Vite dev | `127.0.0.1` | dev 端口 = 12302 + 20；代理打到 `127.0.0.1:12302`，不进容器 | `vite.config.ts:12,16`；`playwright.config.ts:12,17` |
 | `12502` | `postgres:5432` | 只绑 `127.0.0.1` | `POSTGRES_PORT` 可覆盖 | `docker-compose.yml:75`；`.env.example:6` |
-| `12602` | `redis:6379` | 只绑 `127.0.0.1` | `REDIS_PORT` 可覆盖 | `docker-compose.yml:107`；`.env.example:97` |
-| 监控段 | — | — | **未分配**；旧 11162 已作废，不要编新号 | `docker-compose.yml:6` |
+| `12602` | `redis:6379` | 只绑 `127.0.0.1` | `REDIS_PORT` 可覆盖 | `docker-compose.yml:107`；`.env.example:107` |
+| `12702` | 只读看板 | `127.0.0.1` | 独立进程 `artifacts/pipeline-monitor/monitor_server.py`，不在 compose 里；旧 11162 已作废 | `docker-compose.yml:6`；`monitor_server.py:35` |
 
-容器内部互访走 compose 内网：backend 地址 `backend:8000`（`nginx.conf:100`），Redis `redis:6379`（`docker-compose.yml:201`）。
+容器内部互访走 compose 内网：backend 地址 `backend:8000`（`nginx.conf:100`），Redis `redis:6379`（`docker-compose.yml:204`）。
 
-CORS 允许来源：`http://localhost,http://localhost:12302,http://localhost:12322`（`.env.example:74`）。
+CORS 允许来源见 `.env.example:84`（六源：`localhost` 与 `127.0.0.1` 各带 12302 / 12322 / 无端口）。
 
 > 覆盖文件同口径：`docker-compose.pg.yml:50` PG 默认 12502；`docker-compose.https.yml:17` frontend 回环 12302。
 

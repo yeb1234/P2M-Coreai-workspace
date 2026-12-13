@@ -12,7 +12,7 @@ const MOCK_SNIPPETS = [
 
 export const SnippetsPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="代码片段"
         subtitle="收藏常用代码，快速复用"
@@ -37,10 +37,10 @@ export const SnippetsPage: React.FC = () => {
               <h3 className="text-sm font-medium text-[var(--text-primary)]">{s.title}</h3>
               <div className="flex items-center gap-2">
                 <span className="text-xs px-2 py-0.5 bg-[#f3e8ff] text-[#8b5cf6] rounded-full">{s.lang}</span>
-                <button className="p-1 text-[var(--text-muted)] hover:text-[#8b5cf6]"><Copy size={14} /></button>
+                <button aria-label="复制此片段" className="p-1 text-[var(--text-muted)] hover:text-[#8b5cf6]"><Copy size={14} /></button>
               </div>
             </div>
-            <pre className="text-xs bg-[var(--text-primary)] text-[#a3e635] rounded-lg p-3 overflow-x-auto font-mono">
+            <pre className="code-surface text-xs rounded-lg p-3 overflow-x-auto font-mono">
               <code>{s.code}</code>
             </pre>
             <div className="mt-2 flex items-center gap-1">

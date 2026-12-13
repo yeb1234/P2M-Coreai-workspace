@@ -326,7 +326,7 @@ function VideoPlayerView() {
     <div className="space-y-4 px-0">
       {/* Header - hidden on mobile */}
       <div className="hidden md:flex items-center gap-3">
-        <button onClick={clearSelection} className="p-2 rounded-lg hover:bg-[var(--bg-base)] text-[var(--text-secondary)] transition-colors">
+        <button onClick={clearSelection} aria-label="返回视频列表" className="p-2 rounded-lg hover:bg-[var(--bg-base)] text-[var(--text-secondary)] transition-colors">
           <ArrowLeft size={18} />
         </button>
         <div className="flex-1 min-w-0">
@@ -337,7 +337,7 @@ function VideoPlayerView() {
 
       {/* Mobile: back button */}
       {isMobile && (
-        <button onClick={clearSelection} className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" title="返回列表">
+        <button onClick={clearSelection} aria-label="返回视频列表" className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" title="返回列表">
           <ArrowLeft size={18} />
         </button>
       )}

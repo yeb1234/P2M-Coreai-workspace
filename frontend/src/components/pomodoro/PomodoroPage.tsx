@@ -5,6 +5,7 @@ import { PomodoroSessionList } from './PomodoroSessionList';
 import { PomodoroStats } from './PomodoroStats';
 import { PomodoroSettings } from './PomodoroSettings';
 import { PomodoroSettingsButton } from './PomodoroSettings';
+import { PomodoroTakeoverBanner } from './PomodoroTakeoverBanner';
 import { PageTitle } from '../shared';
 import { IS_DESKTOP_CLIENT } from '../../lib/clientContext';
 
@@ -25,6 +26,7 @@ export const PomodoroPage: React.FC = () => {
           }}
         >
           <div className={`space-y-4 min-w-0 ${IS_DESKTOP_CLIENT ? 'pomodoro-timer-slot w-full max-w-[400px]' : ''}`}>
+            <PomodoroTakeoverBanner />
             <div className="relative flex flex-col items-center">
               <div className={`relative w-full ${IS_DESKTOP_CLIENT ? 'max-w-[400px]' : 'max-w-[440px]'}`}>
                 <PomodoroTimer desktop={IS_DESKTOP_CLIENT} settingsControl={<PomodoroSettingsButton onClick={toggleSettings} />} />

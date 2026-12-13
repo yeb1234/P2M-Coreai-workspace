@@ -86,12 +86,12 @@
 .iv-btn-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--bg-body);
 }
 .iv-btn-primary:hover:not(:disabled) {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
-  color: #fff;
+  color: var(--bg-body);
 }
 .iv-btn-ghost { background: transparent; }
 .iv-btn-ai {

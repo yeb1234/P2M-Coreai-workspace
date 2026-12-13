@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { generateThemeCss, parseThemeVarsText, THEME_PRESETS } from '../lib/themes';
+import { BUILT_IN_THEME_IDS, generateThemeCss, parseThemeVarsText, THEME_PRESETS, THEME_VAR_KEYS } from '../lib/themes';
 
 describe('theme import and export', () => {
+  it('keeps jade and mist themes complete and selectable', () => {
+    const ids = THEME_PRESETS.map((preset) => preset.id);
+    expect(ids.slice(0, 4)).toEqual([
+      'jade-scroll',
+      'jade-scroll-night',
+      'mist-office',
+      'mist-office-night',
+    ]);
+    for (const id of ids.slice(0, 4)) {
+      const preset = THEME_PRESETS.find((item) => item.id === id);
+      expect(preset).toBeTruthy();
+      expect(preset?.vars['--bg-card']).toBeTruthy();
+      expect(preset?.vars['--accent']).toBeTruthy();
+      expect(THEME_VAR_KEYS.every((key) => Boolean(preset?.vars[key]))).toBe(true);
+      expect(BUILT_IN_THEME_IDS.has(id)).toBe(true);
+    }
+  });
+
   it('round-trips exported css into complete theme variables', () => {
     const preset = THEME_PRESETS[0];
     const css = generateThemeCss(preset.id, preset.vars);

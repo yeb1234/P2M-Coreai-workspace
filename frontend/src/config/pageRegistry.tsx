@@ -3,7 +3,7 @@ import {
   LayoutDashboard, ListTodo, Calendar, StickyNote, Timer, PlayCircle, BarChart3,
   BookOpen, Code2, Target, Layers, Bookmark, Heart, GitCompare, ShoppingCart,
   Trophy, Coins, MessageSquare, Compass, Bot, Package, Workflow, Settings,
-  AlarmClock, Route, Activity, FileText, Sparkles, Mic,
+  AlarmClock, Route, Activity, FileText, Sparkles, Mic, Brain,
 } from 'lucide-react';
 import type { ActiveView } from '../stores/uiStore';
 import { isPageEnabled } from './appProfile';
@@ -28,6 +28,7 @@ const VideoPreviewPage = lazyPage(() => import('../components/showcase/VideoPrev
 const MediaShowcasePage = lazyPage(() => import('../components/showcase/MediaShowcasePage'), 'MediaShowcasePage');
 const TranscribeShowcasePage = lazyPage(() => import('../components/showcase/TranscribeShowcasePage'), 'TranscribeShowcasePage');
 const LearningPathPage = lazyPage(() => import('../components/learning/LearningPathPage'), 'LearningPathPage');
+const MemoryPage = lazyPage(() => import('../components/memory/MemoryPage'), 'MemoryPage');
 const JourneyPage = lazyPage(() => import('../components/journey/JourneyPage'), 'JourneyPage');
 const HealthPage = lazyPage(() => import('../components/health/HealthPage'), 'HealthPage');
 const ComparePage = lazyPage(() => import('../components/compare/ComparePage'), 'ComparePage');
@@ -73,6 +74,7 @@ const PAGE_LOADERS: Record<ActiveView, () => Promise<unknown>> = {
   media: () => import('../components/showcase/MediaShowcasePage'),
   transcribe: () => import('../components/showcase/TranscribeShowcasePage'),
   learning: () => import('../components/learning/LearningPathPage'),
+  memory: () => import('../components/memory/MemoryPage'),
   journey: () => import('../components/journey/JourneyPage'),
   health: () => import('../components/health/HealthPage'),
   compare: () => import('../components/compare/ComparePage'),
@@ -130,6 +132,7 @@ const ALL_PAGES: PageEntry[] = [
   { id: 'media', path: 'media', component: MediaShowcasePage, label: 'P2 Media', icon: <Sparkles size={20} />, color: 'text-[#ec4899]' },
   { id: 'transcribe', path: 'transcribe', component: TranscribeShowcasePage, label: 'P2 Transcribe', icon: <Mic size={20} />, color: 'text-[#0f766e]' },
   { id: 'learning', path: 'learning', component: LearningPathPage, label: '学习路径', icon: <Route size={20} />, color: 'text-[var(--success)]' },
+  { id: 'memory', path: 'memory', component: MemoryPage, label: '学习记忆', icon: <Brain size={20} />, color: 'text-[#7c3aed]' },
   { id: 'bookmarks', path: 'bookmarks', component: BookmarksPage, label: '书签收藏', icon: <Bookmark size={20} />, color: 'text-[#06b6d4]' },
   { id: 'journey', path: 'journey', component: JourneyPage, label: '学习轨迹', icon: <Activity size={20} />, color: 'text-[var(--accent)]' },
   { id: 'health', path: 'health', component: HealthPage, label: '健康助手', icon: <Heart size={20} />, color: 'text-[#ec4899]', dev: true },
@@ -159,9 +162,7 @@ PAGES.forEach((page) => {
   page.preload = () => PAGE_LOADERS[page.id]?.();
 });
 
-export const VIEW_PATH: Record<ActiveView, string> = Object.fromEntries(
-  PAGES.map((p) => [p.id, p.path])
-) as Record<ActiveView, string>;
+export { VIEW_PATH } from './viewPaths';
 
 export const PATH_VIEW: Record<string, ActiveView> = Object.fromEntries(
   PAGES.map((p) => [p.path, p.id])

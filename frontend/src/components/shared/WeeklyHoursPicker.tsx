@@ -32,8 +32,8 @@ export const WeeklyHoursPicker: React.FC<WeeklyHoursPickerProps> = ({ weeklyHour
               onClick={() => onChange(hours * 7)}
               className={`rounded-md border px-2 py-1 text-xs transition-colors ${
                 active
-                  ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                  : 'border-[var(--border-light)] bg-white text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--bg-body)]'
+                  : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
               }`}
             >
               {hours} 小时/天
@@ -50,7 +50,7 @@ export const WeeklyHoursPicker: React.FC<WeeklyHoursPickerProps> = ({ weeklyHour
           step={1}
           value={weeklyHours || ''}
           onChange={(event) => onChange(Math.min(MAX_WEEKLY_HOURS, Math.max(0, Number(event.target.value) || 0)))}
-          className="w-16 rounded-md border border-[var(--border-light)] bg-white px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className="w-16 rounded-md border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           aria-label="每周可投入小时"
         />
         <span>小时</span>

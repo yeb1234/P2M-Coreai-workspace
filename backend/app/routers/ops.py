@@ -151,6 +151,17 @@ def ops_health(_token=Depends(require_ops_token)):
     }
 
 
+@router.get("/tracing")
+def ops_tracing(_token=Depends(require_ops_token)):
+    """Langfuse 接入状态；启用时真实调一次鉴权，确认不是「配置了但连不上」。"""
+    from app.core import tracing
+
+    payload = tracing.status()
+    if payload.get("enabled"):
+        payload["auth"] = tracing.probe()
+    return payload
+
+
 @router.get("/settings")
 def ops_settings(_token=Depends(require_ops_token)):
     """控制台创建任务时套用主库里的转写默认值。"""

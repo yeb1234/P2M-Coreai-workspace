@@ -44,6 +44,7 @@ export const TodoReminderPopup: React.FC = () => {
                 onClick={() => close(false)}
                 className="grid h-6 w-6 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 title="关闭"
+                aria-label="关闭待办提醒"
               >
                 <X size={14} />
               </button>

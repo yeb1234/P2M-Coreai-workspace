@@ -23,7 +23,7 @@ const RESULT_MAP: Record<string, { icon: React.ReactNode; color: string }> = {
 
 export const HermesPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="Hermes"
         subtitle="工作流自动化编排引擎"
@@ -61,7 +61,7 @@ export const HermesPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`text-xs px-2 py-0.5 rounded-full ${status.color}`}>{status.label}</span>
-                  <button className="p-1 text-[var(--text-muted)] hover:text-[var(--success)]">
+                  <button aria-label={wf.status === 'active' ? '暂停工作流' : '启动工作流'} className="p-1 text-[var(--text-muted)] hover:text-[var(--success)]">
                     {wf.status === 'active' ? <Pause size={14} /> : <Play size={14} />}
                   </button>
                 </div>

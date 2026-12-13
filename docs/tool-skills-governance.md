@@ -1,5 +1,7 @@
 # 工具与 Skill 治理层
 
+> 状态：现行（最后校对 2026-11-30；工具表按 `tool_registry.py:46-226` 的 18 个 `ToolSpec` 重抄）
+
 这份文档对应 `backend/app/agents/` 下的五个文件：
 
 - `tool_registry.py`：工具元数据与注册表
@@ -14,7 +16,7 @@
 
 每个工具必须有 `ToolSpec`，启动时校验一一对应。新增一个 `@tool` 却忘了补元数据，应用会在导入阶段直接报错，而不是悄悄多挂一个工具。
 
-当前注册的 13 个工具：
+当前注册的 18 个工具：
 
 | 工具 | 超时 | 单轮上限 | 重试 | 登录 |
 |---|---:|---:|---:|---|
@@ -23,6 +25,7 @@
 | `get_video_summary` | 8s | 2 | 0 | 否 |
 | `get_learning_profile` | 10s | 1 | 0 | 是 |
 | `get_recent_activity` | 10s | 1 | 0 | 是 |
+| `get_lite_learning_status` | 12s | 1 | 0 | 是（Lite 专用） |
 | `get_learning_goal` | 8s | 1 | 0 | 是 |
 | `get_my_learning_path` | 8s | 1 | 0 | 是 |
 | `recommend_next_videos` | 20s | 1 | 0 | 是 |
@@ -31,6 +34,10 @@
 | `summarize_and_save_note` | 70s | 1 | 0 | 是（写） |
 | `create_calendar_event` | 12s | 1 | 0 | 是（写） |
 | `create_todo` | 12s | 1 | 0 | 是（写） |
+| `search_interview_questions` | 8s | 2 | 0 | 否 |
+| `get_interview_question` | 8s | 2 | 0 | 否 |
+| `search_interview_knowledge` | 8s | 2 | 0 | 否 |
+| `ask_user` | 1s | 1 | 0 | 否（HITL 澄清 / 确认） |
 
 `ToolSpec` 还带：
 
@@ -51,7 +58,7 @@
 - 声明单轮工具总预算；
 - 有名称、版本、启用开关。
 
-当前能力包：
+当前能力包（完整版 10 个）：
 
 | Skill | 意图 | 工具 |
 |---|---|---|
@@ -62,8 +69,11 @@
 | `learning-planning` | `learning-path` | 目标 / 路径 / 推荐 / 检索 |
 | `coding-helper` | `coding-helper` | 检索 / 标题 / 笔记 |
 | `task-planning` | `task-planning` | 目标 / 路径 / 笔记 |
+| `interview-coach` | `interview-question` | `search_interview_questions` / `get_interview_question` / `search_interview_knowledge` |
 | `note-library` | `note-save` | `save_note` / `summarize_and_save_note` |
 | `fallback` | 空/未知 | 只读检索三件套 |
+
+Lite profile 另有一组 7 个 `lite-*` 能力包（`skills.py:166-232`），不挂视频库与转写工具：`lite-general-answer`（零工具）、`lite-study-review`（`get_lite_learning_status`）、`lite-coding-helper` / `lite-task-planning`（`search_notes`）、`lite-interview-coach`（面试三件套）、`lite-note-library`（两个写笔记工具）、`lite-fallback`（只读：笔记 + 面试题）。因此 Lite 的 MCP 清单返回 11 个工具（6 个原生笔记 / 待办 / 日程 + 5 个只读 Agent 工具），`/api/assistant/capabilities` 按真正挂给模型的能力包算 10 个（含个人动作与 `ask_user`）；完整版注册表仍是 18 个。
 
 重要变化：
 

@@ -12,6 +12,7 @@ import {
 import { BOOK_TITLES } from '../../data/interview/labels';
 import { fetchBook, fetchBookIndex } from '../../lib/interviewApi';
 import type { BookData, BookIndexItem } from '../../data/interview/types';
+import { useInterviewContextStore } from '../../stores/interviewContextStore';
 
 export interface BookTarget {
   bookId: string;
@@ -37,6 +38,7 @@ export const BookReaderTab: React.FC<BookReaderTabProps> = ({ target, onClearTar
   const [matchPages, setMatchPages] = useState<number[]>([]);
   const [matchCursor, setMatchCursor] = useState(0);
   const [copied, setCopied] = useState(false);
+  const setBookLocation = useInterviewContextStore((state) => state.setBookLocation);
 
   const currentBookMeta = index.find((item) => item.id === bookId);
   const title = book?.title || currentBookMeta?.title || BOOK_TITLES[bookId as 'B' | 'C' | 'D'] || bookId;
@@ -88,6 +90,21 @@ export const BookReaderTab: React.FC<BookReaderTabProps> = ({ target, onClearTar
       });
     return () => { cancelled = true; };
   }, [bookId]);
+
+  useEffect(() => {
+    if (!book) {
+      setBookLocation(null);
+      return;
+    }
+    setBookLocation({
+      bookId,
+      page: pageNumber,
+      totalPages: book.page_count,
+      title: book.title || title,
+      text: pageText.slice(0, 3000),
+    });
+    return () => setBookLocation(null);
+  }, [book, bookId, pageNumber, pageText, setBookLocation, title]);
 
   const filteredToc = useMemo(() => {
     const keyword = tocQuery.trim().toLowerCase();

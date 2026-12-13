@@ -118,6 +118,7 @@ export function VideoPlayerControls({
         {videoDuration > 0 && (
           <div
             ref={progressBarRef}
+            /* 播放器遮罩上的进度条轨道，永久压在视频深色底上，保留白色半透明轨道 */
             className={`relative ${isMobile ? 'h-[4px]' : 'h-[3px] hover:h-[6px]'} bg-white/20 rounded-full cursor-pointer ${isMobile ? 'mb-1.5' : 'mb-2'} transition-all duration-150 group/progress`}
             onMouseDown={onProgressMouseDown}
             onTouchStart={onProgressTouchStart}
@@ -172,6 +173,7 @@ export function VideoPlayerControls({
                 <div data-subtitle-menu className="absolute bottom-full right-0 mb-2 bg-black/90 backdrop-blur-sm rounded-lg p-3 min-w-[180px] space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-white/70">字幕</span>
+                    {/* 字幕菜单是黑色遮罩，开关未激活态保留半透明白底白字，不跟随主题表面色 */}
                     <button onClick={() => { onToggleSubtitles(); playInteractionSound('tap'); }} className={`rounded px-2 py-0.5 text-xs ${showSubtitles ? 'bg-[var(--accent)] text-white' : 'bg-white/10 text-white/60'}`}>
                       {showSubtitles ? '开' : '关'}
                     </button>

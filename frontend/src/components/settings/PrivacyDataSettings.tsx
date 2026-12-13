@@ -108,7 +108,14 @@ export function BackendHealthSettings() {
         {error && <span className="text-xs text-[var(--danger)]">{error}</span>}
       </div>
 
-      <div className="auto-grid-panels">
+      <div className="auto-grid-panels" aria-busy={loading}>
+        {loading && !health && Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="animate-pulse rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] p-3">
+            <div className="h-3.5 w-24 rounded bg-[var(--border-light)]" />
+            <div className="mt-2 h-3 w-full rounded bg-[var(--border-light)]/70" />
+            <div className="mt-1.5 h-3 w-3/5 rounded bg-[var(--border-light)]/50" />
+          </div>
+        ))}
         {(health?.checks ?? []).map((check) => (
           <div key={check.name} className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] p-3">
             <div className="flex items-start gap-2">

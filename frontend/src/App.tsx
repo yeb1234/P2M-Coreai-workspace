@@ -1,95 +1,40 @@
-import { useState, useEffect } from 'react';
-import { initNotesSync } from './stores/notesStore';
-import { bootstrapLocalToRemote } from './lib/idbStorage';
+import { useEffect, lazy, Suspense } from 'react';
 import { HashRouter } from 'react-router-dom';
-import { AppLayout } from './components/layout';
 import { AuthPage } from './components/auth/AuthPage';
-import { useCrossModuleSync } from './hooks';
-import { registerAllPlugins } from './plugins';
-import { useAuthStore, useNotificationStore, useScheduleStore, useCalendarStore } from './stores';
-import { useRehydrateStores } from './hooks/useRehydrateStores';
+import { useAuthStore } from './stores/authStore';
 import { useApplyStoredTheme } from './hooks/useApplyStoredTheme';
-import { useThemeScheduler } from './hooks/useThemeScheduler';
-registerAllPlugins();
+import { useLoginTheme } from './hooks/useLoginTheme';
 
-function WelcomeScreen({ username, onDone }: { username: string; onDone: () => void }) {
+// 登录页不加载工作台的任何 store、插件和外壳。
+// 真正的已登录应用拆到独立 chunk，登录页只保留 AuthPage + authStore。
+const AppAuthenticated = lazy(() =>
+  import('./AppAuthenticated').then((module) => ({ default: module.AppAuthenticated })),
+);
 
-  useEffect(() => {
-    const t = setTimeout(onDone, 100);
-    return () => clearTimeout(t);
-  }, [onDone]);
-
-  const hour = new Date().getHours();
-  const greeting = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
-
+function AppShellFallback({ username }: { username: string }) {
   return (
-    <div className="min-h-screen flex items-center justify-center" style={{ background: 'var(--bg-body)' }}>
-      <div className="text-center animate-pulse">
-        <h1 className="text-4xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>灵境</h1>
-        <p className="text-lg" style={{ color: 'var(--text-secondary)' }}>{greeting}，{username}</p>
-        <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>正在加载你的工作台...</p>
+    <div className="flex min-h-screen items-center justify-center" style={{ background: 'var(--bg-body)' }}>
+      <div className="text-center">
+        <div className="mx-auto mb-4 h-10 w-10 animate-pulse rounded-xl border border-[var(--border-light)] bg-[var(--accent-bg)]" />
+        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>正在进入工作台</p>
+        <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{username}，正在准备工作台…</p>
       </div>
     </div>
   );
 }
 
 function App() {
-  const { currentUser, initialized, init } = useAuthStore();
-  const [showWelcome, setShowWelcome] = useState(false);
-  const [ready, setReady] = useState(false);
+  const currentUser = useAuthStore((state) => state.currentUser);
+  const initialized = useAuthStore((state) => state.initialized);
+  const init = useAuthStore((state) => state.init);
 
   useEffect(() => {
     init();
   }, [init]);
 
-  // Rehydrate all stores with user-prefixed keys after login
-  const storesReady = useRehydrateStores(currentUser);
-
-  // 重载完成后：把本地存量补推云端（云端已有的不动），再建笔记同步。
-  // 注意顺序 —— 必须等 rehydrate 结束，否则推上去的是默认值。
-  useEffect(() => {
-    if (!storesReady || !currentUser) return;
-    void (async () => {
-      await bootstrapLocalToRemote();
-      initNotesSync();
-    })();
-  }, [storesReady, currentUser]);
-  const appDataReady = initialized && Boolean(currentUser) && storesReady;
+  // 登录页也要尊重用户上次保存的主题；这里只依赖 uiStore，不拉业务 store。
   useApplyStoredTheme(initialized);
-  useThemeScheduler(initialized && appDataReady);
-
-  useEffect(() => {
-    if (appDataReady) {
-      queueMicrotask(() => {
-        setShowWelcome(true);
-        setReady(false);
-      });
-    } else if (initialized && !currentUser) {
-      queueMicrotask(() => setReady(true));
-    }
-  }, [appDataReady, initialized, currentUser]);
-
-  useCrossModuleSync(appDataReady);
-
-  useEffect(() => {
-    if (!appDataReady) return;
-    void useScheduleStore.getState().loadItems();
-    void useCalendarStore.getState().loadEvents();
-  }, [appDataReady]);
-
-  // Listen for token expiration events from authFetch
-  useEffect(() => {
-    const onExpired = () => {
-      useNotificationStore.getState().addNotification({
-        type: 'system',
-        title: '登录已过期',
-        message: '你的登录状态已失效，请重新登录',
-      });
-      useAuthStore.getState().logout();
-    };
-    window.addEventListener('auth:expired', onExpired);
-    return () => window.removeEventListener('auth:expired', onExpired);
-  }, []);
+  useLoginTheme(initialized, !currentUser);
 
   if (!initialized) return null;
 
@@ -97,17 +42,11 @@ function App() {
     <HashRouter>
       {!currentUser ? (
         <AuthPage />
-      ) : showWelcome ? (
-        <WelcomeScreen
-          username={currentUser}
-          onDone={() => {
-            setShowWelcome(false);
-            setReady(true);
-          }}
-        />
-      ) : ready ? (
-        <AppLayout storesReady={appDataReady} />
-      ) : null}
+      ) : (
+        <Suspense fallback={<AppShellFallback username={currentUser} />}>
+          <AppAuthenticated username={currentUser} />
+        </Suspense>
+      )}
     </HashRouter>
   );
 }

@@ -34,6 +34,7 @@ from app.models import (
     WatchHistory,
 )
 from app.services.agent_actions import find_run_action, record_action
+from app.services.api_cache import bump_api_cache
 from app.services.hybrid_search import hybrid_search
 from app.utils.textclean import clean_promo_text
 from app.services.learning_context import active_path_text
@@ -618,6 +619,7 @@ def save_note(
             saved_title = saved.title
             action_id = action.id
             db.commit()
+        bump_api_cache("notes", user_id=uid)
     except Exception as exc:  # noqa: BLE001 —— 工具错误要变成模型能读懂的一句话
         logger.warning("保存笔记失败: %s", exc)
         return f"保存笔记失败：{exc}"
@@ -696,6 +698,7 @@ def summarize_and_save_note(title: str = "", content: str = "", confirm: bool = 
             saved_title = saved.title
             action_id = action.id
             db.commit()
+        bump_api_cache("notes", user_id=uid)
     except Exception as exc:  # noqa: BLE001
         logger.warning("总结并保存笔记失败: %s", exc)
         return f"总结并保存失败：{exc}"
@@ -825,6 +828,7 @@ def create_calendar_event(
             item_id = item.id
             action_id = action.id
             db.commit()
+        bump_api_cache("calendar", "schedule", user_id=uid)
     except Exception as exc:  # noqa: BLE001
         logger.warning("创建日程失败: %s", exc)
         return f"创建日程失败：{exc}"
@@ -935,6 +939,7 @@ def create_todo(
             item_id = item.id
             action_id = action.id
             db.commit()
+        bump_api_cache("schedule", "calendar", user_id=uid)
     except Exception as exc:  # noqa: BLE001
         logger.warning("创建 Todo 失败: %s", exc)
         return f"创建 Todo 失败：{exc}"

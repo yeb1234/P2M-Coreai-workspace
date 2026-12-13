@@ -1,14 +1,17 @@
 # P2 演示素材包
 
-> 状态：现行（2026-11-16 最后整理）。这是演示素材，不是架构规范；参数与端口以 `docs/README.md` 为准。
+> 状态：现行（2026-11-30 最后校对）。这是演示素材，不是架构规范；参数与端口以 `docs/README.md` 为准。
 
-这个目录只放“拿得出手、能打开、能被验证”的演示材料。目标不是把 29 个页面逐页讲一遍，而是用 8 分钟说清一件事：**P2 把 1.4 万条视频变成了可检索、可记忆、可规划、可恢复的学习系统。**
+这个目录只放“拿得出手、能打开、能被验证”的演示材料。目标不是把 32 个页面逐页讲一遍，而是用 8 分钟说清一件事：**P2 把 1.4 万条视频变成了可检索、可记忆、可规划、可恢复的学习系统。**
 
 ## 先打开哪个
 
 | 文件 | 用途 | 什么时候用 |
 |---|---|---|
-| [architecture-demo.html](architecture-demo.html) | 单文件可交互架构演示页，带动画、明暗主题、视角切换和四张实拍截图 | 面试/路演开场，或作为讲解时的“地图” |
+| [product-demo.html](product-demo.html) | 单文件产品演示页：功能与亮点、4 张实拍截图 WebP 内嵌、交互式三路检索、架构与边界；不含讲稿 | 发给面试官 / 客户，或投屏讲产品；当前主演示页 |
+| [product-demo-qwen3-8b.html](product-demo-qwen3-8b.html) | Qwen 重制版（模型标注 qwen3-8b）：本地 qwen3-8b 写文案 + 本地装配校验，深蓝琥珀暗色编辑风、明暗切换；内容与原版同口径 | 想要另一套视觉风格时用；原版保留 |
+| [product-demo-qwen4-max.html](product-demo-qwen4-max.html) | qwen4-max 标注版：工程规格书浅色风、左侧编号目录、检索通道检视器与融合 trace 示意；内容与原版同口径 | 喜欢浅色规格书风格时用；其余版本保留 |
+| [architecture-demo.html](architecture-demo.html) | 单文件可交互架构演示页，带动画、明暗主题、视角切换和四张实拍截图（3.0 时点，数字已旧） | 讲架构时当“地图”；数字以 `docs/README.md` 当前基线为准 |
 | [architecture-demo-walkthrough-final.mp4](assets/architecture-demo-walkthrough-final.mp4) | 24.8 秒自动巡览：总览 → 检索 → 记忆 → 任务 → 部署 → 成绩 → 证据 → 明暗切换 | 不方便现场操作时，直接播放这段录屏 |
 | [01-video-library-status.mp4](assets/01-video-library-status.mp4) | 23.2 秒：真实视频库搜索 `00-0自我介绍`，展示“有字幕 / 缺总结”两个独立状态；AI 任务中心选“只补总结”并预览 | 讲“字幕和总结分开标记、补总结不重跑 Whisper” |
 | [02-chat-rrf.mp4](assets/02-chat-rrf.mp4) | 19.2 秒：新建对话，问“RRF 融合重排怎么做”，回答正文出现课程链接，点回《…node_rrf…》真实视频 | 讲“系统从自己的库里检索出讲 RRF 的课” |
@@ -23,7 +26,7 @@
 ## 演示边界（先看这段）
 
 - 截图来自本机运行中的站点，使用 `demo` 演示账号；不是 PS，也不是设计稿。
-- 页面上的数据是 **2026-11-16 快照**：`videos` 14,327、`content_chunks` 60,259、`subtitle_segments` 3,593,723。实时库变了就重拍/重统计。
+- 截图是 **2026-11-16 快照**：`videos` 14,327、`content_chunks` 60,259、`subtitle_segments` 3,593,723。当前基线（2026-11-20 扫描）是 `videos` 14,380、`content_chunks` 98,271、`subtitle_segments` 5,667,374；`product-demo.html` 按当前基线写，截图内计数仍停在旧值。
 - 本包附一段 24.8 秒的 HTML 架构页自动巡览录屏，**不是**真实站点操作流程的成片；另有三段 2026-11-16 从 `http://localhost` 真实前端录制的核心功能视频，不冒充生产环境。
 - 腾讯云 demo 是“假演示”：预置视频、预生成字幕/转写结果、模拟任务进度，不声称真实 GPU 转写。
 - 不要把 API Key、JWT Cookie、个人笔记、真实聊天记录录进镜头。
@@ -54,7 +57,7 @@
 `工作台 → IT视频站 → 学习路径 → 聊天历史`。每页只指一个东西：
 
 - 工作台右侧：小助手回答里的课程链接。
-- 视频站：14,327 条视频和一键搜索。
+- 视频站：14,380 条视频（截图内为 14,327）和一键搜索。
 - 学习路径：每一步绑定真实视频。
 - 聊天历史：标题 + `#id` + 条数 + 时间，不是一排“学习对话”。
 
@@ -77,6 +80,7 @@
 ## 相关文档
 
 - [docs/README.md](../README.md)：全项目文档索引与口径。
+- [demo-prep.html](../interview/demo-prep.html)：配套的演示面试准备页（8 分钟计时路线、追问库、翻车预案；内部使用，不投屏）。
 - [docs/project-story.html](../project-story.html)：更长的项目复盘页。
 - [docs/demo-video-script.md](../demo-video-script.md)：旧版三镜头脚本，保留作对照。
 - [docs/deploy-tencent.md](../deploy-tencent.md)：腾讯云覆盖层的详细说明。

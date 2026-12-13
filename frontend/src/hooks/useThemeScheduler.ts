@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { THEME_PRESETS, applyTheme, findActiveScheduleRule, type ThemeScheduleRule } from '../lib/themes';
-import { useUIStore } from '../stores';
+import { useUIStore } from '../stores/uiStore';
 
 /** 计算下一个需要触发评估的时间点（所有规则未来7天内的开始/结束时间） */
 function getNextTriggerDate(rules: ThemeScheduleRule[], now = new Date()): Date | null {
@@ -36,21 +36,29 @@ export function useThemeScheduler(enabled: boolean) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 记录当前由调度控制的主题 ID；null 表示当前是用户手动控制 */
   const schedulerRef = useRef<string | null>(null);
+  // 必须订阅开关和规则：只依赖 appReady 会在 rehydrate 抢跑后一直用旧规则。
+  const scheduleEnabled = useUIStore((state) => state.themeScheduleEnabled);
+  const scheduleRules = useUIStore((state) => state.themeScheduleRules);
 
   useEffect(() => {
-    if (!enabled) {
-      if (schedulerRef.current !== null) {
-        // 调度关闭时恢复到用户保存的主题
-        const state = useUIStore.getState();
-        const { themeId, customTheme } = state;
-        if (themeId === 'custom' && customTheme) {
-          applyTheme('custom', customTheme);
-        } else {
-          const preset = THEME_PRESETS.find((t) => t.id === themeId) ?? THEME_PRESETS[0];
-          applyTheme(preset.id, preset.vars);
-        }
-        schedulerRef.current = null;
+    const restoreSavedTheme = () => {
+      if (schedulerRef.current === null) return;
+      const state = useUIStore.getState();
+      const { themeId, customTheme } = state;
+      if (themeId === 'custom' && customTheme) {
+        applyTheme('custom', customTheme);
+      } else {
+        const preset = THEME_PRESETS.find((t) => t.id === themeId) ?? THEME_PRESETS[0];
+        applyTheme(preset.id, preset.vars);
       }
+      schedulerRef.current = null;
+    };
+
+    if (!enabled) return;
+
+    if (!scheduleEnabled) {
+      // 自动调度关闭时，必须把当前主题还给用户保存的选择。
+      restoreSavedTheme();
       if (timerRef.current) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -73,15 +81,7 @@ export function useThemeScheduler(enabled: boolean) {
         }
       } else {
         // 无规则生效：如果当前还在调度状态，恢复用户保存的主题
-        if (schedulerRef.current === null) return;
-        const { themeId, customTheme } = state;
-        if (themeId === 'custom' && customTheme) {
-          applyTheme('custom', customTheme);
-        } else {
-          const preset = THEME_PRESETS.find((t) => t.id === themeId) ?? THEME_PRESETS[0];
-          applyTheme(preset.id, preset.vars);
-        }
-        schedulerRef.current = null;
+        restoreSavedTheme();
       }
     };
 
@@ -113,5 +113,5 @@ export function useThemeScheduler(enabled: boolean) {
         timerRef.current = null;
       }
     };
-  }, [enabled]);
+  }, [enabled, scheduleEnabled, scheduleRules]);
 }

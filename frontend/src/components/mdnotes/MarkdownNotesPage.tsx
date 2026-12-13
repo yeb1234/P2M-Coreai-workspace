@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bold, CalendarDays, CalendarPlus, Check, ChevronDown, Code2, Columns2, Copy, Download,
+  Bold, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, Code2, Columns2, Copy, Download,
   Eye, EyeOff, FilePlus2, FileText, Folder, FolderPlus, Hash, Heading1, Heading2, Heading3,
   Image as ImageIcon, Italic, Link2, List, ListChecks, ListOrdered, ListTodo, Loader2, Maximize2,
   MoreHorizontal, PanelLeft, PanelRight,
@@ -242,6 +242,8 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
   const [toast, setToast] = useState('');
   const [richLoadedId, setRichLoadedId] = useState<string | null>(null);
   const [syncingServerNotes, setSyncingServerNotes] = useState(false);
+  // 窄屏只显示一栏：目录或正文。桌面端两栏同时可见，这个状态不参与布局。
+  const [mobilePane, setMobilePane] = useState<'list' | 'editor'>('list');
 
   const aiSession = useNoteAiStore((s) => (activeNoteId ? s.sessions[activeNoteId] : undefined));
   const openAiSession = useNoteAiStore((s) => s.openSession);
@@ -540,6 +542,7 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
     setActiveNote(note.id);
     setTagInput(note.tags.join(', '));
     setMenu(null);
+    setMobilePane('editor');
     if (note.trashedAt) setFilter({ kind: 'trash' });
   }, [mode, setActiveNote, syncRichNow]);
 
@@ -813,6 +816,7 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
     setMode('split');
     setEditorVisible(true);
     setPreviewVisible(true);
+    setMobilePane('editor');
     event.target.value = '';
     showToast('已导入 Markdown');
   }, [createNote, filter, setActiveNote, showToast]);
@@ -825,6 +829,7 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
     setMode('split');
     setEditorVisible(true);
     setPreviewVisible(true);
+    setMobilePane('editor');
     showToast('已新建笔记');
   }, [createNote, filter, setActiveNote, showToast]);
 
@@ -916,7 +921,7 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
   const splitPanes = mode === 'split' && editorVisible && previewVisible;
 
   return (
-    <div className={`mdn-shell${standalone ? ' mdn-standalone' : ''}`} style={noteStyle}>
+    <div className={`mdn-shell${standalone ? ' mdn-standalone' : ''}${mobilePane === 'editor' ? ' mdn-mobile-editor' : ''}`} style={noteStyle}>
       <aside className={`mdn-library${libraryVisible ? '' : ' is-hidden'}`} style={{ width: libraryVisible ? libraryWidth : undefined }}>
         <div className="mdn-library-head">
           <div className="mdn-brand">
@@ -926,7 +931,7 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
               <small>{activeNotes.length} 篇笔记</small>
             </div>
           </div>
-          <button type="button" className="mdn-new-btn" onClick={handleNewNote} title="新建笔记">
+          <button type="button" className="mdn-new-btn" onClick={handleNewNote} title="新建笔记" aria-label="新建笔记">
             <Plus size={16} />
           </button>
           <button
@@ -971,7 +976,7 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
         <div className="mdn-side-section">
           <div className="mdn-side-title">
             <span>文件夹</span>
-            <button type="button" onClick={handleNewFolder} title="新建文件夹"><FolderPlus size={14} /></button>
+            <button type="button" onClick={handleNewFolder} title="新建文件夹" aria-label="新建文件夹"><FolderPlus size={14} /></button>
           </div>
           <div className="mdn-folder-list">
             {folders.map((folder) => (
@@ -982,8 +987,8 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
                   <em>{folderCounts.get(folder.id) || 0}</em>
                 </button>
                 <div className="mdn-folder-actions">
-                  <button type="button" onClick={() => handleRenameFolder(folder.id, folder.name)} title="重命名"><Type size={11} /></button>
-                  <button type="button" onClick={() => handleDeleteFolder(folder.id)} title="删除文件夹"><X size={11} /></button>
+                  <button type="button" onClick={() => handleRenameFolder(folder.id, folder.name)} title="重命名" aria-label="重命名文件夹"><Type size={11} /></button>
+                  <button type="button" onClick={() => handleDeleteFolder(folder.id)} title="删除文件夹" aria-label="删除文件夹"><X size={11} /></button>
                 </div>
               </div>
             ))}
@@ -1071,6 +1076,15 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
                   <span>笔记</span><i>/</i><span>{currentFolder?.name || filterLabel}</span>
                 </div>
                 <div className="mdn-doc-actions">
+                  <button
+                    type="button"
+                    className="mdn-mobile-back"
+                    onClick={() => setMobilePane('list')}
+                    title="返回笔记列表"
+                    aria-label="返回笔记列表"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
                   <span className={`mdn-save-state${saveState === 'saving' ? ' is-saving' : ''}`}>
                     {saveState === 'saving' ? <RotateCcw size={12} /> : <Check size={12} />}
                     {saveState === 'saving' ? '保存中' : '已保存'}
@@ -1330,10 +1344,10 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
                     <Code2 size={13} /> Markdown 源码
                     {mode === 'split' && (
                       <div className="mdn-pane-tools">
-                        <button type="button" title="编辑区占满" onClick={() => { setEditorVisible(true); setPreviewVisible(false); }}>
+                        <button type="button" title="编辑区占满" aria-label="编辑区占满" onClick={() => { setEditorVisible(true); setPreviewVisible(false); }}>
                           <Maximize2 size={12} />
                         </button>
-                        <button type="button" title="隐藏编辑区" disabled={!previewVisible} onClick={() => setEditorVisible(false)}>
+                        <button type="button" title="隐藏编辑区" aria-label="隐藏编辑区" disabled={!previewVisible} onClick={() => setEditorVisible(false)}>
                           <EyeOff size={12} />
                         </button>
                       </div>
@@ -1387,10 +1401,10 @@ export const MarkdownNotesPage: React.FC<{ standalone?: boolean }> = ({ standalo
                   <div className="mdn-pane-label">
                     <Eye size={13} /> 实时预览
                     <div className="mdn-pane-tools">
-                      <button type="button" title="预览占满" onClick={() => { setEditorVisible(false); setPreviewVisible(true); }}>
+                      <button type="button" title="预览占满" aria-label="预览占满" onClick={() => { setEditorVisible(false); setPreviewVisible(true); }}>
                         <Maximize2 size={12} />
                       </button>
-                      <button type="button" title="隐藏预览" onClick={() => { setPreviewVisible(false); setEditorVisible(true); }}>
+                      <button type="button" title="隐藏预览" aria-label="隐藏预览" onClick={() => { setPreviewVisible(false); setEditorVisible(true); }}>
                         <EyeOff size={12} />
                       </button>
                     </div>

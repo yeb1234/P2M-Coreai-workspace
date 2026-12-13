@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import func
 from starlette.concurrency import run_in_threadpool
 
@@ -53,6 +54,7 @@ from app.services.admin_settings import (
     save_assistant_runtime_settings as persist_assistant_runtime_settings,
     save_transcription_settings as persist_transcription_settings,
 )
+from app.services.api_cache import invalidate_api_cache
 from app.services.user_data_cleanup import delete_user_files
 
 
@@ -84,6 +86,7 @@ def _unmask(new_value: str | None, current_value: str) -> str:
 
 
 @router.post("/rescan", response_model=RescanOut)
+@invalidate_api_cache("categories", "videos", shared=True)
 def rescan_library():
     return RescanOut(**rescan_video_library())
 
@@ -215,6 +218,74 @@ def generate_thumbnails_for_ids(payload: dict):
     return generate_thumbnails_for_video_ids(payload.get("video_ids", []))
 
 
+# ---------------------------------------------------------------------------
+# 缩略图 / 雪碧图统一队列治理
+#
+# 路径契约已冻结，前端按此并行开发；状态字段口径见
+# services/media_asset_queue.py。鉴权沿用 router 级 require_admin。
+# ---------------------------------------------------------------------------
+
+
+class _MediaAssetControlIn(BaseModel):
+    kind: str
+
+
+class _MediaAssetRetryIn(BaseModel):
+    kind: str
+    limit: int | None = None
+
+
+def _validate_media_asset_kind(kind: str) -> None:
+    if kind not in ("thumbnails", "sprites", "all"):
+        raise HTTPException(
+            status_code=400,
+            detail="kind 必须是 thumbnails / sprites / all",
+        )
+
+
+@router.get("/media-assets/status")
+def media_assets_status():
+    """两类素材的队列进度、待生成 / 失败 / 超上限数量与暂停状态。"""
+    from app.services.media_asset_queue import get_media_asset_queue
+
+    return get_media_asset_queue().status()
+
+
+@router.post("/media-assets/pause")
+def media_assets_pause(payload: _MediaAssetControlIn):
+    """暂停自动扫描与自动投递；在途任务跑完即止。"""
+    from app.services.media_asset_queue import get_media_asset_queue
+
+    _validate_media_asset_kind(payload.kind)
+    queue = get_media_asset_queue()
+    queue.pause(payload.kind)
+    return {"ok": True, "status": queue.status()}
+
+
+@router.post("/media-assets/resume")
+def media_assets_resume(payload: _MediaAssetControlIn):
+    """恢复自动扫描与自动投递。"""
+    from app.services.media_asset_queue import get_media_asset_queue
+
+    _validate_media_asset_kind(payload.kind)
+    queue = get_media_asset_queue()
+    queue.resume(payload.kind)
+    return {"ok": True, "status": queue.status()}
+
+
+@router.post("/media-assets/retry")
+def media_assets_retry(payload: _MediaAssetRetryIn):
+    """把失败 / 超上限的素材重新排队。limit 为空时走服务端默认上限。"""
+    from app.services.media_asset_queue import get_media_asset_queue
+
+    _validate_media_asset_kind(payload.kind)
+    if payload.limit is not None and payload.limit < 1:
+        raise HTTPException(status_code=400, detail="limit 必须 >= 1")
+    queue = get_media_asset_queue()
+    queued = queue.retry(payload.kind, limit=payload.limit)
+    return {"ok": True, "queued": queued, "status": queue.status()}
+
+
 @router.get("/whisper-models")
 def whisper_models():
     return list_whisper_models()
@@ -288,6 +359,23 @@ def save_assistant_runtime_settings(payload: AssistantRuntimeSettingsIn):
     response["local_api_key"] = _mask(response.get("local_api_key") or "")
     response["external_api_key"] = _mask(response.get("external_api_key") or "")
     return AssistantRuntimeSettingsOut(**response)
+
+
+@router.get("/cache/stats")
+def api_cache_stats():
+    """API 读缓存命中统计：判断缓存是否真的在工作，而不是只看代码有没有写。"""
+    from app.services.api_cache import cache_stats
+
+    return cache_stats()
+
+
+@router.post("/cache/clear")
+def api_cache_clear():
+    """逻辑清空全站 API 读缓存；旧 key 靠版本号自然过期，不做阻塞式扫描。"""
+    from app.services.api_cache import clear_api_cache
+
+    clear_api_cache()
+    return {"ok": True}
 
 
 @router.get("/health")

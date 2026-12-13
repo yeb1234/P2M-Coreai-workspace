@@ -508,6 +508,7 @@ class MemoryItem(Base):
     __tablename__ = "memory_items"
     __table_args__ = (
         Index("ix_memory_items_user_kind", "user_id", "kind"),
+        Index("ix_memory_items_user_status", "user_id", "status"),
     )
 
     id = Column(String, primary_key=True)
@@ -523,6 +524,11 @@ class MemoryItem(Base):
     last_hit_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=True)
     # ---- 记忆治理相关 ----
+    # pending / confirmed / rejected
+    #
+    # 自动提取先落 pending，只有用户确认过（或手动新增）的 confirmed 才进 prompt。
+    # 这样「系统猜的」和「用户说的」不会在提示词里混成同一层。
+    status = Column(String, nullable=False, default="confirmed", server_default="confirmed")
     # 置顶：用户手动锁定，自动提取永远不能改、不能删。这是防止
     # 「用户改过的记忆被 LLM 冲回去」的最后一道闸。
     pinned = Column(Boolean, nullable=False, default=False)
@@ -530,6 +536,12 @@ class MemoryItem(Base):
     confidence = Column(Float, nullable=False, default=0.8)
     # 软删除：被哪条替代了。不物理删，保留「用户改主意」的历史
     superseded_by = Column(String, nullable=True)
+    # 这条记忆来自哪次对话。没有它，用户看到「你偏好远程工作」时
+    # 无法核对是哪一句说的，也没法判断是不是模型听错了。
+    source_session_id = Column(String, nullable=True, index=True)
+    source_message_id = Column(String, nullable=True, index=True)
+    # 最后一次人工确认/否定/改写时间。新鲜度不只看 expires_at，也看人有没有复核过。
+    reviewed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 

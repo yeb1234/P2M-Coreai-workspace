@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Settings, Timer, User, Bell, Palette, Shield, Database, Bot, Save, Users, Brain, GitBranch, Package } from 'lucide-react';
+import { CheckCircle2, Settings, Timer, User, Bell, Palette, Shield, Database, Bot, Save, Users, Brain, GitBranch, Package, ImageIcon } from 'lucide-react';
 import { PageTitle } from '../shared';
 import { usePomodoroStore, useUIStore, useNotificationStore, useAuthStore } from '../../stores';
 import { changePassword } from '../../lib/authApi';
 import type { PomodoroConfig } from '../../types';
 import { AISettings } from './AISettingsSection';
-import { MemorySettingsSection } from './MemorySettingsSection';
 import { UserManagementSection } from './UserManagementSection';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SettingsNav } from './SettingsNav';
@@ -14,6 +13,8 @@ import { AMBIENT_SOUNDS, playInteractionSound } from '../../lib/sounds';
 import { PrivacySettings, DataSettings, BackendHealthSettings } from './PrivacyDataSettings';
 import { AssetRegistrySection } from './AssetRegistrySection';
 import { PluginVersionsSection } from './PluginVersionsSection';
+import { MediaAssetsSection } from './MediaAssetsSection';
+import { IS_LITE } from '../../config/appProfile';
 
 const SECTIONS = [
   { id: 'pomodoro', label: '番茄钟', icon: <Timer size={16} /> },
@@ -21,7 +22,7 @@ const SECTIONS = [
   { id: 'notifications', label: '通知', icon: <Bell size={16} /> },
   { id: 'appearance', label: '外观', icon: <Palette size={16} /> },
   { id: 'ai', label: '灵境小助手', icon: <Bot size={16} /> },
-  { id: 'memory', label: '记忆与档案', icon: <Brain size={16} /> },
+  { id: 'memory', label: '学习记忆', icon: <Brain size={16} /> },
   { id: 'backend', label: '后端状态', icon: <CheckCircle2 size={16} /> },
   { id: 'privacy', label: '隐私', icon: <Shield size={16} /> },
   { id: 'data', label: '数据', icon: <Database size={16} /> },
@@ -31,8 +32,9 @@ const SECTIONS = [
 const ADMIN_SECTION = { id: 'users', label: '用户管理', icon: <Users size={16} /> } as const;
 const ASSET_SECTION = { id: 'assets', label: '配置资产', icon: <GitBranch size={16} /> } as const;
 const PLUGIN_SECTION = { id: 'plugins', label: '插件版本', icon: <Package size={16} /> } as const;
+const MEDIA_SECTION = { id: 'media', label: '媒体素材', icon: <ImageIcon size={16} /> } as const;
 
-type SectionId = (typeof SECTIONS)[number]['id'] | 'users' | 'assets' | 'plugins';
+type SectionId = (typeof SECTIONS)[number]['id'] | 'users' | 'assets' | 'plugins' | 'media';
 
 /* ─── Pomodoro ─── */
 type PomodoroSettingsForm = Pick<
@@ -246,6 +248,7 @@ function ProfileSettings() {
           </div>
           <ToggleSwitch
             checked={noteEnterBehavior === 'enter_newline'}
+            label="编辑回车行为"
             onClick={() => {
               setNoteEnterBehavior(noteEnterBehavior === 'enter_save' ? 'enter_newline' : 'enter_save');
               playInteractionSound('tap');
@@ -305,7 +308,7 @@ function NotificationSettings() {
             <p className="text-sm font-medium text-[var(--text-primary)]">{label}</p>
             <SettingsHint>{desc}</SettingsHint>
           </div>
-          <ToggleSwitch checked={Boolean(draft[key])} onClick={() => handleToggle(key)} />
+          <ToggleSwitch checked={Boolean(draft[key])} onClick={() => handleToggle(key)} label={label} />
         </div>
       ))}
       <div className="flex items-center gap-3">
@@ -321,8 +324,11 @@ function NotificationSettings() {
 /* ─── Main ─── */
 export const SettingsPage: React.FC = () => {
   const [activeSection, setActiveSection] = useState<SectionId>('pomodoro');
+  const setActiveView = useUIStore((s) => s.setActiveView);
   const role = useAuthStore((s) => s.role);
-  const visibleSections = role === 'admin' ? [...SECTIONS, ADMIN_SECTION, ASSET_SECTION, PLUGIN_SECTION] : [...SECTIONS];
+  const visibleSections = role === 'admin'
+    ? [...SECTIONS, ADMIN_SECTION, ASSET_SECTION, PLUGIN_SECTION, ...(IS_LITE ? [] : [MEDIA_SECTION])]
+    : [...SECTIONS];
 
   const renderSection = () => {
     switch (activeSection) {
@@ -337,7 +343,15 @@ export const SettingsPage: React.FC = () => {
       case 'ai':
         return <div><SettingsPanelTitle>灵境小助手</SettingsPanelTitle><AISettings /></div>;
       case 'memory':
-        return <div><SettingsPanelTitle>记忆与档案</SettingsPanelTitle><MemorySettingsSection /></div>;
+        return (
+          <div>
+            <SettingsPanelTitle>学习记忆</SettingsPanelTitle>
+            <p className="mb-3 text-sm leading-6 text-[var(--text-secondary)]">
+              记忆已独立成页，支持按待确认/已确认/已否定查看条目，处理冲突，并导入导出 JSON。学习目标、路径和学习时长也在那里汇总。
+            </p>
+            <SettingsButton onClick={() => setActiveView('memory')}>打开学习记忆</SettingsButton>
+          </div>
+        );
       case 'backend':
         return <div><SettingsPanelTitle>后端健康状态</SettingsPanelTitle><BackendHealthSettings /></div>;
       case 'privacy':
@@ -350,11 +364,13 @@ export const SettingsPage: React.FC = () => {
         return <div><SettingsPanelTitle>配置资产版本库</SettingsPanelTitle><AssetRegistrySection /></div>;
       case 'plugins':
         return <div><SettingsPanelTitle>内部插件版本</SettingsPanelTitle><PluginVersionsSection /></div>;
+      case 'media':
+        return <div><SettingsPanelTitle>媒体素材治理</SettingsPanelTitle><MediaAssetsSection /></div>;
     }
   };
 
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle
         title="设置"
         subtitle="管理你的偏好和配置"

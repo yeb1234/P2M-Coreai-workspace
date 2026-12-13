@@ -1,5 +1,12 @@
 import { getUserData, hasAuthToken, setUserData } from './authApi';
-import type { ID, PomodoroConfig, PomodoroSession, PomodoroTimerState } from '../types';
+import type {
+  ID,
+  PomodoroConfig,
+  PomodoroPhase,
+  PomodoroSession,
+  PomodoroStatus,
+  PomodoroTimerState,
+} from '../types';
 
 export const POMODORO_REMOTE_RUNTIME_KEY = 'p2m-pomodoro-runtime-v2';
 export const POMODORO_REMOTE_CONFIG_KEY = 'p2m-pomodoro-config-v2';
@@ -248,4 +255,80 @@ export function mergePomodoroSessionHistories(
   });
 
   return merged;
+}
+
+// ─── 多设备接管判定（纯函数，便于单测） ───
+
+/** 远端运行态超过该时长未更新，视为陈旧快照，不再提示他机在跑。 */
+export const TAKEOVER_STALE_THRESHOLD_MS = 2 * 60 * 1000;
+
+export interface PomodoroTakeoverAssessment {
+  /** local：本机即当前运行设备；remote：别的设备在跑、可接管；none：无需提示。 */
+  status: 'local' | 'remote' | 'none';
+  remoteDeviceId: string | null;
+  /** 设备标识短码（UUID 前 8 位），只用于提示展示，不回显完整 ID。 */
+  remoteDeviceLabel: string | null;
+  remotePhase: PomodoroPhase | null;
+  remoteStatus: PomodoroStatus | null;
+  remoteRemaining: number;
+  /** 远端快照是否已陈旧（超过阈值未更新）。 */
+  stale: boolean;
+}
+
+const NO_TAKEOVER: PomodoroTakeoverAssessment = {
+  status: 'none',
+  remoteDeviceId: null,
+  remoteDeviceLabel: null,
+  remotePhase: null,
+  remoteStatus: null,
+  remoteRemaining: 0,
+  stale: false,
+};
+
+/** 读取本机设备 ID（与写入远端快照时使用同一套本地存储）。 */
+export function getLocalPomodoroDeviceId(): string {
+  return getDeviceId();
+}
+
+/**
+ * 判断当前是否需要提示「另一台设备正在运行」。
+ *
+ * 判定状态机：
+ *  1. 无远端快照 / 远端为 idle → none（没有在跑的运行态）。
+ *  2. 远端 deviceId 与本机一致 → local（本机就是当前运行设备，不提示）。
+ *  3. 远端 deviceId 缺失或快照陈旧（lastTickTimestamp/updatedAt 超过阈值）→ none，避免误报。
+ *  4. 其余 → remote：他机在跑，给出设备短码、阶段与剩余时间，等待手动接管。
+ */
+export function assessPomodoroTakeover(
+  remote: PomodoroRemoteRuntimeSnapshot | null,
+  localDeviceId: string,
+  now: number = Date.now(),
+  staleThresholdMs: number = TAKEOVER_STALE_THRESHOLD_MS,
+): PomodoroTakeoverAssessment {
+  if (!remote || !remote.timer) return NO_TAKEOVER;
+  if (remote.timer.status === 'idle') return NO_TAKEOVER;
+  if (!remote.deviceId) return NO_TAKEOVER;
+
+  if (remote.deviceId === localDeviceId) {
+    return {
+      ...NO_TAKEOVER,
+      status: 'local',
+      remoteDeviceId: remote.deviceId,
+      remoteStatus: remote.timer.status,
+    };
+  }
+
+  const lastActive = remote.lastTickTimestamp ?? timestamp(remote.updatedAt);
+  const stale = lastActive > 0 && now - lastActive > staleThresholdMs;
+  if (stale) return { ...NO_TAKEOVER, stale: true };
+
+  return {
+    status: 'remote',
+    remoteDeviceId: remote.deviceId,
+    remoteDeviceLabel: remote.deviceId.slice(0, 8),
+    remotePhase: remote.timer.phase,
+    remoteStatus: remote.timer.status,
+    remoteRemaining: Math.max(0, Math.floor(remote.timer.timeRemaining || 0)),
+    stale: false,
+  };
 }

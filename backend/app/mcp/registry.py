@@ -17,6 +17,7 @@ from app.agents.tool_registry import DEFAULT_REGISTRY
 from app.agents.tools import set_tool_user
 from app.database import SessionLocal, settings
 from app.models import CalendarEvent, ScheduleItem
+from app.services.api_cache import bump_api_cache
 from app.services.note_ai import (
     NoteAIError,
     extract_note_actions,
@@ -165,6 +166,7 @@ def _todo_create(args: dict[str, Any], user_id: int) -> dict[str, Any]:
         db.add(item)
         db.commit()
         db.refresh(item)
+        bump_api_cache("schedule", "calendar", user_id=user_id)
         return {"id": item.id, "title": item.title, "type": item.type, "due_date": due_date or None}
 
 
@@ -202,6 +204,7 @@ def _calendar_create(args: dict[str, Any], user_id: int) -> dict[str, Any]:
         db.add(event)
         db.commit()
         db.refresh(event)
+        bump_api_cache("calendar", "schedule", user_id=user_id)
         return {"id": event.id, "title": event.title, "date": event.date}
 
 

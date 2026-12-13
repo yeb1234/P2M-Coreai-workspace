@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">中文主页</a> · <a href="docs/2026-11-15-3.0-architecture.md">Architecture</a> · <a href="docs/README.md">Documentation</a>
+  <a href="README.md">中文主页</a> · <a href="docs/2026-11-20-p2-7.2-media-split.md">Architecture &amp; split</a> · <a href="docs/README.md">Documentation</a>
 </p>
 
 ![P2 runtime architecture](docs/assets/architecture.svg)
@@ -50,7 +50,7 @@ Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271
 - **Learning paths**: generate a step-by-step path from profile, target role, deadline and weekly time. Every step points to a real video in the library, can be opened directly, and exposes progress to the chat agent.
 - **Learning trail**: levels, weekly comparison, streaks, achievement badges and a 90-day heatmap.
 - **Daily workspace**: tasks, month / week calendar, Pomodoro, time center, sticky notes and Markdown notes; the left plugin rail expands by workflow.
-- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Thirteen governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling and Todo creation.
+- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Eighteen governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling and Todo creation.
 - **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local models and OpenAI-compatible external models can switch on a fallback policy without changing tool contracts or permissions.
 - **Confirmable, reversible writes**: saving a note, calendar event or Todo opens a LangGraph `interrupt` confirmation card. Nothing is written before confirmation; at most one write action is allowed per turn, followed by a receipt and an undo entry in the message.
 - **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search and video-level metadata, then fuses and reranks with weighted RRF.
@@ -70,7 +70,7 @@ The frontend is a React single-page application. Nginx serves the static assets 
 | `worker` | `SimpleWorker` reusing the backend image; transcription, chunking, embeddings, summaries and thumbnails |
 | Model channel | LM Studio / OpenAI-compatible; local first, external fallback |
 
-**P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See [docs/2026-11-15-3.0-architecture.md](docs/2026-11-15-3.0-architecture.md) and [docs/2026-11-20-p2-7.2-media-split.md](docs/2026-11-20-p2-7.2-media-split.md) for request flows, retrieval strategy and deployment details.
+**P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See the [7.2 product split](docs/2026-11-20-p2-7.2-media-split.md), [retrieval and metadata design](docs/retrieval-metadata-design.md) and [deployment guide](docs/deploy.md) for request flows, retrieval strategy and deployment details.
 
 ## Stack
 
@@ -124,7 +124,7 @@ Ports follow `<service prefix><two-digit project number>`; P2 uses the `02` suff
 | `127.0.0.1:12402` | Backend API loopback; external traffic goes through `http://localhost/api` |
 | `127.0.0.1:12502` | PostgreSQL; loopback only |
 | `127.0.0.1:12602` | Redis; loopback only |
-| `127.0.0.1:12702` | Read-only pipeline monitor |
+| `127.0.0.1:12702` | Read-only pipeline monitor (standalone process, not in compose) |
 | `127.0.0.1:12703` | P2 Transcribe console |
 | `12322` | Vite dev server; `/api` proxied to `12302` |
 | `12305` / `12705` | P2 Lite frontend / API |

@@ -138,6 +138,7 @@ const WidgetCard: React.FC<WidgetCardProps> = React.memo(({
               onClick={() => onToggleEnabled(id)}
               className="p-1.5 text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] rounded-lg transition-colors"
               title="隐藏此组件"
+              aria-label="隐藏此组件"
             >
               <X size={13} />
             </button>
@@ -203,7 +204,7 @@ function WorldClocksWidget({ now }: { now: Date }) {
               <>
                 <input value={clock.label} onChange={(e) => updateWorldClock(clock.id, { label: e.target.value })} className="text-center min-w-0 h-4 leading-4 p-0 m-0 rounded border border-transparent bg-transparent text-xs text-[var(--text-muted)] outline-none transition focus:border-[var(--border)] focus:bg-[var(--bg-card)] w-full" />
                 <p className="font-mono text-sm leading-none text-[var(--text-primary)]">{formatTimeInZone(now, clock.timeZone)}</p>
-                <button onClick={() => removeWorldClock(clock.id)} className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded text-[var(--text-muted)] opacity-0 transition hover:bg-[var(--bg-card)] hover:text-[var(--danger)] group-hover:opacity-100">
+                <button onClick={() => removeWorldClock(clock.id)} aria-label="删除此世界时钟" className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded text-[var(--text-muted)] opacity-0 transition hover:bg-[var(--bg-card)] hover:text-[var(--danger)] group-hover:opacity-100">
                   <X size={10} />
                 </button>
               </>
@@ -226,8 +227,8 @@ function StopwatchWidget({ elapsed, running, onStart, onPause, onReset }: {
     <div className="flex flex-col items-center justify-center gap-3 pt-4">
       <p className="font-mono text-4xl font-bold text-[var(--text-primary)]">{formatSeconds(elapsed)}</p>
       <div className="flex gap-2">
-        <button onClick={running ? onPause : onStart} className="w-10 h-10 rounded-xl bg-[var(--accent)] text-white flex items-center justify-center">{running ? <Pause size={18} /> : <Play size={18} />}</button>
-        <button onClick={onReset} className="w-10 h-10 rounded-xl bg-[var(--bg-elevated)] text-[var(--text-muted)] flex items-center justify-center hover:text-[var(--text-secondary)]"><RotateCcw size={16} /></button>
+        <button onClick={running ? onPause : onStart} aria-label={running ? '暂停计时' : '开始计时'} className="w-10 h-10 rounded-xl bg-[var(--accent)] text-white flex items-center justify-center">{running ? <Pause size={18} /> : <Play size={18} />}</button>
+        <button onClick={onReset} aria-label="重置计时器" className="w-10 h-10 rounded-xl bg-[var(--bg-elevated)] text-[var(--text-muted)] flex items-center justify-center hover:text-[var(--text-secondary)]"><RotateCcw size={16} /></button>
       </div>
     </div>
   );
@@ -529,7 +530,7 @@ export const TimeCenterPage2: React.FC = () => {
   };
 
   return (
-    <div className="w-full pt-2 space-y-3">
+    <div className="w-full space-y-3">
       <PageTitle
         title="时间中心"
         subtitle="拖动卡片调整位置，点一下可以放大或缩小"

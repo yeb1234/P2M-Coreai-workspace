@@ -72,7 +72,7 @@ backend 段去掉了 `host.docker.internal` 这条宿主挂载（`extra_hosts: !
 
 - 安全组 / 防火墙：只放行 80、443；PostgreSQL（12502）、Redis（12602）只绑 `127.0.0.1`，不对公网开（`docker-compose.yml:75,107`）。
 - 域名 A 记录指向云主机公网 IP；HTTPS 用 `docker-compose.https.yml` 叠加 Caddy 自动申请证书，见 `docs/deploy.md` 第五节。
-- 建完账号把 `ALLOW_REGISTRATION=false`，避免公网被灌号（`.env.example:78`）。
+- 建完账号把 `ALLOW_REGISTRATION=false`，避免公网被灌号（`.env.example:88`）。
 
 ## 六、上线后例行
 

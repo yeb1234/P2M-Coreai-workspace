@@ -104,6 +104,46 @@ def _ensure_note_surface(conn) -> None:
     conn.execute(text("CREATE INDEX IF NOT EXISTS ix_notes_surface ON notes (surface)"))
 
 
+def _ensure_memory_governance(conn) -> None:
+    """记忆治理字段。
+
+    create_all 只建缺失的表，不会给已存在的 memory_items 加列。
+    旧库升级后如果没有 status，召回过滤会直接报列不存在，所以这里必须
+    显式补列；默认 confirmed 是为了让升级前已经生效的记忆继续可用，
+    新自动提取的条目由代码显式写 pending。
+    """
+    conn.execute(
+        text(
+            "ALTER TABLE IF EXISTS memory_items ADD COLUMN IF NOT EXISTS "
+            "status VARCHAR(16) NOT NULL DEFAULT 'confirmed'"
+        )
+    )
+    conn.execute(
+        text(
+            "ALTER TABLE IF EXISTS memory_items ADD COLUMN IF NOT EXISTS "
+            "source_session_id VARCHAR(64)"
+        )
+    )
+    conn.execute(
+        text(
+            "ALTER TABLE IF EXISTS memory_items ADD COLUMN IF NOT EXISTS "
+            "source_message_id VARCHAR(64)"
+        )
+    )
+    conn.execute(
+        text(
+            "ALTER TABLE IF EXISTS memory_items ADD COLUMN IF NOT EXISTS "
+            "reviewed_at TIMESTAMP"
+        )
+    )
+    conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_memory_items_user_status "
+            "ON memory_items (user_id, status)"
+        )
+    )
+
+
 def upgrade_postgres_lite(engine) -> None:
     """P2 Lite 的 PostgreSQL 自举：只用普通 OLTP 表，不装 pgvector。
 
@@ -125,6 +165,7 @@ def upgrade_postgres_lite(engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("SET LOCAL lock_timeout = '20s'"))
         _ensure_note_surface(conn)
+        _ensure_memory_governance(conn)
     logger.info("P2 Lite PostgreSQL schema 就绪（无 pgvector / 无 content_chunks）")
 
 
@@ -152,6 +193,8 @@ def upgrade_postgres(engine) -> None:
 
         # ---- notes：前端功能面 ----
         _ensure_note_surface(conn)
+        # ---- memory_items：确认状态 / 来源 / 复核时间 ----
+        _ensure_memory_governance(conn)
 
         conn.execute(
             text("ALTER TABLE watch_history ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)")
@@ -336,6 +379,25 @@ def upgrade_sqlite_legacy(engine) -> None:
             )
             """
         )
+
+        memory_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(memory_items)").fetchall()
+        }
+        for column_name, column_sql in (
+            ("status", "TEXT NOT NULL DEFAULT 'confirmed'"),
+            ("source_session_id", "TEXT"),
+            ("source_message_id", "TEXT"),
+            ("reviewed_at", "DATETIME"),
+        ):
+            if memory_columns and column_name not in memory_columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE memory_items ADD COLUMN {column_name} {column_sql}"
+                )
+        if memory_columns:
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_memory_items_user_status "
+                "ON memory_items (user_id, status)"
+            )
 
         ai_job_columns = {
             row[1] for row in connection.exec_driver_sql("PRAGMA table_info(ai_jobs)").fetchall()

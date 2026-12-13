@@ -21,7 +21,7 @@ const DIFF_COLOR: Record<string, string> = {
 
 export const LeetcodePage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="LeetCode"
         subtitle="刷题训练，算法提升"

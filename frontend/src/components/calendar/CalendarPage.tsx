@@ -97,7 +97,7 @@ const SelectedDateEvents: React.FC = () => {
                   <p className="text-sm font-medium text-[var(--text-primary)]">{event.title}</p>
                   <p className="text-xs text-[var(--text-secondary)]">{start.time} - {due.time}</p>
                 </div>
-                <button type="button" onClick={() => handleDelete(event.id)} className="p-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]" title="删除">
+                <button type="button" onClick={() => handleDelete(event.id)} aria-label="删除该日程" className="p-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]" title="删除">
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -111,13 +111,13 @@ const SelectedDateEvents: React.FC = () => {
           <p className="mb-2 text-xs font-medium text-[var(--accent)]">待办</p>
           <div className="space-y-2">
             {pendingTodos.map((todo) => (
-              <div key={todo.id} className="flex items-center gap-3 rounded-lg border border-[var(--border-light)] bg-white px-3 py-2">
+              <div key={todo.id} className="flex items-center gap-3 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2">
                 <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: todo.priority === 'high' ? '#e8a0a0' : todo.priority === 'medium' ? '#e8d4a0' : todo.priority === 'low' ? '#a0c4e8' : '#a0d4a0' }} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-[var(--text-primary)]">{todo.title}</p>
                   {todo.pomodoroRounds > 0 && <p className="text-xs text-[var(--text-muted)]">{todo.pomodoroRounds} 个番茄</p>}
                 </div>
-                <button type="button" onClick={() => handleDelete(todo.id)} className="p-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]" title="移入垃圾箱">
+                <button type="button" onClick={() => handleDelete(todo.id)} aria-label="移入垃圾箱" className="p-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]" title="移入垃圾箱">
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -131,12 +131,12 @@ const SelectedDateEvents: React.FC = () => {
           <p className="mb-2 text-xs font-medium text-[var(--success)]">已完成</p>
           <div className="space-y-2">
             {completedTodos.map((todo) => (
-              <div key={todo.id} className="flex items-center gap-3 rounded-lg border border-[var(--border-light)] bg-white px-3 py-2">
+              <div key={todo.id} className="flex items-center gap-3 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2">
                 <div className="w-2 h-2 rounded-full shrink-0 bg-[var(--success)]" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-[var(--text-muted)] line-through">{todo.title}</p>
                 </div>
-                <button type="button" onClick={() => handleDelete(todo.id)} className="p-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]" title="移入垃圾箱">
+                <button type="button" onClick={() => handleDelete(todo.id)} aria-label="移入垃圾箱" className="p-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--danger)]" title="移入垃圾箱">
                   <Trash2 size={14} />
                 </button>
               </div>

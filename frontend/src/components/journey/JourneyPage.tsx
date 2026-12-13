@@ -78,11 +78,11 @@ function fmtMinutes(min: number): string {
 
 /** 热力图配色：按当天分钟数分档。5 档足够看出节奏，不需要精确。 */
 function heatClass(minutes: number): string {
-  if (minutes <= 0) return 'bg-[#efece8]';
-  if (minutes < 15) return 'bg-[#d9e8d4]';
-  if (minutes < 40) return 'bg-[#a8d3a0]';
-  if (minutes < 90) return 'bg-[#6fb865]';
-  return 'bg-[#3f8f3a]';
+  if (minutes <= 0) return 'heat-0';
+  if (minutes < 15) return 'heat-1';
+  if (minutes < 40) return 'heat-2';
+  if (minutes < 90) return 'heat-3';
+  return 'heat-4';
 }
 
 export const JourneyPage: React.FC = () => {
@@ -139,7 +139,7 @@ export const JourneyPage: React.FC = () => {
           <div className="text-sm text-[var(--text-secondary)]">{error || '没有数据'}</div>
           <button
             onClick={() => void load()}
-            className="mt-3 rounded-lg border border-[var(--border-light)] bg-white px-3 py-1.5 text-sm hover:bg-[var(--bg-elevated)]"
+            className="mt-3 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-1.5 text-sm hover:bg-[var(--bg-elevated)]"
           >
             重试
           </button>
@@ -162,18 +162,18 @@ export const JourneyPage: React.FC = () => {
         </div>
         <button
           onClick={() => void load()}
-          className="shrink-0 whitespace-nowrap rounded-lg border border-[var(--border-light)] bg-white px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+          className="shrink-0 whitespace-nowrap rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
         >
           刷新
         </button>
       </div>
 
       {/* 等级 */}
-      <div className="mb-4 rounded-xl border border-[var(--border-light)] bg-gradient-to-br from-[#faf9f7] to-[#f2efe9] p-5">
+      <div className="journey-hero mb-4 rounded-xl border border-[var(--border-light)] p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="rounded-lg bg-[var(--text-primary)] px-2.5 py-1 text-xs font-medium text-white">
+              <span className="rounded-lg bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--bg-body)]">
                 Lv.{level.index}
               </span>
               <span className="text-lg font-semibold text-[var(--text-primary)]">{level.title}</span>
@@ -189,7 +189,7 @@ export const JourneyPage: React.FC = () => {
         <div className="mt-4">
           <div className="h-2 overflow-hidden rounded-full bg-[var(--border-light)]">
             <div
-              className="h-full rounded-full bg-[var(--text-primary)] transition-all"
+              className="h-full rounded-full bg-[var(--accent)] transition-all"
               style={{ width: `${Math.max(level.progress * 100, 2)}%` }}
             />
           </div>
@@ -206,21 +206,21 @@ export const JourneyPage: React.FC = () => {
 
       {/* 本周 + 连续 + 成就 */}
       <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
-        <div className="rounded-xl border border-[var(--border-light)] bg-white p-4">
+        <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)] p-4">
           <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
             <Clock size={14} /> 本周学习
           </div>
           <div className="mt-1.5 text-lg font-semibold text-[var(--text-primary)] sm:text-xl">
             {fmtMinutes(this_week.minutes)}
           </div>
-          <div className={`mt-1 flex items-center gap-1 text-xs ${weekUp ? 'text-[#3f8f3a]' : 'text-[#c0392b]'}`}>
+          <div className={`mt-1 flex items-center gap-1 text-xs ${weekUp ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>
             {weekUp ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
             {weekUp ? '比上周多 ' : '比上周少 '}
             {fmtMinutes(Math.abs(this_week.delta))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--border-light)] bg-white p-4">
+        <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)] p-4">
           <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
             <Flame size={14} /> 连续学习
           </div>
@@ -232,7 +232,7 @@ export const JourneyPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--border-light)] bg-white p-4">
+        <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)] p-4">
           <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
             <Trophy size={14} /> 成就
           </div>
@@ -281,13 +281,13 @@ export const JourneyPage: React.FC = () => {
               title={`${m.title} — ${m.desc}`}
               className={`rounded-xl border p-3 text-center transition-colors ${
                 m.unlocked
-                  ? 'border-[#c8b88a] bg-[#fdf9ed]'
-                  : 'border-[var(--border-light)] bg-white'
+                  ? 'border-[var(--accent)]/40 bg-[var(--accent-bg)]'
+                  : 'border-[var(--border-light)] bg-[var(--bg-card)]'
               }`}
             >
               <div
                 className={`mx-auto flex h-9 w-9 items-center justify-center rounded-full ${
-                  m.unlocked ? 'bg-[var(--text-primary)] text-[#fdf9ed]' : 'bg-[#f2efe9] text-[#c4c0b9]'
+                  m.unlocked ? 'bg-[var(--accent)] text-[var(--bg-body)]' : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
                 }`}
               >
                 {m.unlocked ? ICONS[m.icon] ?? <Trophy size={18} /> : <Lock size={16} />}
@@ -297,10 +297,10 @@ export const JourneyPage: React.FC = () => {
               </div>
               {!m.unlocked && (
                 <div className="mt-1">
-                  <div className="h-1 overflow-hidden rounded-full bg-[#efece8]">
-                    <div className="h-full bg-[#c4c0b9]" style={{ width: `${m.progress * 100}%` }} />
+                  <div className="h-1 overflow-hidden rounded-full bg-[var(--border-light)]">
+                    <div className="h-full bg-[var(--border-medium)]" style={{ width: `${m.progress * 100}%` }} />
                   </div>
-                  <div className="mt-0.5 text-xs text-[#b8b4ad]">
+                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">
                     {m.current} / {m.target}
                   </div>
                 </div>
@@ -311,12 +311,12 @@ export const JourneyPage: React.FC = () => {
       </div>
 
       {/* 热力图 */}
-      <div className="rounded-xl border border-[var(--border-light)] bg-white p-4">
+      <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-card)] p-4">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-medium text-[var(--text-secondary)]">近 90 天</h2>
           <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
             少
-            {['bg-[#efece8]', 'bg-[#d9e8d4]', 'bg-[#a8d3a0]', 'bg-[#6fb865]', 'bg-[#3f8f3a]'].map((c) => (
+            {['heat-0', 'heat-1', 'heat-2', 'heat-3', 'heat-4'].map((c) => (
               <span key={c} className={`h-3 w-3 rounded-lg ${c}`} />
             ))}
             多

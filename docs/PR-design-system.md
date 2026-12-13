@@ -50,7 +50,7 @@
 - 移除「导入主题」按钮和隐藏 input
 - 移除 `importRef` / `importStatus` / `parseThemeVarsText` 引用
 
-**保留** 预设主题和导出功能（导出给用户备份用，不影响加载）。PR 时期为 16 个；现行 `THEME_PRESETS`（`src/lib/themes.ts`）为 14 个。
+**保留** 预设主题和导出功能（导出给用户备份用，不影响加载）。PR 时期为 16 个；2026-12-13 复核：现行 `THEME_PRESETS`（`src/lib/themes.ts`）为 18 个，含 10 套内置主题与 8 套自定义风格，其中青玉案 / 云岫办公四套是 7.2 的默认主题家族。
 
 ## 验证
 

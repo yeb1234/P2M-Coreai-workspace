@@ -61,7 +61,9 @@ def _get_llm_config() -> dict:
                 "model": runtime["external_model"],
                 "api_key": runtime.get("external_api_key", ""),
             }
-        # external_only 但外部未配置：仍降级到 local（与 assistant.py 行为一致）
+        # external_only 不允许降级到本地或其它模型；配置缺失时返回空，上层走规则/普通对话。
+        if policy == "external_only":
+            return {"base_url": "", "model": "", "api_key": ""}
 
     return {
         "base_url": runtime.get("local_base_url", ""),
@@ -106,14 +108,20 @@ def detect_intent_langchain(
     if not normalized_base.endswith("/v1") and "/v1/" not in normalized_base:
         normalized_base = normalized_base + "/v1"
 
-    llm = ChatOpenAI(
-        model=model,
-        base_url=normalized_base,
-        api_key=api_key or "no-key",
-        temperature=0.1,
-        max_tokens=256,
-        timeout=30,
-    )
+    llm_kwargs = {
+        "model": model,
+        "base_url": normalized_base,
+        "api_key": api_key or "no-key",
+        "temperature": 0.1,
+        "max_tokens": 256,
+        "timeout": 30,
+    }
+    if "api.deepseek.com" in normalized_base.lower():
+        llm_kwargs["extra_body"] = {
+            "thinking": {"type": "disabled"},
+            "reasoning_effort": "none",
+        }
+    llm = ChatOpenAI(**llm_kwargs)
 
     # 构建用户消息，包含 intent_hint（如果有）
     user_msg_parts = []

@@ -1,6 +1,20 @@
-import { useMdNotesStore, useNotesStore, useScheduleStore, useUIStore, useVideoStore } from '../stores';
-import { useCalendarStore } from '../stores/calendarStore';
-import { useInterviewContextStore } from '../stores/interviewContextStore';
+import {
+  useCalendarStore,
+  useInterviewContextStore,
+  useMdNotesStore,
+  useNotesStore,
+  usePomodoroStore,
+  useScheduleStore,
+  useTimeCenterStore,
+  useUIStore,
+  useVideoStore,
+} from '../stores';
+import { selectTodoProjection } from './projections/todo';
+import { getItemsForCalendarDates, getScheduleItemsForDate } from './projections/calendar';
+import { datePart, timePart } from './scheduleTime';
+import { toLocalDateString } from './date';
+import { endOfWeek, eachDayOfInterval, parseISO, startOfWeek } from 'date-fns';
+import { PHASE_LABELS, type ScheduleItem } from '../types';
 import type { VideoItem } from './videoApi';
 
 const MAX_CONTEXT_CHARS = 9000;
@@ -8,9 +22,42 @@ const MAX_TRANSCRIPT_CHARS = 6000;
 const MAX_NOTE_CHARS = 5000;
 const MAX_MD_NOTE_CHARS = 60000;
 
+// 新接入页面的上下文长度上限：每个 builder 单独截断，避免某一页数据膨胀挤占提示词。
+const MAX_TODO_CONTEXT_CHARS = 1200;
+const MAX_CALENDAR_CONTEXT_CHARS = 1200;
+const MAX_POMODORO_CONTEXT_CHARS = 800;
+const MAX_TIMECENTER_CONTEXT_CHARS = 1000;
+
+const TODO_SAMPLE_LIMIT = 5;
+const CALENDAR_SAMPLE_LIMIT = 5;
+const REMINDER_SAMPLE_LIMIT = 5;
+const ALARM_SAMPLE_LIMIT = 5;
+const COUNTDOWN_SAMPLE_LIMIT = 3;
+const CLOCK_SAMPLE_LIMIT = 4;
+const SAMPLE_TEXT_CHARS = 120;
+
+const TODO_STATUS_LABELS: Record<string, string> = {
+  all: '全部',
+  pending: '待处理',
+  in_progress: '进行中',
+  completed: '已完成',
+};
+
+const TODO_PRIORITY_LABELS: Record<string, string> = {
+  high: '高',
+  medium: '中',
+  low: '低',
+  green: '常规',
+};
+
+const CALENDAR_ITEM_TYPE_LABELS: Record<string, string> = {
+  todo: '待办',
+  event: '日程',
+};
+
 const INTERVIEW_TAB_LABELS: Record<string, string> = {
   all: '题库',
-  project: '项目题库',
+  project: '项目特训',
   mock: '模拟面试',
   books: '原书',
   knowledge: '知识库',
@@ -29,6 +76,44 @@ const INTERVIEW_TYPE_LABELS: Record<string, string> = {
   behavioral: '行为面试题',
 };
 
+// 没有专属结构化上下文的页面，至少把路由名告诉模型。
+// 否则用户在工作台问「当前是什么页面」，助手只能回答「无法确定」，
+// 但它明明能看到左侧导航和页面标题。
+const VIEW_LABELS: Record<string, string> = {
+  dashboard: '工作台',
+  todo: '待办事项',
+  calendar: '日历看板',
+  calendar2: '周历',
+  notes: '便签',
+  mdnotes: 'Markdown 笔记',
+  pomodoro: '番茄钟',
+  timecenter: '时间中心',
+  learning: '学习路径',
+  journey: '学习轨迹',
+  video: 'IT 视频站',
+  videopreview: '视频预览',
+  media: '媒体库',
+  transcribe: '转写工作台',
+  stats: '数据统计',
+  reader: '阅读器',
+  snippets: '代码片段',
+  habits: '习惯追踪',
+  flashcards: '闪卡记忆',
+  bookmarks: '书签收藏',
+  health: '健康助手',
+  compare: '产品对比',
+  shop: '电商中心',
+  esports: '赛事数据',
+  tokens: 'Token 用量',
+  leetcode: 'LeetCode',
+  interview: '面试 Agent',
+  codenav: '编程导航',
+  aiagent: 'AI Agent',
+  openclaw: 'OpenClaw',
+  hermes: 'Hermes',
+  settings: '设置',
+};
+
 export interface AssistantPageNote {
   title: string;
   markdown: string;
@@ -36,7 +121,7 @@ export interface AssistantPageNote {
 }
 
 export interface AssistantPageContext {
-  kind: 'video' | 'notes' | 'interview' | 'schedule' | 'none';
+  kind: 'video' | 'notes' | 'interview' | 'schedule' | 'todo' | 'calendar' | 'pomodoro' | 'timecenter' | 'none';
   label: string;
   promptContext: string;
   /** 当前笔记的完整正文，供聊天工具保存；不在提示词里展开。 */
@@ -73,7 +158,11 @@ function buildTranscript(video: VideoItem): string {
 
 function buildVideoContext(video: VideoItem | null): AssistantPageContext {
   if (!video) {
-    return { kind: 'none', label: '未探测到当前视频', promptContext: '' };
+    return {
+      kind: 'none',
+      label: '视频页：当前没有打开具体视频',
+      promptContext: '当前页面：IT 视频站\n当前没有打开具体视频，只能确认页面名称；不要猜测视频标题或字幕。',
+    };
   }
 
   const summary = truncateText(video.summary, 2200);
@@ -190,20 +279,79 @@ function buildMdNotesContext(): AssistantPageContext {
 }
 
 function buildInterviewContext(): AssistantPageContext {
-  const { tab, activeQuestion } = useInterviewContextStore.getState();
+  const { tab, activeQuestion, activeArticle, bookLocation, projectGroups } = useInterviewContextStore.getState();
   const tabLabel = INTERVIEW_TAB_LABELS[tab] || tab;
+  const projectGroupLine = tab === 'project' && projectGroups?.length
+    ? `项目题分组（共 ${projectGroups.reduce((sum, group) => sum + group.count, 0)} 题）：${
+        projectGroups.map((group) => `${group.label} ${group.count} 题（已掌握 ${group.mastered}）`).join('；')
+      }`
+    : '';
+  const bookLine = tab === 'books' && bookLocation
+    ? `当前正在阅读：书${bookLocation.bookId} p.${bookLocation.page} / ${bookLocation.totalPages}（${bookLocation.title}）`
+    : '';
+  const bookText = tab === 'books' && bookLocation?.text
+    ? `\n[当前书页原文开头]\n${truncateText(bookLocation.text, 2400)}`
+    : '';
+
+  if (!activeQuestion && tab === 'knowledge' && activeArticle) {
+    const body = [
+      '当前页面：面试题库',
+      '当前标签：知识库',
+      `当前知识库文章：${activeArticle.id} · ${activeArticle.title}`,
+      `分类：${activeArticle.category}｜阅读时长：${activeArticle.readingMinutes} 分钟`,
+      activeArticle.subtitle ? `副标题：${activeArticle.subtitle}` : '',
+      activeArticle.tags.length ? `标签：${activeArticle.tags.join(' / ')}` : '',
+      `\n[摘要]\n${truncateText(activeArticle.summary, 1200)}`,
+      `\n[正文开头]\n${truncateText(activeArticle.body, 1800)}`,
+      activeArticle.relatedQuestions.length
+        ? `\n关联题目：${activeArticle.relatedQuestions.join('、')}`
+        : '',
+      '\n当前标签对应功能：',
+      '- 优先依据当前文章回答，引用文章标题；需要题目时再检索题库。',
+      '- 用户问「这篇文章」时，指向上面的文章，不要反问是哪一篇。',
+      '- 用户明确要视频/课程时：检索站内视频，给《标题》和时间点；没有就如实说。',
+    ].filter(Boolean).join('\n');
+
+    return {
+      kind: 'interview',
+      label: `已探测当前知识库文章：${activeArticle.title}`,
+      promptContext: truncateText(body, MAX_CONTEXT_CHARS),
+    };
+  }
 
   if (!activeQuestion) {
+    if (tab === 'books' && bookLocation) {
+      const body = [
+        '当前页面：面试题库',
+        '当前标签：原书',
+        bookLine,
+        '当前没有打开具体题目。',
+        '用户问「这一页/这段/这里讲什么」时，指当前书页；只依据当前书页原文回答，不要虚构其他页。',
+        bookText,
+        '\n当前标签对应功能：',
+        '- 原书：按书页和章节定位，不虚构原文。',
+        '- 如果用户问某道题，先问题号或让用户从题库点开题目。',
+      ].filter(Boolean).join('\n');
+      return {
+        kind: 'interview',
+        label: `已探测原书页：书${bookLocation.bookId} p.${bookLocation.page}`,
+        promptContext: truncateText(body, MAX_CONTEXT_CHARS),
+      };
+    }
+
     return {
       kind: 'interview',
       label: `已探测面试题库页：${tabLabel}`,
       promptContext: [
         '当前页面：面试题库',
         `当前标签：${tabLabel}`,
+        projectGroupLine,
         '当前没有打开具体题目。',
+        tab === 'knowledge' ? '当前也没有打开知识库文章。' : '',
         '可用能力：检索整套题库、检索面试知识库、按用户要求推荐站内视频。',
         '用户如果问「这题」，先请他在题库里点开一道题，或让他在问题里带题号/标题。',
-      ].join('\n'),
+        tab === 'knowledge' ? '用户如果问「这篇文章」，先请他在知识库列表里点开一篇。' : '',
+      ].filter(Boolean).join('\n'),
     };
   }
 
@@ -211,6 +359,7 @@ function buildInterviewContext(): AssistantPageContext {
   const body = [
     '当前页面：面试题库',
     `当前标签：${tabLabel}`,
+    projectGroupLine,
     `当前题目：${activeQuestion.id} · ${activeQuestion.title}`,
     `题型：${typeLabel}｜难度：${activeQuestion.difficulty}`,
     `分组：${activeQuestion.groupLabel}${activeQuestion.resumeGroupLabel ? `｜简历组：${activeQuestion.resumeGroupLabel}` : ''}`,
@@ -218,6 +367,7 @@ function buildInterviewContext(): AssistantPageContext {
     activeQuestion.bookId && activeQuestion.bookPage
       ? `原书定位：书${activeQuestion.bookId} p.${activeQuestion.bookPage}`
       : '',
+    tab === 'books' && bookLine ? `\n[当前书页]\n${bookLine}${bookText}` : '',
     `\n[题干]\n${truncateText(activeQuestion.question, 1200)}`,
     activeQuestion.rubric.length
       ? `\n[评分点]\n${activeQuestion.rubric.map((item) => `- ${item}`).join('\n')}`
@@ -245,22 +395,215 @@ function buildInterviewContext(): AssistantPageContext {
   };
 }
 
-function buildScheduleContext(view: 'todo' | 'calendar' | 'calendar2'): AssistantPageContext {
-  const label = view === 'todo' ? '待办事项' : view === 'calendar' ? '日历看板' : '周历';
-  const selectedDate = useCalendarStore.getState().selectedDate;
-  const items = Object.values(useScheduleStore.getState().items);
-  const pendingTodos = items.filter((item) => item.type === 'todo' && !item.deletedAt && item.status !== 'completed');
-  const events = items.filter((item) => item.type === 'event' && !item.deletedAt);
+// ─── 敏感字段过滤 ───
+
+/**
+ * 疑似密钥 / 凭证类字段名。任何对象进入提示词前都要按这个名单过一遍，
+ * API key、LLM 密钥、token、密码等一律不得出现在 prompt 里。
+ */
+const SENSITIVE_KEY_SOURCE =
+  'api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?key|authorization';
+const SENSITIVE_KEY_PATTERN = new RegExp(`(${SENSITIVE_KEY_SOURCE})`, 'i');
+
+/** 从记录里剔除疑似密钥字段，返回安全子集（键名命中即丢弃整项，不回显值）。 */
+export function filterSensitiveRecord(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => !SENSITIVE_KEY_PATTERN.test(key)),
+  );
+}
+
+/** 把自由文本里夹带的 `key=value` / JSON 密钥对打码，避免密钥随标题/描述泄漏。 */
+export function redactSensitiveText(value: string): string {
+  return value
+    // 先处理引号包裹的 JSON 样式："secret": "yyy" / 'secret': 'yyy'
+    .replace(
+      new RegExp(`(["']?)(${SENSITIVE_KEY_SOURCE})\\1\\s*:\\s*["'][^"']*["']`, 'gi'),
+      (_m, quote: string, key: string) => `${quote}${key}${quote}: "[已隐藏]"`,
+    )
+    // 再处理裸值样式：apiKey=xxx / token: xxx
+    .replace(
+      new RegExp(`(["']?(?:${SENSITIVE_KEY_SOURCE})["']?\\s*[:=]\\s*)[^\\s,;"']+`, 'gi'),
+      '$1[已隐藏]',
+    );
+}
+
+function safeSampleText(value: string | null | undefined, max: number = SAMPLE_TEXT_CHARS): string {
+  return redactSensitiveText(truncateText(value, max));
+}
+
+// ─── Todo ───
+
+function buildTodoContext(): AssistantPageContext {
+  const schedule = useScheduleStore.getState();
+  const projection = selectTodoProjection(schedule.items, undefined, schedule.itemOrder);
+  const filter = schedule.filter;
+  const query = filter.searchQuery.trim().toLowerCase();
+
+  const matchesFilter = (todo: ScheduleItem): boolean => {
+    if (filter.priority && todo.priority !== filter.priority) return false;
+    if (filter.status !== 'all' && todo.status !== filter.status) return false;
+    if (!query) return true;
+    return todo.title.toLowerCase().includes(query) || todo.description.toLowerCase().includes(query);
+  };
+
+  const samples = projection.priorityQueue.filter(matchesFilter).slice(0, TODO_SAMPLE_LIMIT);
+
+  const filterParts = [`状态：${TODO_STATUS_LABELS[filter.status] ?? filter.status}`];
+  if (filter.priority) filterParts.push(`优先级：${TODO_PRIORITY_LABELS[filter.priority] ?? filter.priority}`);
+  if (query) filterParts.push(`搜索：${safeSampleText(filter.searchQuery, 60)}`);
+
   const lines = [
-    `当前页面：${label}`,
-    selectedDate ? `当前选中日期：${selectedDate}` : '',
-    `当前未完成待办：${pendingTodos.length} 条`,
-    `当前日程：${events.length} 条`,
-  ].filter(Boolean);
+    '当前页面：待办事项',
+    `当前筛选：${filterParts.join('，')}`,
+    `今日到期：${projection.todayCounts.done}/${projection.todayCounts.total} 已完成`,
+    `进行中：${projection.counts.inProgress} 条`,
+    `已逾期：${projection.overdue.length} 条`,
+  ];
+
+  if (samples.length > 0) {
+    lines.push('', '[当前可见待办（前 5 条）]');
+    samples.forEach((todo, index) => {
+      const due = todo.dueAt ? `，截止 ${datePart(todo.dueAt)} ${timePart(todo.dueAt)}` : '';
+      lines.push(
+        `${index + 1}. ${safeSampleText(todo.title)}（${TODO_STATUS_LABELS[todo.status] ?? todo.status}${due}）`,
+      );
+    });
+  } else {
+    lines.push('', '当前筛选下没有可见待办。');
+  }
+
   return {
-    kind: 'schedule',
+    kind: 'todo',
+    label: '已探测待办事项页',
+    promptContext: truncateText(lines.join('\n'), MAX_TODO_CONTEXT_CHARS),
+  };
+}
+
+// ─── Calendar（含日历 2 周历） ───
+
+function formatCalendarItem(item: ScheduleItem, withDate: boolean): string {
+  const typeLabel = CALENDAR_ITEM_TYPE_LABELS[item.type] ?? item.type;
+  const time = item.startAt ? timePart(item.startAt) : '时间未设置';
+  const datePrefix = withDate && item.startAt ? `${datePart(item.startAt)} ` : '';
+  return `${safeSampleText(item.title)}（${typeLabel}，${datePrefix}${time}）`;
+}
+
+function buildCalendarContext(view: 'calendar' | 'calendar2'): AssistantPageContext {
+  const calendar = useCalendarStore.getState();
+  const schedule = useScheduleStore.getState();
+  const selected = calendar.selectedDate ?? toLocalDateString(new Date());
+
+  const dayItems = getScheduleItemsForDate(schedule.items, selected).sort(
+    (a, b) => new Date(a.startAt ?? 0).getTime() - new Date(b.startAt ?? 0).getTime(),
+  );
+
+  const weekAnchor = parseISO(selected);
+  const weekStart = startOfWeek(weekAnchor, { weekStartsOn: 0 });
+  const weekEnd = endOfWeek(weekStart, { weekStartsOn: 0 });
+  const weekDates = eachDayOfInterval({ start: weekStart, end: weekEnd }).map((date) => toLocalDateString(date));
+  const weekItems = getItemsForCalendarDates(schedule.items, weekDates).sort(
+    (a, b) => new Date(a.startAt ?? 0).getTime() - new Date(b.startAt ?? 0).getTime(),
+  );
+
+  const label = view === 'calendar2' ? '周历' : '日历看板';
+  const lines = [`当前页面：${label}`, `当前选中日期：${selected}`, `当日条目：${dayItems.length} 条`];
+
+  const daySamples = dayItems.slice(0, CALENDAR_SAMPLE_LIMIT);
+  if (daySamples.length > 0) {
+    lines.push('[当日安排（前 5 条）]');
+    daySamples.forEach((item, index) => lines.push(`${index + 1}. ${formatCalendarItem(item, false)}`));
+  }
+
+  if (view === 'calendar2') {
+    lines.push(`本周条目：${weekItems.length} 条`);
+    const weekSamples = weekItems.slice(0, CALENDAR_SAMPLE_LIMIT);
+    if (weekSamples.length > 0) {
+      lines.push('[本周安排（前 5 条）]');
+      weekSamples.forEach((item, index) => lines.push(`${index + 1}. ${formatCalendarItem(item, true)}`));
+    }
+  }
+
+  return {
+    kind: 'calendar',
     label: `已探测${label}页面`,
-    promptContext: truncateText(lines.join('\n'), MAX_CONTEXT_CHARS),
+    promptContext: truncateText(lines.join('\n'), MAX_CALENDAR_CONTEXT_CHARS),
+  };
+}
+
+// ─── Pomodoro ───
+
+function buildPomodoroContext(): AssistantPageContext {
+  const pomodoro = usePomodoroStore.getState();
+  const { timer } = pomodoro;
+  const phaseLabel = PHASE_LABELS[timer.phase] ?? timer.phase;
+  const stats = pomodoro.getTodayStats();
+
+  const lines = ['当前页面：番茄钟'];
+  if (timer.status === 'idle') {
+    lines.push('当前未在计时。');
+  } else {
+    lines.push(`当前阶段：${phaseLabel}（${timer.status === 'paused' ? '已暂停' : '进行中'}）`);
+    lines.push(`剩余时间：${formatTime(timer.timeRemaining)}`);
+  }
+
+  const linkedTodo = timer.linkedTodoId
+    ? useScheduleStore.getState().items[timer.linkedTodoId]
+    : null;
+  if (linkedTodo && !linkedTodo.deletedAt) {
+    lines.push(`关联待办：${safeSampleText(linkedTodo.title)}`);
+  } else if (timer.linkedTodoId) {
+    lines.push('关联待办：（原待办已删除）');
+  }
+
+  lines.push(`今日专注：${stats.totalPomodoros} 个番茄 / ${stats.totalMinutes} 分钟`);
+
+  return {
+    kind: 'pomodoro',
+    label: '已探测番茄钟页',
+    promptContext: truncateText(lines.join('\n'), MAX_POMODORO_CONTEXT_CHARS),
+  };
+}
+
+// ─── Time Center ───
+
+function formatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds || 0));
+  const minutes = Math.floor(safe / 60);
+  const rest = safe % 60;
+  return rest > 0 ? `${minutes} 分 ${rest} 秒` : `${minutes} 分钟`;
+}
+
+function buildTimeCenterContext(): AssistantPageContext {
+  const center = useTimeCenterStore.getState();
+  const lines = ['当前页面：时间中心'];
+
+  const activeReminders = center.reminders.filter((item) => item.enabled && !item.triggeredAt);
+  lines.push(`活动提醒：${activeReminders.length} 条`);
+  activeReminders.slice(0, REMINDER_SAMPLE_LIMIT).forEach((item, index) => {
+    const time = item.remindAt ? timePart(item.remindAt) : '时间未设置';
+    lines.push(`${index + 1}. ${safeSampleText(item.title)}（${time}）`);
+  });
+
+  const activeAlarms = center.alarms.filter((item) => item.enabled);
+  lines.push(`闹钟：${activeAlarms.length} 个`);
+  activeAlarms.slice(0, ALARM_SAMPLE_LIMIT).forEach((item, index) => {
+    lines.push(`${index + 1}. ${safeSampleText(item.label)}（${item.time}）`);
+  });
+
+  lines.push(`倒计时预设：${center.countdownPresets.length} 个`);
+  center.countdownPresets.slice(0, COUNTDOWN_SAMPLE_LIMIT).forEach((item, index) => {
+    lines.push(`${index + 1}. ${safeSampleText(item.label)}（${formatCountdown(item.seconds)}）`);
+  });
+
+  lines.push(`世界时钟：${center.worldClocks.length} 个`);
+  center.worldClocks.slice(0, CLOCK_SAMPLE_LIMIT).forEach((item, index) => {
+    lines.push(`${index + 1}. ${safeSampleText(item.label, 40)}（${item.timeZone}）`);
+  });
+
+  return {
+    kind: 'timecenter',
+    label: '已探测时间中心页',
+    promptContext: truncateText(lines.join('\n'), MAX_TIMECENTER_CONTEXT_CHARS),
   };
 }
 
@@ -270,9 +613,15 @@ export function getAssistantPageContext(): AssistantPageContext {
   if (activeView === 'mdnotes') return buildMdNotesContext();
   if (activeView === 'notes') return buildNotesContext();
   if (activeView === 'interview') return buildInterviewContext();
-  if (activeView === 'todo' || activeView === 'calendar' || activeView === 'calendar2') {
-    return buildScheduleContext(activeView);
-  }
-  return { kind: 'none', label: '当前页面无专属上下文', promptContext: '' };
+  if (activeView === 'todo') return buildTodoContext();
+  if (activeView === 'calendar' || activeView === 'calendar2') return buildCalendarContext(activeView);
+  if (activeView === 'pomodoro') return buildPomodoroContext();
+  if (activeView === 'timecenter') return buildTimeCenterContext();
+  const pageLabel = VIEW_LABELS[activeView] ?? activeView;
+  return {
+    kind: 'none',
+    label: `当前页面：${pageLabel}（无专属结构化上下文）`,
+    promptContext: `当前页面：${pageLabel}\n该页面尚未接入专属结构化内容，只能确认页面名称；不要猜测页面里的具体数据。`,
+  };
 }
 

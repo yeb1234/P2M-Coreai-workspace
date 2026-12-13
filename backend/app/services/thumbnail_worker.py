@@ -138,6 +138,9 @@ class ThumbnailWorker:
         # 不能只看「投递了几个」判断还有没有活：投递数会被 MAX_INFLIGHT 截断，
         # 池子满时永远是 0，于是退回 5 分钟一轮 —— 积压还在，吞吐却掉下来。
         self._last_scan_full = False
+        # 暂停标记。暂停只挡住「自动扫描 / 自动投递」，在途任务跑完即止；
+        # 管理端显式 retry 走 submit() 直投，不受暂停影响。
+        self._paused = threading.Event()
 
     # ── 对外接口 ──────────────────────────────────────────────
 
@@ -159,8 +162,22 @@ class ThumbnailWorker:
             self._pool.submit(self._run_one, vid)
         return len(fresh)
 
+    def pause(self) -> None:
+        """暂停自动补齐：之后的自动扫描不再投递新任务，在途任务继续跑完。"""
+        self._paused.set()
+
+    def resume(self) -> None:
+        """恢复自动补齐。"""
+        self._paused.clear()
+
+    def is_paused(self) -> bool:
+        return self._paused.is_set()
+
     def submit_missing(self, limit: int = MAX_BATCH_PER_SCAN) -> int:
         """扫库，把缺缩略图的视频投进队列。返回新入队数量。"""
+        # 暂停期间不扫库、不投递；显式 retry 走 submit()，可以绕过这个闸门。
+        if self._paused.is_set():
+            return 0
         db = SessionLocal()
         try:
             rows = (
@@ -200,6 +217,7 @@ class ThumbnailWorker:
             "inflight": stats.running,
             "succeeded": stats.succeeded,
             "failed": stats.failed,
+            "paused": self._paused.is_set(),
             "last_scan_at": stats.last_scan_at,
             "last_error": stats.last_error,
         }
@@ -314,6 +332,8 @@ class ThumbnailWorker:
                 db.commit()
             finally:
                 db.close()
+            # 不在每张图写回时 bump videos 缓存：批量补图会瞬间产生上百次
+            # 全局失效，反而把视频列表缓存打穿。缩略图允许最多 20s TTL 延迟。
 
             with self._lock:
                 self._stats.succeeded += 1

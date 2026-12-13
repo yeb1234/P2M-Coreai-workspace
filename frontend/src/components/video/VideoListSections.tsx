@@ -122,13 +122,22 @@ function VideoCardPreviewFrame({
   );
 }
 
-function VideoCardThumbnail({ video }: { video: VideoItem }) {
+function VideoCardThumbnail({ video, size = 28 }: { video?: VideoItem | null; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  const showFallback = !video?.thumbnail || failed;
+
   return (
     <div className="absolute inset-0 flex items-center justify-center">
-      {video.thumbnail ? (
-        <img src={getThumbnailUrl(video.id)} alt={video.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" />
+      {!showFallback && video ? (
+        <img
+          src={getThumbnailUrl(video.id)}
+          alt=""
+          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
       ) : (
-        <PlayCircle size={28} className="text-[var(--border-medium)] transition-colors group-hover:text-[var(--accent)]" />
+        <PlayCircle size={size} className="text-[var(--border-medium)] transition-colors group-hover:text-[var(--accent)]" />
       )}
     </div>
   );
@@ -247,11 +256,7 @@ export const VideoNavigationCards = React.memo(function VideoNavigationCards({
         >
           <div className="flex h-full items-center gap-3">
             <div className="theme-progress-track relative aspect-video w-[7.25rem] shrink-0 overflow-hidden rounded-lg">
-              {continueVideo?.thumbnail ? (
-                <img src={getThumbnailUrl(continueVideo.id)} alt="" className="h-full w-full object-cover" loading="lazy" />
-              ) : (
-                <PlayCircle size={22} className="absolute inset-0 m-auto text-[var(--text-muted)]" />
-              )}
+              <VideoCardThumbnail video={continueVideo} size={22} />
               {continueVideo && (
                 <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/20">
                   <div className="theme-progress-fill h-full" style={{ width: `${continueProgressPercent ?? 0}%` }} />
@@ -292,16 +297,15 @@ export const VideoNavigationCards = React.memo(function VideoNavigationCards({
           meta={latestMeta}
         />
 
-        <div className="min-w-0 rounded-xl border border-dashed border-[var(--border-light)] bg-[var(--bg-elevated)] p-3">
+        <div className="min-w-0 rounded-xl border border-dashed border-[color-mix(in_srgb,var(--border-light)_78%,transparent)] bg-[var(--bg-elevated)] p-3">
           <div className="mb-2 flex items-center gap-2">
             <Sparkles size={14} className="text-[var(--accent)]" />
             <span className="text-xs font-semibold text-[var(--text-primary)]">小助手推荐</span>
-            <span className="rounded-full bg-[var(--bg-base)] px-1.5 py-0.5 text-xs text-[var(--text-muted)]">占位</span>
           </div>
           <div className="rounded-lg bg-[var(--bg-base)] px-3 py-4">
-            <p className="text-xs font-medium text-[var(--text-primary)]">稍后根据观看历史推荐</p>
+            <p className="text-xs font-medium text-[var(--text-primary)]">先看几段，推荐会出现在这里</p>
             <p className="mt-1 text-xs leading-4 text-[var(--text-muted)]">
-              这里预留给灵境小助手：可按最近观看、字幕关键词、文件夹上下文推荐下一个视频。
+              灵境小助手会根据最近观看、字幕关键词和文件夹上下文，推荐下一个视频。
             </p>
           </div>
         </div>
@@ -358,6 +362,7 @@ function CompactVideoListCard({
                   onClick={(e) => { e.stopPropagation(); onSortChange(mode); }}
                   className={`rounded p-0.5 transition-colors ${sortMode === mode ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}`}
                   title={tip}
+                  aria-label={tip}
                 >
                   <Icon size={11} />
                 </button>
@@ -373,11 +378,7 @@ function CompactVideoListCard({
         {sortedVideos.slice(0, 3).map((video) => (
           <button key={video.id} onClick={() => onPlay(video.id)} className="flex w-full min-w-0 items-center gap-2 rounded-lg p-1.5 text-left transition-colors hover:bg-[var(--bg-accent)]">
             <div className="theme-progress-track relative h-8 w-12 shrink-0 overflow-hidden rounded">
-              {video.thumbnail ? (
-                <img src={getThumbnailUrl(video.id)} alt="" className="h-full w-full object-cover" loading="lazy" />
-              ) : (
-              <PlayCircle size={14} className="absolute inset-0 m-auto text-[var(--text-muted)]" />
-              )}
+              <VideoCardThumbnail video={video} size={14} />
             </div>
             <div className="min-w-0 flex-1">
               <p className="theme-text-primary truncate text-xs font-medium">{video.title}</p>

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw, Eye, RefreshCw, X, GripVertical, Construction } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCcw, Eye, RefreshCw, X, GripVertical } from 'lucide-react';
 import { useUIStore, usePomodoroStore } from '../../stores';
 import { PAGE_MAP, preloadPage } from '../../config/pageRegistry';
 import type { ActiveView } from '../../stores/uiStore';
@@ -18,7 +18,7 @@ const NAV_GROUPS: NavGroup<ActiveView>[] = [
   },
   {
     label: '学习',
-    ids: ['bookmarks', 'learning', 'journey', 'video', 'flashcards', 'leetcode', 'interview', 'reader', 'snippets'],
+    ids: ['bookmarks', 'learning', 'memory', 'journey', 'video', 'flashcards', 'leetcode', 'interview', 'reader', 'snippets'],
   },
   {
     label: '产品线',
@@ -133,21 +133,15 @@ export const Sidebar: React.FC = () => {
       <div className="flex flex-col h-full">
         <div className="flex items-center border-b border-[var(--border-light)] px-3" style={HEADER_STYLE}>
           {sidebarOpen ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <span className="truncate text-sm font-bold tracking-wider text-[var(--accent)]">灵境</span>
-              <button
-                onClick={toggleSidebar}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] transition-all hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]"
-                title="收起左侧栏"
-              >
-                <ChevronLeft size={14} />
-              </button>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">导航</span>
             </div>
           ) : (
             <button
               onClick={toggleSidebar}
               className="grid h-8 w-full place-items-center rounded-lg text-[var(--text-muted)] transition-all hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]"
               title="展开左侧栏"
+              aria-label="展开左侧栏"
             >
               <ChevronRight size={16} />
             </button>
@@ -158,6 +152,7 @@ export const Sidebar: React.FC = () => {
                 onClick={resetNavOrder}
                 className="grid h-7 w-7 place-items-center rounded-lg text-[var(--text-muted)] transition-all hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]"
                 title="重置顺序"
+                aria-label="重置顺序"
               >
                 <RotateCcw size={14} />
               </button>
@@ -169,8 +164,17 @@ export const Sidebar: React.FC = () => {
                     : 'text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--accent-bg)]'
                 }`}
                 title="恢复隐藏插件"
+                aria-label="恢复隐藏插件"
               >
                 <Eye size={14} />
+              </button>
+              <button
+                onClick={toggleSidebar}
+                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--text-muted)] transition-all hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]"
+                title="收起左侧栏"
+                aria-label="收起左侧栏"
+              >
+                <ChevronLeft size={14} />
               </button>
             </div>
           )}
@@ -191,15 +195,6 @@ export const Sidebar: React.FC = () => {
               {showGroupHeader && (
                 <div className="flex items-center gap-1.5 px-2.5 pb-1 pt-2.5 text-xs font-medium uppercase tracking-wide text-[var(--text-tertiary)]">
                   <span>{group}</span>
-                  {/* 「工具」这一组里还有多项静态占位（灵境小助手和数据中心
-                      已经有真实功能，不在其中）。在组标题上标一次，比在
-                      每个菜单项上各挂一个标签清楚。 */}
-                  {group === '工具' && (
-                    <span className="flex items-center gap-1 normal-case tracking-normal">
-                      <Construction size={11} className="text-[var(--warn)]" aria-hidden="true" />
-                      <span className="text-[10px] font-normal text-[var(--warn)]">施工中</span>
-                    </span>
-                  )}
                 </div>
               )}
               <div
@@ -212,11 +207,11 @@ export const Sidebar: React.FC = () => {
                 onClick={() => handleClick(id)}
                 onMouseEnter={() => preloadPage(id)}
                 onFocus={() => preloadPage(id)}
-                className={`group w-full flex items-center gap-2 px-2.5 py-2 rounded-lg transition-all cursor-pointer select-none ${
+                className={`nav-item group w-full flex items-center gap-2 px-2.5 py-2 rounded-lg transition-all cursor-pointer select-none ${
                   isDragging ? 'opacity-30' : ''
                 } ${isDropTarget ? 'ring-2 ring-[var(--accent)] ring-offset-1' : ''} ${
                   activeView === id
-                    ? 'bg-[var(--accent-bg)] text-[var(--text-primary)]'
+                    ? 'nav-item--active bg-[var(--accent-bg)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -233,12 +228,10 @@ export const Sidebar: React.FC = () => {
                         会把「闪卡记忆」挤成「闪卡记...」。 */}
                     {meta.dev && (
                       <span
-                        title="施工中：这个页面还没有真实功能"
-                        aria-label="施工中"
-                        className="shrink-0"
-                      >
-                        <Construction size={12} className="text-[var(--warn)]" aria-hidden="true" />
-                      </span>
+                        title="演示数据：这个页面还没有接真实数据"
+                        aria-label="演示数据"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warn)]/70"
+                      />
                     )}
                   </span>
                 )}
@@ -250,6 +243,7 @@ export const Sidebar: React.FC = () => {
                     onClick={(e) => { e.stopPropagation(); hideNav(id); }}
                     className="ml-auto p-0.5 rounded opacity-0 group-hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] transition-all"
                     title="隐藏"
+                    aria-label="隐藏导航项"
                   >
                     <X size={12} />
                   </button>
@@ -289,6 +283,7 @@ export const Sidebar: React.FC = () => {
                       onClick={() => showNav(id)}
                       className="text-xs text-[var(--accent)] hover:text-[var(--accent-hover)] transition-colors"
                       title="恢复"
+                      aria-label="恢复导航项"
                     >
                       <Eye size={12} />
                     </button>

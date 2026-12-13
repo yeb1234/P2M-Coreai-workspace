@@ -32,6 +32,7 @@ from app.auth import get_current_user
 from app.database import SessionLocal
 from app.models import AgentRun, LearningGoal, LearningPath, LearningPathStep, User, Video
 from app.services.profile import get_profile_data
+from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.quota import plan_quota_for, quota_exceeded_detail
 from app.services.rate_limit import plan_limiter
 from app.utils.files import unique_suffix
@@ -53,10 +54,18 @@ class GoalCreate(BaseModel):
     title: str = Field(min_length=2, max_length=120)
     target_role: str = ""
     deadline: str = ""
-    # 每天最多 10 小时 ⇒ 每周最多 70 小时。前端快捷档也以此为上限，
+    # 每天最多 10 小时 ⇒ 每周最多 70 小时。前端快捷档和手填都以此为上限，
     # 这里守住 API 入口，避免绕过 UI 写入 11 小时/天。
     weekly_hours: float = Field(default=10.0, gt=0, le=70)
     skills: list[str] = []
+
+
+class GoalUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=120)
+    target_role: str | None = None
+    deadline: str | None = None
+    weekly_hours: float | None = Field(default=None, gt=0, le=70)
+    status: str | None = None
 
 
 class PathGenerateRequest(GoalCreate):
@@ -116,6 +125,30 @@ def _video_lookup(db, video_ids: list[int]) -> dict[int, dict]:
     }
 
 
+def _parse_deadline(value: str | None) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="deadline 需要 YYYY-MM-DD 格式")
+
+
+def _serialize_goal(row: LearningGoal) -> dict:
+    return {
+        "id": row.id,
+        "title": row.title,
+        "target_role": row.target_role,
+        "description": row.description,
+        "deadline": row.deadline.isoformat() if row.deadline else None,
+        "weekly_hours": row.weekly_hours,
+        "status": row.status,
+        "skills": row.skills or [],
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
 def _serialize_path(path: LearningPath, videos: dict[int, dict] | None = None) -> dict:
     videos = videos or {}
     steps = []
@@ -171,6 +204,7 @@ def _load_path_for_user(db, path_id: str, user: User) -> LearningPath:
 
 
 @router.get("/profile")
+@cached_api("learning_profile", ttl=30)
 def get_profile(user: User = Depends(get_current_user)):
     """学习画像：观看时长、完成率、投入领域、活跃时段。"""
     db = SessionLocal()
@@ -181,6 +215,7 @@ def get_profile(user: User = Depends(get_current_user)):
 
 
 @router.get("/journey")
+@cached_api("learning_profile", ttl=30)
 def get_journey(user: User = Depends(get_current_user)):
     """学习轨迹：等级、成就、热力图。
 
@@ -198,6 +233,7 @@ def get_journey(user: User = Depends(get_current_user)):
 
 
 @router.get("/goals")
+@cached_api("learning", ttl=20)
 def list_goals(
     limit: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
@@ -212,22 +248,69 @@ def list_goals(
             .all()
         )
         return [
-            {
-                "id": row.id,
-                "title": row.title,
-                "target_role": row.target_role,
-                "deadline": row.deadline.isoformat() if row.deadline else None,
-                "weekly_hours": row.weekly_hours,
-                "status": row.status,
-                "skills": row.skills or [],
-            }
+            _serialize_goal(row)
             for row in rows
         ]
     finally:
         db.close()
 
 
+@router.patch("/goals/{goal_id}")
+@invalidate_api_cache("learning")
+def update_goal(goal_id: str, payload: GoalUpdate, user: User = Depends(get_current_user)):
+    """编辑目标。
+
+    记忆页需要一个「改目标」的入口；原来只有创建和生成路径，用户改不了
+    截止日期或每周投入，只能重新建一条，旧目标会一直躺在列表里。
+    """
+    db = SessionLocal()
+    try:
+        goal = (
+            db.query(LearningGoal)
+            .filter(LearningGoal.id == goal_id, LearningGoal.user_id == user.id)
+            .first()
+        )
+        if not goal:
+            raise HTTPException(status_code=404, detail="目标不存在")
+        if payload.title is not None:
+            goal.title = payload.title.strip()
+        if payload.target_role is not None:
+            goal.target_role = payload.target_role.strip()
+        if payload.deadline is not None:
+            goal.deadline = _parse_deadline(payload.deadline)
+        if payload.weekly_hours is not None:
+            goal.weekly_hours = payload.weekly_hours
+        if payload.status is not None:
+            if payload.status not in ("active", "paused", "done", "archived"):
+                raise HTTPException(status_code=400, detail="status 非法")
+            goal.status = payload.status
+        db.commit()
+        db.refresh(goal)
+        return _serialize_goal(goal)
+    finally:
+        db.close()
+
+
+@router.post("/profile/recompute")
+@invalidate_api_cache("learning", "learning_profile")
+def recompute_learning_profile(user: User = Depends(get_current_user)):
+    """强制重算学习画像。
+
+    记忆页只读展示观看时长、连续天数等派生事实；用户看到「最近计算」
+    不对时，需要能自己触发重算，而不是等 5 分钟 Redis TTL。
+    """
+    from app.services.profile import get_profile_data, invalidate_profile_cache
+
+    invalidate_profile_cache(user.id)
+    db = SessionLocal()
+    try:
+        return get_profile_data(db, user.id)
+    finally:
+        db.close()
+
+
 @router.post("/goals")
+@invalidate_api_cache("learning")
 def create_goal(payload: GoalCreate, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
@@ -257,6 +340,7 @@ def create_goal(payload: GoalCreate, user: User = Depends(get_current_user)):
 
 
 @router.post("/paths/generate")
+@invalidate_api_cache("learning")
 def generate_path(payload: PathGenerateRequest, user: User = Depends(get_current_user)):
     """提交规划任务，立即返回 run_id。"""
     global _inflight
@@ -424,6 +508,7 @@ def get_run(run_id: str, user: User = Depends(get_current_user)):
 
 
 @router.get("/paths")
+@cached_api("learning", ttl=20)
 def list_paths(
     limit: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
@@ -445,6 +530,7 @@ def list_paths(
 
 
 @router.get("/paths/active")
+@cached_api("learning", ttl=15)
 def get_active_path(user: User = Depends(get_current_user)):
     """当前正在推进的路径。前端 TAB 首屏与 Agent 上下文都用它。"""
     db = SessionLocal()
@@ -464,6 +550,7 @@ def get_active_path(user: User = Depends(get_current_user)):
 
 
 @router.get("/paths/{path_id}")
+@cached_api("learning", ttl=20)
 def get_path(path_id: str, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
@@ -475,6 +562,7 @@ def get_path(path_id: str, user: User = Depends(get_current_user)):
 
 
 @router.patch("/paths/{path_id}")
+@invalidate_api_cache("learning")
 def update_path_status(
     path_id: str,
     payload: PathStatusUpdate,
@@ -491,6 +579,7 @@ def update_path_status(
 
 
 @router.patch("/steps/{step_id}")
+@invalidate_api_cache("learning")
 def update_step(
     step_id: str,
     payload: StepUpdate,

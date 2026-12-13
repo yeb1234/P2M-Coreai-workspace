@@ -60,6 +60,10 @@ services:
         VITE_API_BASE_URL: ""
         # 构建期就裁掉视频/学习路径页面，不是运行时隐藏
         VITE_APP_PROFILE: lite
+        # 悬浮聊天泡里的产品入口；留空时按当前 hostname + 端口推导
+        VITE_P2_MEDIA_URL: ${VITE_P2_MEDIA_URL:-}
+        VITE_P2_TRANSCRIBE_URL: ${VITE_P2_TRANSCRIBE_URL:-}
+        VITE_P2_DEMO_URL: ${VITE_P2_DEMO_URL:-}
     image: p2-siteyeb-lite-frontend:7.2
     depends_on:
       backend:

@@ -28,6 +28,7 @@ from app.schemas import NoteOut, NoteUpdate
 from app.services.daily_digest import generate_daily_note
 from app.services.note_ai import NoteAIError, extract_note_actions, polish_note, summarize_note
 from app.services.note_library import NOTE_SURFACES, save_private_note
+from app.services.api_cache import bump_api_cache, cached_api, invalidate_api_cache
 from app.services.user_data_cleanup import delete_private_note_files
 
 router = APIRouter(prefix="/api/notes", tags=["notes"])
@@ -169,6 +170,7 @@ def note_ai(
 
 
 @router.get("", response_model=list[NoteOut])
+@cached_api("notes", ttl=20)
 def list_notes(
     scope: str | None = None,
     surface: str | None = None,
@@ -193,6 +195,7 @@ def list_notes(
 
 
 @router.get("/{note_id}", response_model=NoteOut)
+@cached_api("notes", ttl=20)
 def get_note(
     note_id: int,
     db: Session = Depends(get_db),
@@ -203,6 +206,7 @@ def get_note(
 
 
 @router.post("", response_model=NoteOut)
+@invalidate_api_cache("notes")
 def create_note(
     payload: NoteCreate,
     user: User = Depends(get_current_user),
@@ -257,10 +261,14 @@ def update_note(
 
     db.commit()
     db.refresh(note)
+    # 私有笔记只影响本人；共享笔记会出现在所有人的列表和视频笔记里，
+    # 必须走 shared 失效。不要为一次私有编辑把全站 notes 缓存打掉。
+    bump_api_cache("notes", user_id=user.id, shared=note.scope == "shared")
     return note
 
 
 @router.delete("/{note_id}")
+@invalidate_api_cache("notes")
 def delete_note(
     note_id: int,
     db: Session = Depends(get_db),

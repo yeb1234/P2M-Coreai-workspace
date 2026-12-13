@@ -206,7 +206,7 @@ export const AIAgentPage: React.FC = () => {
           : '内置快照';
 
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle
         title="灵境小助手"
         subtitle="统一管理灵境小助手的系统提示词和场景模板"
@@ -282,7 +282,7 @@ export const AIAgentPage: React.FC = () => {
                 <div className="flex min-w-0 items-start gap-2">
                   <span
                     className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--border-light)] bg-[var(--bg-card)] font-mono text-[10px]"
-                    style={{ color: intent.accent }}
+                    style={{ color: `color-mix(in srgb, ${intent.accent} 52%, var(--text-primary))` }}
                   >
                     {intentNumber(index)}
                   </span>

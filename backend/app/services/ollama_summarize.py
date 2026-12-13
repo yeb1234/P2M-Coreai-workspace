@@ -132,11 +132,15 @@ def _summarize_direct_with_openai(
         # chat_template_kwargs 是 Qwen3 模板开关。只传 chat_template_kwargs
         # 在实测里仍会先吐 reasoning，content 为空。
         extra_body=(
-            {
-                "reasoning_effort": "none",
-                "enable_thinking": False,
-                "chat_template_kwargs": {"enable_thinking": False},
-            }
+            (
+                {"thinking": {"type": "disabled"}, "reasoning_effort": "none"}
+                if "api.deepseek.com" in (base_url or "").lower()
+                else {
+                    "reasoning_effort": "none",
+                    "enable_thinking": False,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                }
+            )
             if disable_thinking
             else None
         ),

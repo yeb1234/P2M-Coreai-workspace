@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { THEME_PRESETS, applyTheme } from '../lib/themes';
-import { useUIStore } from '../stores';
+import { useUIStore } from '../stores/uiStore';
 
 export function useApplyStoredTheme(enabled: boolean) {
   const themeId = useUIStore((state) => state.themeId);

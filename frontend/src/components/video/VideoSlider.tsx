@@ -34,6 +34,7 @@ export function Slider({ value, min, max, step, onChange, className = '', dark =
     window.addEventListener('mouseup', onUp);
   }, [getValue, onChange]);
 
+  /* dark 分支是播放器深色遮罩上的控制条，轨道/填充/滑块保留白色半透明以保证对比度；浅色分支走主题强调色 */
   return (
     <div
       ref={trackRef}

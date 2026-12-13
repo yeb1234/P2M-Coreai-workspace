@@ -99,15 +99,41 @@ class Settings(BaseSettings):
     openai_api_key: str = "lm-studio"
     openai_model: str = "qwen3-4b"
     assistant_llm_provider: str = "openai"
+    local_llm_timeout_s: int = 180
+    local_llm_max_attempts: int = 2
+    local_llm_retry_base_delay_s: float = 1.0
+    local_llm_retry_max_delay_s: float = 8.0
+    local_llm_no_reasoning: bool = True
 
     # ---------------- 外部 LLM ----------------
-    external_llm_base_url: str = "https://discovery-api.intern-ai.org.cn/v1"
+    external_llm_base_url: str = "https://api.deepseek.com"
     external_llm_api_key: str = ""
-    external_llm_model: str = "deepseek-v4.1-flash-1017"
+    external_llm_model: str = "deepseek-flash"
     external_llm_thinking: bool = False
     external_llm_timeout_s: int = 120
-    llm_usage_policy: str = "external_first"
+    external_llm_max_attempts: int = 3
+    external_llm_retry_base_delay_s: float = 1.0
+    external_llm_retry_max_delay_s: float = 8.0
+    external_llm_no_reasoning: bool = True
+    llm_usage_policy: str = "external_only"
     llm_context_token_limit: int = 32000
+
+    # ---------------- Langfuse 观测 ----------------
+    # 默认关闭：没配 key 的本地/CI 环境不应尝试外发，更不应该拖慢启动。
+    # 打开后所有链路 fail-open —— Langfuse 挂了只影响看板，不影响对话。
+    langfuse_enabled: bool = False
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    # 指向已有的自托管实例（P2 复用 1275 端口那套，不额外起 ClickHouse）。
+    langfuse_base_url: str = "http://127.0.0.1:1275"
+    # 环境标签：同一实例里区分 media / lite / test，不要用 hostname。
+    langfuse_environment: str = ""
+    langfuse_release: str = ""
+    langfuse_sample_rate: float = 1.0
+    # true = prompt/回答正文上报（经 redact + 截断）；false = 只留结构与 token。
+    # P2 有私人笔记，默认 true 仅因为这是单用户自托管；对外部署应改 false。
+    langfuse_capture_content: bool = True
+    langfuse_timeout_s: int = 5
 
     # ---------------- 向量与重排 ----------------
     embedding_base_url: str = "http://localhost:1234/v1"

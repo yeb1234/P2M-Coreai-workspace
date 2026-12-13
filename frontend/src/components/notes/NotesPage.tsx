@@ -10,6 +10,10 @@ import { syncAllServerNotesIntoLocal, removeServerNoteFromLocal } from '../../li
 import { useServerNotesAutoSync } from '../../hooks';
 import { playInteractionSound } from '../../lib/sounds';
 
+// 便签卡片使用固定的六色贴纸配色（index.css 里的 .sticky-* 渐变），不随主题表面色变化。
+// 因此卡片内部的输入框、标签、拖拽手柄等半透明白色覆盖层保留白色叠加：
+// 若换成 --bg-card，深色主题下会在浅粉彩贴纸上出现突兀的深色块。
+
 const COLOR_DOT = Object.fromEntries(NOTE_COLOR_OPTIONS.map((item) => [item.value, item.dot])) as Record<NoteColor, string>;
 
 function timeAgo(iso: string): string {
@@ -385,6 +389,7 @@ export const NotesPage: React.FC = () => {
           onClick={(event) => { event.stopPropagation(); togglePin(note.id); }}
           className={`absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity ${note.pinned ? 'opacity-100 text-[var(--accent)]' : 'text-[var(--text-secondary)] hover:text-[var(--accent)]'}`}
           title={note.pinned ? '取消置顶' : '置顶'}
+          aria-label={note.pinned ? '取消置顶' : '置顶'}
         >
           <Pin size={12} />
         </button>
@@ -392,6 +397,7 @@ export const NotesPage: React.FC = () => {
           onClick={(event) => { event.stopPropagation(); handleDelete(note.id); }}
           className="absolute top-3 right-8 opacity-0 group-hover:opacity-100 transition-opacity text-[var(--text-secondary)] hover:text-[var(--danger)]"
           title="移入垃圾箱"
+          aria-label="移入垃圾箱"
         >
           <Trash2 size={12} />
         </button>
@@ -430,7 +436,7 @@ export const NotesPage: React.FC = () => {
   };
 
   return (
-    <div className="w-full pt-2 space-y-5">
+    <div className="w-full space-y-5">
       {/* Mobile compact header */}
       <div className="md:hidden mb-1 pb-1 border-b border-[var(--border-light)]">
         <div className="flex items-center justify-between">
@@ -454,7 +460,7 @@ export const NotesPage: React.FC = () => {
             <button onClick={createTodayAiNote} disabled={aiNoteLoading} className="p-1.5 rounded-lg text-[#7c3aed] bg-[#f5f3ff] disabled:opacity-60" title="AI 今日便签">
               <StickyNote size={14} className={aiNoteLoading ? 'animate-pulse' : undefined} />
             </button>
-            <button onClick={startNew} className="p-1.5 rounded-lg text-[var(--warn)] bg-[#fffbeb]" title="新建便签">
+            <button onClick={startNew} aria-label="新建便签" className="p-1.5 rounded-lg text-[var(--warn)] bg-[#fffbeb]" title="新建便签">
               <Plus size={14} />
             </button>
           </div>
@@ -664,7 +670,7 @@ export const NotesPage: React.FC = () => {
                   清空垃圾箱
                 </button>
               )}
-              <button onClick={() => setShowTrash(false)} className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+              <button onClick={() => setShowTrash(false)} aria-label="关闭垃圾箱" className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
                 <X size={14} />
               </button>
             </div>
@@ -685,7 +691,7 @@ export const NotesPage: React.FC = () => {
                       <RotateCcw size={12} />
                       恢复
                     </button>
-                    <button onClick={() => handlePermanentDelete(note.id)} className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors" title="永久删除">
+                    <button onClick={() => handlePermanentDelete(note.id)} aria-label="永久删除便签" className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors" title="永久删除">
                       <X size={14} />
                     </button>
                   </div>

@@ -15,6 +15,7 @@ import type { InterviewQuestionSummary, KnowledgeArticle, KnowledgeBase } from '
 import { fetchInterviewQuestionSummaries } from '../../lib/interviewApi';
 import { userScopedStorage } from '../../lib/userScopedStorage';
 import { renderMarkdown } from '../../lib/markdown';
+import { useInterviewContextStore } from '../../stores/interviewContextStore';
 import './KnowledgeBaseTab.css';
 
 const KNOWLEDGE = knowledgeRaw as unknown as KnowledgeBase;
@@ -46,6 +47,7 @@ export const KnowledgeBaseTab: React.FC<KnowledgeBaseTabProps> = ({ onOpenQuesti
   const [read, setRead] = useState<Record<string, boolean>>(readArticles);
   const [questionMap, setQuestionMap] = useState<Map<string, InterviewQuestionSummary>>(QUESTION_MAP_START);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const setActiveArticle = useInterviewContextStore((state) => state.setActiveArticle);
 
   useEffect(() => {
     let alive = true;
@@ -83,6 +85,11 @@ export const KnowledgeBaseTab: React.FC<KnowledgeBaseTabProps> = ({ onOpenQuesti
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [active?.id]);
+
+  useEffect(() => {
+    setActiveArticle(active ?? null);
+    return () => setActiveArticle(null);
+  }, [active, setActiveArticle]);
 
   useEffect(() => {
     if (!focusArticle) return;

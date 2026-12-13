@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import Note
+from app.services.api_cache import bump_api_cache
 
 MAX_NOTE_TITLE = 240
 MAX_NOTE_CONTENT = 60_000
@@ -59,6 +60,9 @@ def save_private_note(
             db.commit()
             db.refresh(note)
             db.expunge(note)
+            # 独立会话已提交：让 notes 读缓存失效。外部传入 db 时由调用方
+            # 在 commit 之后统一 bump，避免事务未提交就提前失效。
+            bump_api_cache("notes", user_id=user_id)
         return note
     finally:
         if owns_session:

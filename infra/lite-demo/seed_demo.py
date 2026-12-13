@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, time, timedelta
+import sys
+from datetime import date, datetime, time, timedelta
 
 from app.auth import hash_password
 from app.database import Base, SessionLocal, engine
@@ -33,6 +34,25 @@ DEMO_DISPLAY_NAME = os.getenv("DEMO_DISPLAY_NAME", "演示用户")
 
 TODAY = datetime.now().date()
 
+# 演示数据是滚动样本：停止几天后再打开时，日历/待办会落在过去。
+# 这个锚点记录上一次生成/刷新时的“今天”，供 --refresh 计算整体平移天数。
+DEMO_ANCHOR_KEY = "demo-date-anchor-v1"
+
+# 前端快照里会带日期字段；只平移这些字段，不改正文里的日期文本。
+JSON_DATE_KEYS = frozenset({
+    "createdAt",
+    "updatedAt",
+    "startTime",
+    "endTime",
+    "startAt",
+    "endAt",
+    "dueAt",
+    "completedAt",
+    "deletedAt",
+    "lastPracticedAt",
+    "date",
+})
+
 
 def dt(day_offset: int, hour: int, minute: int = 0) -> datetime:
     return datetime.combine(TODAY + timedelta(days=day_offset), time(hour, minute))
@@ -40,6 +60,39 @@ def dt(day_offset: int, hour: int, minute: int = 0) -> datetime:
 
 def iso(value: datetime) -> str:
     return value.isoformat(timespec="seconds")
+
+
+def _shift_datetime(value: datetime | None, delta: timedelta) -> datetime | None:
+    return value + delta if value is not None else None
+
+
+def _shift_iso_text(value: str, delta: timedelta) -> str:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return value
+    return iso(parsed + delta)
+
+
+def _shift_date_text(value: str, delta: timedelta) -> str:
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return value
+    return (parsed + delta).isoformat()
+
+
+def _shift_json_dates(node, delta: timedelta) -> None:
+    """递归平移快照 JSON 里的日期字段，保留正文和结构。"""
+    if isinstance(node, dict):
+        for key, value in list(node.items()):
+            if key in JSON_DATE_KEYS and isinstance(value, str):
+                node[key] = _shift_iso_text(value, delta)
+            else:
+                _shift_json_dates(value, delta)
+    elif isinstance(node, list):
+        for item in node:
+            _shift_json_dates(item, delta)
 
 
 def day_start(day_offset: int = 0) -> datetime:
@@ -284,6 +337,140 @@ def reset_user_data(db, user: User) -> None:
     )
 
 
+def _read_anchor(db, user: User) -> date:
+    row = (
+        db.query(UserData)
+        .filter(UserData.user_id == user.id, UserData.store_key == DEMO_ANCHOR_KEY)
+        .first()
+    )
+    if row is not None:
+        try:
+            payload = json.loads(row.value)
+            anchor = payload.get("anchor") if isinstance(payload, dict) else None
+            if anchor:
+                return datetime.fromisoformat(str(anchor)).date()
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+
+    # 兼容本功能上线前生成、还没有 anchor 的旧 demo：
+    # demo-todo-1 固定落在生成当天，是这批演示数据里最可靠的“今天”标记。
+    marker = (
+        db.query(ScheduleItem)
+        .filter(ScheduleItem.user_id == user.id, ScheduleItem.id == "demo-todo-1")
+        .first()
+    )
+    if marker is not None and marker.start_at is not None:
+        return marker.start_at.date()
+    return datetime.now().date()
+
+
+def _write_anchor(db, user: User, anchor: date, now: datetime | None = None) -> None:
+    value = json.dumps({"anchor": anchor.isoformat()}, ensure_ascii=False)
+    row = (
+        db.query(UserData)
+        .filter(UserData.user_id == user.id, UserData.store_key == DEMO_ANCHOR_KEY)
+        .first()
+    )
+    if row is None:
+        db.add(UserData(user_id=user.id, store_key=DEMO_ANCHOR_KEY, value=value))
+    else:
+        row.value = value
+        row.updated_at = now or datetime.now()
+
+
+def refresh_demo_dates(
+    db,
+    user: User,
+    now: datetime | None = None,
+) -> int:
+    """把整套 demo 的日期整体平移到今天，保留演示内容和相对间隔。
+
+    只改日期/时间字段，不重置便签、笔记、待办、面试和对话内容。
+    重复执行是幂等的：同一天第二次执行 delta=0。
+    """
+    now = now or datetime.now()
+    anchor = _read_anchor(db, user)
+    delta_days = (now.date() - anchor).days
+    if delta_days <= 0:
+        _write_anchor(db, user, now.date(), now)
+        return 0
+
+    delta = timedelta(days=delta_days)
+
+    for item in (
+        db.query(ScheduleItem).filter(ScheduleItem.user_id == user.id).all()
+    ):
+        for field in (
+            "start_at",
+            "due_at",
+            "reminder_at",
+            "completed_at",
+            "deleted_at",
+            "created_at",
+            "updated_at",
+        ):
+            setattr(item, field, _shift_datetime(getattr(item, field), delta))
+
+    for event in (
+        db.query(CalendarEvent).filter(CalendarEvent.user_id == user.id).all()
+    ):
+        event.date = _shift_date_text(event.date, delta)
+        event.created_at = _shift_datetime(event.created_at, delta)
+        event.updated_at = _shift_datetime(event.updated_at, delta)
+
+    for note in db.query(Note).filter(Note.user_id == user.id).all():
+        note.created_at = _shift_datetime(note.created_at, delta)
+        note.updated_at = _shift_datetime(note.updated_at, delta)
+
+    sessions = (
+        db.query(ChatSession).filter(ChatSession.user_id == user.id).all()
+    )
+    for session in sessions:
+        session.created_at = _shift_datetime(session.created_at, delta)
+        session.updated_at = _shift_datetime(session.updated_at, delta)
+    session_ids = [session.id for session in sessions]
+    if session_ids:
+        for message in (
+            db.query(ChatMessage)
+            .filter(ChatMessage.session_id.in_(session_ids))
+            .all()
+        ):
+            message.created_at = _shift_datetime(message.created_at, delta)
+
+    for attempt in (
+        db.query(InterviewAttempt)
+        .filter(InterviewAttempt.user_id == user.id)
+        .all()
+    ):
+        attempt.created_at = _shift_datetime(attempt.created_at, delta)
+
+    for state in (
+        db.query(InterviewCardState)
+        .filter(InterviewCardState.user_id == user.id)
+        .all()
+    ):
+        state.last_practiced_at = _shift_datetime(state.last_practiced_at, delta)
+        state.updated_at = _shift_datetime(state.updated_at, delta)
+
+    for row in (
+        db.query(UserData).filter(UserData.user_id == user.id).all()
+    ):
+        if row.store_key == DEMO_ANCHOR_KEY:
+            continue
+        try:
+            payload = json.loads(row.value)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, (dict, list)):
+            continue
+        _shift_json_dates(payload, delta)
+        row.value = json.dumps(payload, ensure_ascii=False)
+        row.updated_at = now
+
+    _write_anchor(db, user, now.date(), now)
+    return delta_days
+
+
 def seed_notes(db, user: User) -> None:
     for item in STICKY_NOTES:
         db.add(
@@ -323,9 +510,10 @@ def seed_schedule(db, user: User) -> None:
             "description": "把客户问题、方案边界、上线指标压到 1 页；面试时 3 分钟讲完。",
             "status": "pending",
             "priority": "high",
-            "start_at": day_start(),
-            "due_at": day_end(),
-            "pomodoro_count": 2,
+            "start_at": dt(0, 10, 10),
+            "due_at": dt(0, 11, 10),
+            "pomodoro_count": 1,
+            "pomodoro_rounds": 1,
             "sort_order": 0,
         },
         {
@@ -335,8 +523,8 @@ def seed_schedule(db, user: User) -> None:
             "description": "覆盖 checkpoint 丢失、从 AgentRun.steps 兜底、重复确认拒绝三条路径。",
             "status": "in_progress",
             "priority": "medium",
-            "start_at": day_start(),
-            "due_at": day_end(),
+            "start_at": dt(0, 13, 30),
+            "due_at": dt(0, 14, 30),
             "pomodoro_count": 1,
             "pomodoro_rounds": 1,
             "total_focus_minutes": 25,
@@ -349,9 +537,10 @@ def seed_schedule(db, user: User) -> None:
             "description": "优先 B-1-1、B-1-2、B-3-1、B-4-1；录音后回听卡壳点。",
             "status": "pending",
             "priority": "high",
-            "start_at": dt(1, 0, 0),
-            "due_at": day_end(1),
-            "pomodoro_count": 2,
+            "start_at": dt(1, 16, 0),
+            "due_at": dt(1, 17, 0),
+            "pomodoro_count": 1,
+            "pomodoro_rounds": 1,
             "sort_order": 2,
         },
         {
@@ -361,12 +550,12 @@ def seed_schedule(db, user: User) -> None:
             "description": "请求级 Session、依赖覆盖、异常处理各写一个最小例子。",
             "status": "completed",
             "priority": "low",
-            "start_at": day_start(),
-            "due_at": day_end(),
-            "pomodoro_count": 2,
-            "pomodoro_rounds": 2,
-            "total_focus_minutes": 50,
-            "completed_at": dt(0, 10, 30),
+            "start_at": dt(0, 7, 30),
+            "due_at": dt(0, 8, 0),
+            "pomodoro_count": 1,
+            "pomodoro_rounds": 1,
+            "total_focus_minutes": 25,
+            "completed_at": dt(0, 7, 55),
             "sort_order": 3,
         },
         {
@@ -376,9 +565,10 @@ def seed_schedule(db, user: User) -> None:
             "description": "补 QPS、P95、召回率、人工介入率；每条数字都要有口径。",
             "status": "pending",
             "priority": "high",
-            "start_at": day_start(-1),
-            "due_at": day_end(-1),
-            "pomodoro_count": 2,
+            "start_at": dt(-1, 16, 0),
+            "due_at": dt(-1, 17, 0),
+            "pomodoro_count": 1,
+            "pomodoro_rounds": 1,
             "sort_order": 4,
         },
         {
@@ -388,12 +578,12 @@ def seed_schedule(db, user: User) -> None:
             "description": "中文版对国内岗位，英文版对海外业务岗位；开头先给岗位匹配点。",
             "status": "completed",
             "priority": "medium",
-            "start_at": day_start(-1),
-            "due_at": day_end(-1),
+            "start_at": dt(-1, 20, 0),
+            "due_at": dt(-1, 21, 0),
             "pomodoro_count": 1,
             "pomodoro_rounds": 1,
             "total_focus_minutes": 25,
-            "completed_at": dt(-1, 20, 0),
+            "completed_at": dt(-1, 20, 40),
             "sort_order": 5,
         },
         # 今日日程
@@ -463,6 +653,51 @@ def seed_schedule(db, user: User) -> None:
             "due_at": dt(4, 18, 0),
             "sort_order": 15,
         },
+        # 番茄专注记录对应的日历事件：预置好 id，页面加载时不再重复补建
+        {
+            "id": "demo-focus-ev-1",
+            "type": "event",
+            "title": "专注 25分钟",
+            "description": "番茄钟专注记录",
+            "status": "completed",
+            "priority": "low",
+            "start_at": dt(0, 7, 30),
+            "due_at": dt(0, 7, 55),
+            "sort_order": 20,
+        },
+        {
+            "id": "demo-focus-ev-2",
+            "type": "event",
+            "title": "专注 25分钟",
+            "description": "番茄钟专注记录",
+            "status": "completed",
+            "priority": "high",
+            "start_at": dt(0, 10, 15),
+            "due_at": dt(0, 10, 40),
+            "sort_order": 21,
+        },
+        {
+            "id": "demo-focus-ev-3",
+            "type": "event",
+            "title": "专注 25分钟",
+            "description": "番茄钟专注记录",
+            "status": "completed",
+            "priority": "medium",
+            "start_at": dt(0, 13, 35),
+            "due_at": dt(0, 14, 0),
+            "sort_order": 22,
+        },
+        {
+            "id": "demo-focus-ev-4",
+            "type": "event",
+            "title": "专注 25分钟",
+            "description": "番茄钟专注记录",
+            "status": "completed",
+            "priority": "medium",
+            "start_at": dt(-1, 20, 0),
+            "due_at": dt(-1, 20, 25),
+            "sort_order": 23,
+        },
     ]
     for row in rows:
         db.add(
@@ -485,20 +720,20 @@ def seed_pomodoro(db, user: User) -> None:
             "plannedDuration": 25,
             "actualDuration": 25,
             "completed": True,
-            "startTime": iso(dt(0, 9, 0)),
-            "endTime": iso(dt(0, 9, 25)),
-            "calendarEventId": None,
+            "startTime": iso(dt(0, 7, 30)),
+            "endTime": iso(dt(0, 7, 55)),
+            "calendarEventId": "demo-focus-ev-1",
         },
         "demo-focus-2": {
             "id": "demo-focus-2",
-            "todoId": "demo-todo-4",
+            "todoId": "demo-todo-1",
             "phase": "work",
             "plannedDuration": 25,
             "actualDuration": 25,
             "completed": True,
-            "startTime": iso(dt(0, 9, 35)),
-            "endTime": iso(dt(0, 10, 0)),
-            "calendarEventId": None,
+            "startTime": iso(dt(0, 10, 15)),
+            "endTime": iso(dt(0, 10, 40)),
+            "calendarEventId": "demo-focus-ev-2",
         },
         "demo-focus-3": {
             "id": "demo-focus-3",
@@ -507,9 +742,9 @@ def seed_pomodoro(db, user: User) -> None:
             "plannedDuration": 25,
             "actualDuration": 25,
             "completed": True,
-            "startTime": iso(dt(0, 13, 40)),
-            "endTime": iso(dt(0, 14, 5)),
-            "calendarEventId": None,
+            "startTime": iso(dt(0, 13, 35)),
+            "endTime": iso(dt(0, 14, 0)),
+            "calendarEventId": "demo-focus-ev-3",
         },
         "demo-focus-4": {
             "id": "demo-focus-4",
@@ -520,7 +755,7 @@ def seed_pomodoro(db, user: User) -> None:
             "completed": True,
             "startTime": iso(dt(-1, 20, 0)),
             "endTime": iso(dt(-1, 20, 25)),
-            "calendarEventId": None,
+            "calendarEventId": "demo-focus-ev-4",
         },
     }
     snapshot = {
@@ -701,6 +936,20 @@ def main() -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
+        if "--refresh" in sys.argv[1:]:
+            user = db.query(User).filter(User.username == DEMO_USERNAME).first()
+            if user is None:
+                print(
+                    f"demo refresh skipped: user={DEMO_USERNAME} not found; run seed first"
+                )
+                return
+            shift_days = refresh_demo_dates(db, user, datetime.now())
+            db.commit()
+            print(
+                f"demo refresh ok user={DEMO_USERNAME} shift_days={shift_days}"
+            )
+            return
+
         user = seed_user(db)
         reset_user_data(db, user)
         seed_notes(db, user)
@@ -709,6 +958,7 @@ def main() -> None:
         seed_pomodoro(db, user)
         seed_interview(db, user)
         seed_chat(db, user)
+        _write_anchor(db, user, TODAY)
         db.commit()
 
         counts = {

@@ -44,10 +44,13 @@ export interface LearningGoal {
   id: string;
   title: string;
   target_role: string | null;
+  description?: string | null;
   deadline: string | null;
   weekly_hours: number;
   status: string;
   skills: unknown[];
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface LearningProfileDto {
@@ -97,6 +100,33 @@ export interface RunState {
 
 export function fetchLearningProfile(): Promise<LearningProfileDto> {
   return apiFetch<LearningProfileDto>('/api/learning/profile');
+}
+
+export function fetchGoals(limit = 20): Promise<LearningGoal[]> {
+  return apiFetch<LearningGoal[]>(`/api/learning/goals?limit=${limit}`);
+}
+
+export interface GoalUpdatePayload {
+  title?: string;
+  target_role?: string;
+  deadline?: string;
+  weekly_hours?: number;
+  status?: 'active' | 'paused' | 'done' | 'archived';
+}
+
+export function updateGoal(goalId: string, payload: GoalUpdatePayload): Promise<LearningGoal> {
+  return apiFetch<LearningGoal>(`/api/learning/goals/${encodeURIComponent(goalId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchActivePath(): Promise<{ path: LearningPath | null }> {
+  return apiFetch<{ path: LearningPath | null }>('/api/learning/paths/active');
+}
+
+export function recomputeLearningProfile(): Promise<LearningProfileDto> {
+  return apiFetch<LearningProfileDto>('/api/learning/profile/recompute', { method: 'POST' });
 }
 
 export function fetchPaths(limit = 20): Promise<LearningPath[]> {

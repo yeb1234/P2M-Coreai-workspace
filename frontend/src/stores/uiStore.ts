@@ -2,11 +2,11 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { idbStorage } from '../lib/idbStorage';
 import { IS_DESKTOP_CLIENT } from '../lib/clientContext';
-import { type ThemeVars, type ThemeScheduleRule, THEME_PRESETS, applyTheme, DEFAULT_THEME_SCHEDULE_RULES } from '../lib/themes';
-import { VIEW_PATH } from '../config/pageRegistry';
+import { type ThemeVars, type ThemeScheduleRule, THEME_PRESETS, applyTheme, DEFAULT_THEME_SCHEDULE_RULES, LAST_THEME_STORAGE_KEY } from '../lib/themes';
+import { VIEW_PATH } from '../config/viewPaths';
 import { isPageEnabled } from '../config/appProfile';
 
-export type ActiveView = 'dashboard' | 'todo' | 'calendar' | 'calendar2' | 'notes' | 'mdnotes' | 'pomodoro' | 'timecenter' | 'learning' | 'journey' | 'video' | 'videopreview' | 'media' | 'transcribe' | 'stats' | 'reader' | 'snippets' | 'habits' | 'flashcards' | 'bookmarks' | 'health' | 'compare' | 'shop' | 'esports' | 'tokens' | 'leetcode' | 'interview' | 'codenav' | 'aiagent' | 'openclaw' | 'hermes' | 'settings';
+export type ActiveView = 'dashboard' | 'todo' | 'calendar' | 'calendar2' | 'notes' | 'mdnotes' | 'pomodoro' | 'timecenter' | 'learning' | 'memory' | 'journey' | 'video' | 'videopreview' | 'media' | 'transcribe' | 'stats' | 'reader' | 'snippets' | 'habits' | 'flashcards' | 'bookmarks' | 'health' | 'compare' | 'shop' | 'esports' | 'tokens' | 'leetcode' | 'interview' | 'codenav' | 'aiagent' | 'openclaw' | 'hermes' | 'settings';
 
 export type FontSize = 'sm' | 'md' | 'lg';
 export type ThemeId = string;
@@ -15,7 +15,7 @@ export type NavPlacement = 'left' | 'top';
 
 const DEFAULT_NAV_ORDER_ALL: ActiveView[] = [
   'dashboard', 'todo', 'calendar', 'calendar2', 'notes', 'mdnotes', 'pomodoro', 'timecenter',
-  'health', 'bookmarks', 'learning', 'journey', 'video', 'videopreview', 'media', 'transcribe',
+  'health', 'bookmarks', 'learning', 'memory', 'journey', 'video', 'videopreview', 'media', 'transcribe',
   'compare', 'shop', 'esports',
   'stats', 'reader', 'snippets', 'habits',
   'flashcards', 'tokens',
@@ -92,7 +92,7 @@ export const useUIStore = create<UIState>()(
       displayName: '',
       fontSize: 'md',
       compactMode: false,
-      themeId: 'warm-wood',
+      themeId: 'jade-scroll',
       customTheme: null,
       noteEnterBehavior: 'enter_save',
       previousViewBeforeSettings: null,
@@ -164,7 +164,14 @@ export const useUIStore = create<UIState>()(
         set({ themeId: id });
         if (id === 'custom') return;
         const preset = THEME_PRESETS.find((t) => t.id === id);
-        if (preset) applyTheme(preset.id, preset.vars);
+        if (preset) {
+          applyTheme(preset.id, preset.vars);
+          try {
+            window.localStorage.setItem(LAST_THEME_STORAGE_KEY, id);
+          } catch {
+            /* 隐私模式下写不进去也不影响当前主题 */
+          }
+        }
       },
       setCustomTheme: (vars) => {
         set({ customTheme: vars, themeId: 'custom' });

@@ -2,8 +2,8 @@
    视觉语言刻意和便利贴笔记区分：白纸工作台、蓝色唯一强调、
    左边目录、中间源码、右边阅读版式。 */
 .mdn-shell {
-  --mdn-accent: #2563eb;
-  --mdn-accent-strong: #1d4ed8;
+  --mdn-accent: var(--accent, #2563eb);
+  --mdn-accent-strong: var(--accent-hover, #1d4ed8);
   --mdn-line: var(--border-light, #e5e7eb);
   --mdn-muted: var(--text-muted, #6b7280);
   --mdn-paper: var(--bg-card, #ffffff);
@@ -514,12 +514,27 @@
   gap: 1px;
 }
 
+.mdn-mobile-back {
+  display: none;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary, #475569);
+  cursor: pointer;
+}
+
+.mdn-mobile-back:hover { background: var(--mdn-soft); color: var(--mdn-accent); }
+
 .mdn-save-state {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-right: 4px;
-  color: #059669;
+  color: var(--success, #059669);
   font-size: 10.5px;
   white-space: nowrap;
 }
@@ -994,10 +1009,12 @@
 
 .mdn-rich-editor {
   min-height: 0;
+  min-width: 0;
   flex: 1;
   padding: 16px 18px 32px;
   outline: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   color: var(--text-primary, #111827);
   font-family: var(--mdn-font);
   font-size: var(--mdn-size);
@@ -1012,9 +1029,11 @@
 
 .mdn-preview {
   min-height: 0;
+  min-width: 0;
   flex: 1;
   padding: 16px 20px 32px;
   overflow-y: auto;
+  overflow-x: hidden;
   color: var(--text-primary, #111827);
   font-family: var(--mdn-font);
   font-size: var(--mdn-size);

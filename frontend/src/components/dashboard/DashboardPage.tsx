@@ -60,7 +60,7 @@ export const DashboardPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="w-full pt-2 space-y-3">
+    <div className="w-full space-y-3">
       <PageTitle
         title="工作台"
         subtitle="拖动卡片调整位置，点一下可以放大或缩小"

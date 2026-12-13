@@ -1,7 +1,7 @@
 # 2026-11-17 本机 worker 全天批处理
 
-> 状态：2026-11-16 23:30 实测口径。代码工作区
-> `C:\Users\yeb12\WorkBuddy\Worktrees\SiteYeb\p2u-3-0-langchain-529238b4`。
+> 状态：历史留档（2026-11-16 23:30 实测口径的一次性批处理计划，11-17 已执行完）。代码工作区
+> `C:\Users\yeb12\WorkBuddy\Worktrees\SiteYeb\p2u-3-0-langchain-529238b4`（2026-11-30 复核：该 worktree 已不存在）。
 > 本文只讲“明天在本机跑什么、按什么顺序跑、哪些不要跑”。
 > 2026-11-18 的腾讯云 demo 不依赖这份队列跑完。
 

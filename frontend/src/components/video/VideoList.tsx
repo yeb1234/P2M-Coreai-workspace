@@ -426,16 +426,18 @@ export function VideoList() {
 
   return (
     <div className="space-y-4">
-      <div className="relative max-w-xl">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-        <input
-          type="text"
-          value={inputVal}
-          onChange={(e) => setInputVal(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-          placeholder={searchMode === 'segments' ? '搜索字幕内容，例：闭包是什么' : '搜索视频或文件夹...'}
-          className="w-full rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] py-2.5 pl-10 pr-4 text-sm"
-        />
+      <div className="max-w-xl">
+        <div className="relative">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+            placeholder={searchMode === 'segments' ? '搜索字幕内容，例：闭包是什么' : '搜索视频或文件夹...'}
+            className="w-full rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] py-2.5 pl-10 pr-4 text-sm"
+          />
+        </div>
         {/* 搜索范围切换。默认「标题/文件夹」保持老行为；
             「字幕内容」走混合检索，能找到「哪段话里提到过」。 */}
         <div className="mt-2 flex items-center gap-1.5">

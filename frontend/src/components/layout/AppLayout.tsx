@@ -3,19 +3,31 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { DesktopNav } from './DesktopNav';
-import { AIChatPanel } from './AIChatPanel';
-import { MobileLayout } from './MobileLayout';
-import { useAuthStore, useUIStore } from '../../stores';
+import { useAuthStore, useUIStore, useAIStore } from '../../stores';
 import { PAGES } from '../../config/pageRegistry';
 import { useHashSync } from '../../hooks/useHashSync';
 import { GlobalAmbientSoundController } from '../pomodoro/GlobalAmbientSoundController';
 import { useIsMobile } from '../../hooks/useMediaQuery';
 import { TodoReminderPopup } from './TodoReminderPopup';
-import { UnderConstructionBanner } from '../shared/UnderConstruction';
 import { IS_DESKTOP_CLIENT } from '../../lib/clientContext';
-import { AssetRegistryPage } from '../settings/AssetRegistrySection';
-import { MarkdownNotesPage } from '../mdnotes/MarkdownNotesPage';
 import { pageTitle } from '../../config/appMeta';
+
+// 罕见路由和浮层按需加载：它们不应该出现在登录后首屏的请求瀑布里。
+const LazyMarkdownNotesPage = React.lazy(() =>
+  import('../mdnotes/MarkdownNotesPage').then((module) => ({ default: module.MarkdownNotesPage })),
+);
+const LazyAssetRegistryPage = React.lazy(() =>
+  import('../settings/AssetRegistrySection').then((module) => ({ default: module.AssetRegistryPage })),
+);
+const LazyMobileLayout = React.lazy(() =>
+  import('./MobileLayout').then((module) => ({ default: module.MobileLayout })),
+);
+const LazyAIChatPanel = React.lazy(() =>
+  import('./AIChatPanel').then((module) => ({ default: module.AIChatPanel })),
+);
+const LazyFloatingChatDock = React.lazy(() =>
+  import('./FloatingChatDock').then((module) => ({ default: module.FloatingChatDock })),
+);
 
 interface AppLayoutProps {
   storesReady?: boolean;
@@ -55,9 +67,26 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
   const { fontSize, compactMode } = useUIStore();
   const navPlacement = useUIStore((s) => s.navPlacement);
   const role = useAuthStore((s) => s.role);
+  const chatOpen = useAIStore((s) => s.chatOpen);
   const isMobile = useIsMobile();
   const location = useLocation();
   useHashSync();
+
+  // 聊天面板第一次打开后再挂载，首屏不下载它的 JS；关闭时保留实例，
+  // 让面板的收合动画和未发送草稿都不丢。
+  const [chatMounted, setChatMounted] = useState(false);
+  useEffect(() => {
+    if (chatOpen) setChatMounted(true);
+  }, [chatOpen]);
+
+  // 悬浮球是便利入口，不是首屏内容。等主界面完成第一帧后再挂载，
+  // 但只等 350ms：chunk 只剩 7KB，拖太久用户会以为入口消失了。
+  const [dockReady, setDockReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDockReady(true), 350);
+    return () => window.clearTimeout(timer);
+  }, []);
+
 
   // 当前路由对应的页面；标了 dev 的加一条「施工中」提示。
   // 侧边栏的小圆点只有 1.5px，进到页面里再提示一次才说得清
@@ -123,7 +152,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
   if (location.pathname === '/mdnotes-window') {
     return (
       <div className="h-screen w-screen overflow-hidden bg-[var(--bg-body)]">
-        <MarkdownNotesPage standalone />
+        <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">正在打开笔记工作台…</div>}>
+          <LazyMarkdownNotesPage standalone />
+        </Suspense>
       </div>
     );
   }
@@ -145,7 +176,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
           <span className="ml-auto text-[10px] text-[var(--text-muted)]">独立页面 · /#/asset-registry</span>
         </div>
         {role === 'admin' ? (
-          <AssetRegistryPage />
+          <Suspense fallback={<div className="px-4 py-12 text-center text-sm text-[var(--text-muted)]">正在载入资产版本库…</div>}>
+            <LazyAssetRegistryPage />
+          </Suspense>
         ) : (
           <div className="mx-auto max-w-md px-4 py-20 text-center">
             <div className="text-sm font-medium text-[var(--text-primary)]">仅管理员可访问</div>
@@ -161,7 +194,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
       <>
         <GlobalAmbientSoundController enabled={storesReady} />
         <TodoReminderPopup />
-        <MobileLayout />
+        <Suspense fallback={<div className="min-h-screen bg-[var(--bg-body)]" />}>
+          <LazyMobileLayout />
+        </Suspense>
       </>
     );
   }
@@ -184,11 +219,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
           <div className="app-content-row flex flex-1 overflow-hidden">
             {navPlacement === 'left' && <Sidebar />}
             <main ref={mainRef} className="app-main min-w-0 flex-1 overflow-y-auto">
-              {currentPage?.dev && (
-                <div className="px-3 pt-3 md:px-4">
-                  <UnderConstructionBanner label={currentPage.label} />
-                </div>
-              )}
               {!currentPage && <Navigate to="/" replace />}
               {mountedIds.map((id) => {
                 const page = PAGES.find((p) => p.id === id);
@@ -196,10 +226,19 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
                 return <PagePane key={id} page={page} isActive={id === currentPage?.id} />;
               })}
             </main>
-            <AIChatPanel />
+            {chatMounted && (
+              <Suspense fallback={null}>
+                <LazyAIChatPanel />
+              </Suspense>
+            )}
           </div>
         </div>
       </div>
+      {dockReady && (
+        <Suspense fallback={null}>
+          <LazyFloatingChatDock />
+        </Suspense>
+      )}
     </div>
   );
 };

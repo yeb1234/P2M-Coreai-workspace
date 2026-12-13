@@ -12,6 +12,7 @@ import {
 import { GROUP_LABELS, GROUP_ORDER, sourceLabel, typeLabel } from '../../data/interview/labels';
 import type { InterviewQuestionSummary, InterviewState } from '../../data/interview/types';
 import { fetchInterviewQuestionSummaries } from '../../lib/interviewApi';
+import { useInterviewContextStore } from '../../stores/interviewContextStore';
 
 interface QuestionBankTabProps {
   mode: 'all' | 'project';
@@ -47,6 +48,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
   const [status, setStatus] = useState('all');
   const [sort, setSort] = useState('default');
   const [visible, setVisible] = useState(60);
+  const setProjectGroups = useInterviewContextStore((state) => state.setProjectGroups);
 
   useEffect(() => {
     let alive = true;
@@ -86,6 +88,12 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
     }
     return Array.from(map.entries());
   }, [base, progress]);
+
+  useEffect(() => {
+    if (mode !== 'project' || bankState !== 'ready') return;
+    setProjectGroups(projectGroups.map(([, entry]) => entry));
+    return () => setProjectGroups(null);
+  }, [mode, bankState, projectGroups, setProjectGroups]);
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();

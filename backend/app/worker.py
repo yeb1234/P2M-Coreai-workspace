@@ -187,6 +187,12 @@ def main() -> None:
 
     setup_from_settings("worker")
 
+    # worker 是独立进程，必须自己初始化 Langfuse；否则任务里的 span
+    # 没有 client，会静默丢掉。失败只降级，不影响队列消费。
+    from app.core import tracing
+
+    tracing.init("worker")
+
     secondary = os.getenv("WORKER_SECONDARY", "0") == "1"
     logger.info("AI RQ worker starting... secondary=%s", secondary)
     if sys.platform != "win32":
@@ -297,6 +303,7 @@ def main() -> None:
             # Brief pause before restarting after an error
             time.sleep(2)
 
+    tracing.shutdown()
     logger.info("AI RQ worker stopped.")
 
 

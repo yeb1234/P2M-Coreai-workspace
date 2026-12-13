@@ -223,7 +223,7 @@ export const MemorySettingsSection: React.FC = () => {
                   className={`rounded-lg border px-2.5 py-1 text-xs ${
                     persona.tone === t
                       ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-white'
-                      : 'border-[var(--border-light)] bg-white text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                      : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
                   }`}
                 >
                   {t}
@@ -241,7 +241,7 @@ export const MemorySettingsSection: React.FC = () => {
                   className={`rounded-lg border px-2.5 py-1 text-xs ${
                     persona.proactivity === p
                       ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-white'
-                      : 'border-[var(--border-light)] bg-white text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                      : 'border-[var(--border-light)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
                   }`}
                 >
                   {p}
@@ -256,7 +256,7 @@ export const MemorySettingsSection: React.FC = () => {
               onChange={(e) => setPersona({ ...persona, freeform: e.target.value })}
               rows={3}
               placeholder="比如：不要用「加油」「你可以的」这类空泛鼓励；回答技术问题时给可运行的代码"
-              className="w-full rounded-lg border border-[var(--border-light)] bg-white px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)]"
+              className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)]"
             />
           </div>
         </div>
@@ -283,7 +283,7 @@ export const MemorySettingsSection: React.FC = () => {
           <select
             value={newKind}
             onChange={(e) => setNewKind(e.target.value)}
-            className="rounded-lg border border-[var(--border-light)] bg-white px-2 py-1.5 text-sm text-[var(--text-primary)]"
+            className="rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm text-[var(--text-primary)]"
           >
             {Object.entries(KIND_LABELS).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
@@ -297,7 +297,7 @@ export const MemorySettingsSection: React.FC = () => {
           <button
             onClick={() => void addItem()}
             disabled={busy || !newContent.trim()}
-            className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-light)] bg-white px-3 py-1.5 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-1.5 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
           >
             <Plus size={14} /> 添加
           </button>
@@ -313,7 +313,7 @@ export const MemorySettingsSection: React.FC = () => {
             <div
               key={m.id}
               className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${
-                m.pinned ? 'border-[#c8b88a] bg-[#fdf9ed]' : 'border-[var(--border-light)] bg-white'
+                m.pinned ? 'border-[#c8b88a] bg-[#fdf9ed]' : 'border-[var(--border-light)] bg-[var(--bg-card)]'
               }`}
             >
               <span className="mt-0.5 shrink-0 rounded bg-[#f2efe9] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]">
@@ -330,6 +330,7 @@ export const MemorySettingsSection: React.FC = () => {
               <button
                 onClick={() => void patchItem(m.id, { pinned: !m.pinned })}
                 title={m.pinned ? '取消锁定' : '锁定，防止自动更新覆盖'}
+                aria-label={m.pinned ? '取消锁定' : '锁定记忆项'}
                 className="mt-0.5 shrink-0 rounded p-1 text-[var(--text-muted)] hover:bg-[#f2efe9] hover:text-[var(--text-primary)]"
               >
                 {m.pinned ? <Lock size={13} /> : <Pin size={13} />}
@@ -337,6 +338,7 @@ export const MemorySettingsSection: React.FC = () => {
               <button
                 onClick={() => void removeItem(m.id)}
                 title="删除"
+                aria-label="删除记忆项"
                 className="mt-0.5 shrink-0 rounded p-1 text-[var(--text-muted)] hover:bg-[#fdf3f0] hover:text-[#a33a26]"
               >
                 <Trash2 size={13} />

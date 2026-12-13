@@ -95,6 +95,7 @@ export const PluginCard: React.FC<PluginCardProps> = React.memo(({
               onClick={() => togglePlugin(plugin.metadata.id)}
               className="p-1.5 text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] rounded-lg transition-colors"
               title="隐藏此组件"
+              aria-label="隐藏此组件"
             >
               <X size={13} />
             </button>

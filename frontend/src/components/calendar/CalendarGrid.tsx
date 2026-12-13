@@ -72,12 +72,12 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ onDayDoubleClick }) 
         <div className="fixed inset-0 z-50 md:hidden" onClick={() => setPopupDate(null)}>
           <div className="absolute inset-0 bg-black/30" />
           <div
-            className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl p-4 max-h-[60vh] overflow-y-auto safe-area-pb"
+            className="absolute bottom-0 left-0 right-0 bg-[var(--bg-card)] rounded-t-2xl p-4 max-h-[60vh] overflow-y-auto safe-area-pb"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold text-[var(--text-primary)]">{popupDate}</h3>
-              <button onClick={() => setPopupDate(null)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+              <button onClick={() => setPopupDate(null)} aria-label="关闭日程详情" className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <X size={16} />
               </button>
             </div>

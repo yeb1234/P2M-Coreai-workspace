@@ -8,6 +8,7 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.models import ScheduleItem, User
 from app.schemas import ScheduleItemCreate, ScheduleItemListOut, ScheduleItemOut, ScheduleItemUpdate
+from app.services.api_cache import cached_api, invalidate_api_cache
 
 router = APIRouter(prefix="/api/schedule-items", tags=["schedule-items"])
 
@@ -39,6 +40,7 @@ def _validate_time_range(item_type: str, start_at: datetime | None, due_at: date
 
 
 @router.get("", response_model=ScheduleItemListOut)
+@cached_api("schedule", ttl=15)
 def list_schedule_items(
     start: datetime | None = None,
     end: datetime | None = None,
@@ -70,6 +72,7 @@ def list_schedule_items(
 
 
 @router.post("", response_model=ScheduleItemOut, status_code=status.HTTP_201_CREATED)
+@invalidate_api_cache("schedule")
 def create_schedule_item(
     body: ScheduleItemCreate,
     user: User = Depends(get_current_user),
@@ -109,6 +112,7 @@ def create_schedule_item(
 
 
 @router.patch("/{item_id}", response_model=ScheduleItemOut)
+@invalidate_api_cache("schedule")
 def update_schedule_item(
     item_id: str,
     body: ScheduleItemUpdate,
@@ -149,6 +153,7 @@ def update_schedule_item(
 
 
 @router.delete("/{item_id}")
+@invalidate_api_cache("schedule")
 def delete_schedule_item(
     item_id: str,
     permanent: bool = False,
@@ -172,6 +177,7 @@ def delete_schedule_item(
 
 
 @router.post("/{item_id}/restore", response_model=ScheduleItemOut)
+@invalidate_api_cache("schedule")
 def restore_schedule_item(
     item_id: str,
     user: User = Depends(get_current_user),
@@ -191,6 +197,7 @@ def restore_schedule_item(
 
 
 @router.delete("")
+@invalidate_api_cache("schedule")
 def clear_schedule_items(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

@@ -29,7 +29,21 @@ export interface ThemePreset {
   vars: ThemeVars;
 }
 
-export const BUILT_IN_THEME_IDS = new Set(['warm-wood', 'morning', 'corporate', 'meadow', 'lavender', 'night']);
+export const BUILT_IN_THEME_IDS = new Set([
+  'jade-scroll',
+  'jade-scroll-night',
+  'mist-office',
+  'mist-office-night',
+  'warm-wood',
+  'morning',
+  'corporate',
+  'meadow',
+  'lavender',
+  'night',
+]);
+
+/** 登录页还没有用户上下文时，用它把上一次的主题带回来，避免每次登录都闪回默认青玉案。 */
+export const LAST_THEME_STORAGE_KEY = 'p2m-last-theme';
 
 export function themeGroupLabel(themeId: string): string {
   return BUILT_IN_THEME_IDS.has(themeId) ? '主题风格' : '自定义风格';
@@ -204,6 +218,118 @@ export function generateThemeCss(themeId: string, vars: ThemeVars): string {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
+    id: 'jade-scroll',
+    name: '青玉案',
+    description: '青玉绿、墨色与米纸底，细网格做科技感，适合当主界面。',
+    vars: {
+      '--bg-body': '#d3e1d5',
+      '--bg-base': '#e9f0e5',
+      '--bg-card': '#fcfdf8',
+      '--bg-elevated': '#dfeadd',
+      '--bg-accent': '#d1e5d8',
+      '--text-primary': '#10231a',
+      '--text-secondary': '#3b5748',
+      '--text-muted': '#566d5f',
+      '--border-light': '#bfd2c5',
+      '--border-medium': '#98b6a5',
+      '--accent': '#1b6a4c',
+      '--accent-hover': '#104b36',
+      '--accent-bg': '#d3e6d9',
+      '--paper-bg': '#f5f9ef',
+      '--scrollbar-thumb': '#98b6a5',
+      '--scrollbar-hover': '#718f7f',
+      '--header-bg': 'rgba(245, 249, 239, 0.9)',
+      '--sidebar-bg': 'rgba(227, 238, 225, 0.94)',
+      '--success': '#267350',
+      '--danger': '#ad4038',
+      '--shadow-card': '0 1px 2px rgba(15, 52, 36, 0.07), 0 16px 36px rgba(15, 52, 36, 0.08)',
+    },
+  },
+  {
+    id: 'jade-scroll-night',
+    name: '青玉案 · 夜',
+    description: '墨绿深场配青玉冷光，夜间看片和演示都不刺眼。',
+    vars: {
+      '--bg-body': '#08120e',
+      '--bg-base': '#0e1b15',
+      '--bg-card': '#15261e',
+      '--bg-elevated': '#1b2f25',
+      '--bg-accent': '#15382a',
+      '--text-primary': '#eef6f0',
+      '--text-secondary': '#b2c9bb',
+      '--text-muted': '#89a294',
+      '--border-light': '#284234',
+      '--border-medium': '#3a5947',
+      '--accent': '#7adcb2',
+      '--accent-hover': '#a0ebcb',
+      '--accent-bg': '#15382a',
+      '--paper-bg': '#15261e',
+      '--scrollbar-thumb': '#3a5947',
+      '--scrollbar-hover': '#567765',
+      '--header-bg': 'rgba(14, 27, 21, 0.94)',
+      '--sidebar-bg': 'rgba(8, 18, 14, 0.96)',
+      '--success': '#7bdcb2',
+      '--danger': '#ef8e82',
+      '--shadow-card': 'inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 40px rgba(0, 0, 0, 0.42)',
+    },
+  },
+  {
+    id: 'mist-office',
+    name: '云岫办公',
+    description: '雾青灰底与柔和青色强调，像公司工作台，但比蓝色轻。',
+    vars: {
+      '--bg-body': '#e2ebee',
+      '--bg-base': '#f3f8f9',
+      '--bg-card': '#fcfdfd',
+      '--bg-elevated': '#e8f1f3',
+      '--bg-accent': '#dceff1',
+      '--text-primary': '#14252b',
+      '--text-secondary': '#436069',
+      '--text-muted': '#5b7179',
+      '--border-light': '#c9dbe0',
+      '--border-medium': '#aac3c9',
+      '--accent': '#2b7380',
+      '--accent-hover': '#1f5b66',
+      '--accent-bg': '#dceff1',
+      '--paper-bg': '#f8fbfc',
+      '--scrollbar-thumb': '#aac3c9',
+      '--scrollbar-hover': '#839fa6',
+      '--header-bg': 'rgba(248, 251, 252, 0.9)',
+      '--sidebar-bg': 'rgba(233, 242, 244, 0.94)',
+      '--success': '#2f7b63',
+      '--danger': '#b64c46',
+      '--shadow-card': '0 1px 2px rgba(31, 71, 82, 0.05), 0 14px 30px rgba(31, 71, 82, 0.07)',
+    },
+  },
+  {
+    id: 'mist-office-night',
+    name: '云岫办公 · 夜',
+    description: '深青灰底与低饱和青光，暗光下长时间办公不累。',
+    vars: {
+      '--bg-body': '#0b1418',
+      '--bg-base': '#122126',
+      '--bg-card': '#192c32',
+      '--bg-elevated': '#21373e',
+      '--bg-accent': '#173a42',
+      '--text-primary': '#edf7f8',
+      '--text-secondary': '#aec6cc',
+      '--text-muted': '#87a0a7',
+      '--border-light': '#2a424a',
+      '--border-medium': '#3d5a64',
+      '--accent': '#65cbd4',
+      '--accent-hover': '#91e1e8',
+      '--accent-bg': '#173a42',
+      '--paper-bg': '#192c32',
+      '--scrollbar-thumb': '#3d5a64',
+      '--scrollbar-hover': '#587a84',
+      '--header-bg': 'rgba(18, 33, 38, 0.94)',
+      '--sidebar-bg': 'rgba(11, 20, 24, 0.96)',
+      '--success': '#70d3b0',
+      '--danger': '#ef9188',
+      '--shadow-card': 'inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 40px rgba(0, 0, 0, 0.38)',
+    },
+  },
+  {
     id: 'warm-wood',
     name: '暖木经典',
     description: '温暖木质纹理，经典风格。',
@@ -214,7 +340,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       '--bg-elevated': '#faf9f7',
       '--bg-accent': '#fef7ed',
       '--text-primary': '#1a1a1a',
-      '--text-secondary': '#6b7280',
+      // 原 #6b7280 在 #f7f5f2 上只有 4.44:1，正文次要色差一点才到 AA；
+      // 压到 #66707e 是 4.61:1，色相不动。
+      '--text-secondary': '#66707e',
       // 原 #9ca3af 只有 2.54:1，辅助说明在长时间阅读下吃力。
       // 压到 #767b82 是 4.26:1 —— 仍明显弱于次要色，但能读。
       '--text-muted': '#767b82',
@@ -232,7 +360,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       '--sidebar-bg': 'rgba(250, 249, 247, 0.9)',
       // 原 #16a34a 只有 3.30:1。压到 #15803d 是 5.02:1。
       '--success': '#15803d',
-      '--danger': '#dc3545',
+      // 原 #dc3545 在 #f7f5f2 上只有 4.16:1；压到 #c82333 是 5.15:1。
+      '--danger': '#c82333',
       '--shadow-card': '1px 1px 0px rgba(232, 212, 160, 0.06)',
     },
   },
@@ -289,7 +418,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       '--header-bg': 'rgba(255, 250, 241, 0.92)',
       '--sidebar-bg': 'rgba(244, 234, 220, 0.94)',
       '--success': '#2a8152',
-      '--danger': '#c2413a',
+      // 原 #c2413a 在 #f4eadc 上只有 4.29:1；压到 #ad342e 是 5.34:1。
+      '--danger': '#ad342e',
       '--shadow-card': '0 2px 10px rgba(92, 64, 38, 0.09)',
     },
   },
@@ -345,7 +475,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       '--header-bg': 'rgba(238, 245, 255, 0.94)',
       '--sidebar-bg': 'rgba(228, 238, 251, 0.96)',
       '--success': '#158547',
-      '--danger': '#d13438',
+      // 原 #d13438 在 #eef5ff 上只有 4.49:1；压到 #c02b30 是 5.27:1。
+      '--danger': '#c02b30',
       '--shadow-card': '0 2px 8px rgba(42, 78, 128, 0.09)',
     },
   },
@@ -457,7 +588,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       '--header-bg': 'rgba(245, 243, 255, 0.92)',
       '--sidebar-bg': 'rgba(245, 243, 255, 0.92)',
       '--success': '#12883e',
-      '--danger': '#dc2626',
+      // 原 #dc2626 在 #f5f3ff 上只有 4.40:1；压到 #c81e1e 是 5.23:1。
+      '--danger': '#c81e1e',
       '--shadow-card': '0 2px 6px rgba(124, 58, 237, 0.08)',
     },
   },
@@ -640,7 +772,7 @@ export const DEFAULT_THEME_SCHEDULE_RULES: ThemeScheduleRule[] = [
     weekdays: [1, 2, 3, 4, 5],
     startTime: '09:00',
     endTime: '17:30',
-    themeId: 'corporate',
+    themeId: 'mist-office',
     enabled: true,
   },
   {
@@ -649,7 +781,7 @@ export const DEFAULT_THEME_SCHEDULE_RULES: ThemeScheduleRule[] = [
     weekdays: [0, 6],
     startTime: '00:00',
     endTime: '23:59',
-    themeId: 'meadow',
+    themeId: 'jade-scroll',
     enabled: true,
   },
 ];

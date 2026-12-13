@@ -20,7 +20,7 @@ const MOCK_STANDINGS = [
 
 export const EsportsPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="赛事数据"
         subtitle="实时赛况、战队排名、数据分析"
@@ -29,7 +29,7 @@ export const EsportsPage: React.FC = () => {
 
       {/* Live match highlight */}
       {MOCK_MATCHES.filter((m) => m.status === 'live').map((match) => (
-        <div key={match.teamA + match.teamB} className="bg-gradient-to-r from-[#fef2f2] to-[#fef7ed] border border-[#dc3545]/20 rounded-xl p-5">
+        <div key={match.teamA + match.teamB} className="live-match-card rounded-xl p-5">
           <div className="flex items-center gap-2 mb-3">
             <span className="w-2 h-2 bg-[var(--danger)] rounded-full animate-pulse" />
             <span className="text-xs font-bold text-[var(--danger)]">正在进行</span>

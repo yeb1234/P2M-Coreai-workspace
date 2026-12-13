@@ -117,6 +117,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ isOpen, on
                 onClick={(e) => { e.stopPropagation(); markAllAsRead(); }}
                 className="p-1.5 text-[var(--text-muted)] hover:text-[var(--success)] rounded transition-colors"
                 title="全部已读"
+                aria-label="全部标记为已读"
               >
                 <CheckCheck size={14} />
               </button>
@@ -124,6 +125,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ isOpen, on
                 onClick={(e) => { e.stopPropagation(); clearAll(); }}
                 className="p-1.5 text-[var(--text-muted)] hover:text-[var(--danger)] rounded transition-colors"
                 title="清空"
+                aria-label="清空全部通知"
               >
                 <Trash2 size={14} />
               </button>
@@ -131,6 +133,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ isOpen, on
           )}
           <button
             onClick={(e) => { e.stopPropagation(); onClose(); }}
+            aria-label="关闭通知面板"
             className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded transition-colors"
           >
             <X size={14} />

@@ -17,7 +17,7 @@ const CATS = ['全部', '学习平台', '教程', '官方文档', '工具', '学
 
 export const CodeNavPage: React.FC = () => {
   return (
-    <div className="w-full pt-2 space-y-6">
+    <div className="w-full space-y-6">
       <PageTitle dev
         title="编程导航"
         subtitle="精选编程学习资源一站收录"

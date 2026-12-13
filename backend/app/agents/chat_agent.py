@@ -179,6 +179,9 @@ class AgentContext:
     # 保存工具需要全文，所以单独放在请求体并在工具层用 ContextVar 取。
     note_context: dict[str, str] | None = None
     system_prompt_extra: str = ""
+    # 本轮用户消息的 ChatMessage.id。记忆抽取在助手消息落库前触发，
+    # 用它可以回溯「这条记忆是哪句话说的」，而不是只知道来自哪次会话。
+    user_message_id: str | None = None
     # 必须和 COMPRESS_THRESHOLD 对齐：只要还没触发压缩，就把窗口内的消息
     # 全部读回；否则第 11 条开始旧消息被截断、又没进摘要，模型会莫名失忆，
     # DeepSeek 的前缀缓存也会因为每轮窗口右移而持续 miss。
@@ -472,7 +475,13 @@ def _write_confirmation_hook(state):
     }
 
 
-def _schedule_memory_extract(ctx: AgentContext, user_message: str, answer: str) -> None:
+def _schedule_memory_extract(
+    ctx: AgentContext,
+    user_message: str,
+    answer: str,
+    *,
+    source_message_id: str | None = None,
+) -> None:
     """对话结束后异步提取记忆。
 
     为什么异步：同步会让每轮多 2-3 秒，而记忆收益是长期的。
@@ -487,8 +496,14 @@ def _schedule_memory_extract(ctx: AgentContext, user_message: str, answer: str) 
             from app.services.memory_extract import extract_memories
 
             convo = f"用户：{user_message}\n助手：{answer}"
-            result = extract_memories(db, ctx.user_id, convo)
-            if result.get("added") or result.get("superseded"):
+            result = extract_memories(
+                db,
+                ctx.user_id,
+                convo,
+                source_session_id=ctx.session_id,
+                source_message_id=source_message_id or ctx.user_message_id,
+            )
+            if result.get("added"):
                 logger.info("记忆提取: %s", result)
         except Exception as exc:
             logger.warning("记忆提取异常（不影响对话）: %s", type(exc).__name__)
@@ -586,6 +601,8 @@ def build_system_prompt(ctx: AgentContext) -> str:
                     lines.append(f"- 职业/身份：{profile_kv['occupation']}")
                 if profile_kv.get("goal"):
                     lines.append(f"- 当前目标：{profile_kv['goal']}")
+                if profile_kv.get("learning_habits"):
+                    lines.append(f"- 学习习惯：{profile_kv['learning_habits']}")
                 if profile_kv.get("weekly_hours"):
                     lines.append(f"- 每周可投入：约 {profile_kv['weekly_hours']} 小时")
                 if profile_kv.get("timezone"):
@@ -610,7 +627,7 @@ def build_system_prompt(ctx: AgentContext) -> str:
         try:
             memories = memory_text(db, ctx.user_id, limit=10)
             if memories:
-                parts.append(f"## 长期记忆（用户已确认的事实与偏好）\n{memories}")
+                parts.append(f"## 长期记忆（用户已确认或手动锁定；不含待确认/已否定）\n{memories}")
         except Exception as exc:
             logger.warning("长期记忆读取失败: %s", exc)
 

@@ -89,7 +89,9 @@ export const InterviewPage: React.FC = () => {
   const [selectedQuestion, setSelectedQuestion] = useState<InterviewQuestion | null>(null);
   const [mockQuestionId, setMockQuestionId] = useState<string | null>(null);
   const [mockQuestion, setMockQuestion] = useState<InterviewQuestion | null>(null);
+  const [mockSelectedSummary, setMockSelectedSummary] = useState<InterviewQuestionSummary | null>(null);
   const [bookTarget, setBookTarget] = useState<BookTarget | null>(null);
+  const [bookQuestion, setBookQuestion] = useState<InterviewQuestion | null>(null);
   const [p5Open, setP5Open] = useState(false);
   const [p5Seed, setP5Seed] = useState('');
   const [knowledgeFocus, setKnowledgeFocus] = useState<{ id: string; nonce: number } | null>(null);
@@ -97,8 +99,12 @@ export const InterviewPage: React.FC = () => {
   const setContextTab = useInterviewContextStore((state) => state.setTab);
   const setActiveContextQuestion = useInterviewContextStore((state) => state.setActiveQuestion);
   const contextQuestion = useMemo(
-    () => selectedQuestion ?? assistantQuestion ?? (tab === 'mock' ? mockQuestion : null),
-    [selectedQuestion, assistantQuestion, tab, mockQuestion],
+    () =>
+      selectedQuestion ??
+      assistantQuestion ??
+      (tab === 'mock' ? mockQuestion : null) ??
+      (tab === 'books' && bookTarget ? bookQuestion : null),
+    [selectedQuestion, assistantQuestion, tab, mockQuestion, bookTarget, bookQuestion],
   );
 
   useEffect(() => {
@@ -134,9 +140,28 @@ export const InterviewPage: React.FC = () => {
     return () => { alive = false; };
   }, [mockQuestionId]);
 
+  // MockInterviewTab 内部会默认抽题/换题/抽套卷；把当前题同步成完整详情，
+  // 页面上下文才能拿到题干、评分点和追问，而不是只报“没有打开题目”。
+  useEffect(() => {
+    if (!mockSelectedSummary) return;
+    let alive = true;
+    fetchInterviewQuestionDetail(mockSelectedSummary.id)
+      .then((question) => { if (alive) setMockQuestion(question); })
+      .catch(() => { /* 摘要仍在，但上下文拿不到详情时保持上一份，避免误报 */ });
+    return () => { alive = false; };
+  }, [mockSelectedSummary]);
+
   useEffect(() => {
     setContextTab(tab);
     setAssistantQuestion(null);
+    if (tab !== 'books') {
+      setBookTarget(null);
+      setBookQuestion(null);
+    }
+    if (tab !== 'mock') {
+      setMockSelectedSummary(null);
+      setMockQuestion(null);
+    }
   }, [setContextTab, tab]);
 
   useEffect(() => {
@@ -249,6 +274,8 @@ export const InterviewPage: React.FC = () => {
 
   const openQuestion = async (question: InterviewQuestionSummary) => {
     setAssistantQuestion(null);
+    setBookTarget(null);
+    setBookQuestion(null);
     try {
       const detail = await fetchInterviewQuestionDetail(question.id);
       setSelectedQuestion(detail);
@@ -260,6 +287,8 @@ export const InterviewPage: React.FC = () => {
   const openAssistant = (question: InterviewQuestion) => {
     setAssistantQuestion(question);
     setSelectedQuestion(null);
+    setBookTarget(null);
+    setBookQuestion(null);
   };
 
   const closeQuestion = () => {
@@ -309,6 +338,8 @@ export const InterviewPage: React.FC = () => {
 
   const startPractice = (question: { id: string }) => {
     setSelectedQuestion(null);
+    setBookTarget(null);
+    setBookQuestion(null);
     setMockQuestionId(question.id);
     setTab('mock');
   };
@@ -317,6 +348,8 @@ export const InterviewPage: React.FC = () => {
     try {
       const random = await fetchRandomInterviewQuestion();
       setSelectedQuestion(null);
+      setBookTarget(null);
+      setBookQuestion(null);
       setMockQuestion(random);
       setMockQuestionId(random.id);
       setTab('mock');
@@ -326,8 +359,9 @@ export const InterviewPage: React.FC = () => {
     }
   };
 
-  const openBook = (question: InterviewQuestionSummary) => {
+  const openBook = (question: InterviewQuestion) => {
     if (!question.bookId) return;
+    setBookQuestion(question);
     setSelectedQuestion(null);
     setBookTarget({
       bookId: question.bookId,
@@ -508,6 +542,7 @@ export const InterviewPage: React.FC = () => {
             progress={progress}
             attempts={attempts}
             pinnedQuestionId={mockQuestionId}
+            onCurrentQuestionChange={setMockSelectedSummary}
             onEvaluationDone={onEvaluationDone}
             onOpenDetail={openQuestion}
             onMastered={setMastered}
@@ -515,7 +550,15 @@ export const InterviewPage: React.FC = () => {
           />
         </Suspense>
       )}
-      {tab === 'books' && <BookReaderTab target={bookTarget} onClearTarget={() => setBookTarget(null)} />}
+      {tab === 'books' && (
+        <BookReaderTab
+          target={bookTarget}
+          onClearTarget={() => {
+            setBookTarget(null);
+            setBookQuestion(null);
+          }}
+        />
+      )}
       {tab === 'knowledge' && (
         <KnowledgeBaseTab
           onOpenQuestion={openQuestion}
