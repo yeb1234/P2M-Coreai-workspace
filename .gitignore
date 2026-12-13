@@ -76,6 +76,12 @@ backup-*.sql
 /mobile-audit/
 /tmp-logger-scan.py
 docs/reports/*backup*.jsonl
+.tmp/
+.ui-audit/
+backend/.uv2.*
+backend/ui-design-runs/
+frontend/.tmp-ui-audit*.mjs
+frontend/dist-lite/
 
 # 本地环境备份与工具链（体积大，不入库）
 docker-compose.yml.bak*
