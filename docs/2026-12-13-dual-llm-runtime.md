@@ -178,6 +178,6 @@ SSE `done` 事件实际返回：
 ## 9. 分支与合并
 
 - 功能分支：`feat/p2-dual-llm-runtime`，提交 `cba5959`
-- 已用 fast-forward 合并到 `main`，当前 `main` 指向 `cba5959`
+- 已用 fast-forward 合并到 `main`；合并后补了报告状态提交（本文件）
 - 双 LLM 相关 17 个文件已提交；工作区仍有切分支前就存在的其它未提交变更，没有混进这次提交
 - 未推送远端；需要时再 `git push origin main`
