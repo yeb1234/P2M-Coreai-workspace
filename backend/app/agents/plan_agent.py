@@ -24,8 +24,14 @@ from sqlalchemy import desc
 
 from app.database import SessionLocal
 from app.models import LearningGoal, LearningPath, LearningPathStep, Video
+from app.services.api_cache import bump_api_cache
 from app.services.hybrid_search import hybrid_search
-from app.services.llm import build_chat_model
+from app.services.llm import (
+    build_chat_model,
+    call_with_retry,
+    fallback_order,
+    provider_prompt_suffix,
+)
 from app.services.profile import get_profile_data, profile_summary_text
 from app.utils.files import unique_suffix
 
@@ -53,24 +59,48 @@ class PlanState(TypedDict, total=False):
 
 
 def _llm_json(prompt: str, *, max_tokens: int = 1200, timeout_s: int = 40) -> dict:
-    """要求模型输出 JSON，并做一次容错解析。"""
-    model = build_chat_model("external", temperature=0.2, max_tokens=max_tokens, timeout_s=timeout_s)
-    text = model.invoke(prompt).content
-    if not isinstance(text, str):
-        raise ValueError("模型返回内容为空")
+    """要求模型输出 JSON，并做一次容错解析。
 
-    cleaned = text.strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("```")[1] if "```" in cleaned[3:] else cleaned[3:]
-        cleaned = cleaned.removeprefix("json").strip()
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        # 退一步：截取第一个 { 到最后一个 }
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start >= 0 and end > start:
-            return json.loads(cleaned[start : end + 1])
-        raise
+    规划也遵守设置页的双 LLM 方案：本地 / 外部谁在第一位就用谁，
+    失败后按各自的超时与重试参数切换，不再写死 external。
+    """
+    last_exc: Exception | None = None
+    for provider in fallback_order():
+        def run_provider() -> dict:
+            model = build_chat_model(
+                provider, temperature=0.2, max_tokens=max_tokens, timeout_s=timeout_s
+            )
+            suffix = provider_prompt_suffix(provider)
+            effective_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}" if suffix else prompt
+            text = model.invoke(effective_prompt).content
+            if not isinstance(text, str):
+                raise ValueError("模型返回内容为空")
+
+            cleaned = text.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.split("```")[1] if "```" in cleaned[3:] else cleaned[3:]
+                cleaned = cleaned.removeprefix("json").strip()
+            try:
+                return json.loads(cleaned)
+            except json.JSONDecodeError:
+                # 退一步：截取第一个 { 到最后一个 }
+                start, end = cleaned.find("{"), cleaned.rfind("}")
+                if start >= 0 and end > start:
+                    return json.loads(cleaned[start : end + 1])
+                raise
+
+        try:
+            return call_with_retry(
+                run_provider,
+                provider=provider,
+                model=f"plan:{provider}",
+            )
+        except Exception as exc:  # noqa: BLE001 —— 换下一条通道继续
+            last_exc = exc
+            logger.warning("学习路径规划失败 provider=%s: %s", provider, exc)
+
+    assert last_exc is not None
+    raise last_exc
 
 
 # ---------------------------------------------------------------- 节点
@@ -346,6 +376,9 @@ def node_persist(state: PlanState) -> PlanState:
                 )
             )
         db.commit()
+        # 路径是后台图执行完才落库的，路由层在提交任务时的那次失效
+        # 可能已经被新请求重新填满缓存；这里按真实写入时间再失效一次。
+        bump_api_cache("learning", user_id=owner_id)
         return {"path_id": path.id}
     finally:
         db.close()

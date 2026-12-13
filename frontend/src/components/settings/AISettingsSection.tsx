@@ -30,6 +30,13 @@ const POLICY_OPTIONS: Array<{ value: LlmUsagePolicy; label: string }> = [
   { value: 'external_only', label: '只用外部' },
 ];
 
+const POLICY_HINTS: Record<LlmUsagePolicy, string> = {
+  local_first: '本地 Qwen4 为主，本地超时/报错后自动切 DeepSeek；离线优先。',
+  external_first: 'DeepSeek 为主，外部失败后切本地 Qwen4；质量和速度优先。',
+  local_only: '外部完全关闭，只走本地；适合断网演示。',
+  external_only: '只走 DeepSeek，本地不参与；适合云端或本地未加载时。',
+};
+
 function emptySettings(): AssistantRuntimeSettingsDto {
   return {
     local_base_url: '',
@@ -39,6 +46,22 @@ function emptySettings(): AssistantRuntimeSettingsDto {
     external_api_key: '',
     external_model: '',
     llm_usage_policy: 'local_first',
+    local_timeout_s: 180,
+    external_timeout_s: 120,
+    local_max_attempts: 2,
+    external_max_attempts: 3,
+    local_retry_base_delay_s: 1,
+    external_retry_base_delay_s: 1,
+    local_retry_max_delay_s: 8,
+    external_retry_max_delay_s: 8,
+    local_no_reasoning: true,
+    external_no_reasoning: true,
+    local_prompt_suffix: '',
+    external_prompt_suffix: '',
+    local_error_hint: '',
+    external_error_hint: '',
+    local_degraded_notice: '',
+    external_degraded_notice: '',
   };
 }
 
@@ -120,6 +143,7 @@ export function AISettings() {
   const [storedKeys, setStoredKeys] = useState<Record<Target, boolean>>({ local: false, external: false });
   const [keyTouched, setKeyTouched] = useState<Record<Target, boolean>>({ local: false, external: false });
   const [activeConfig, setActiveConfig] = useState<AssistantLlmHealth | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState<Record<Target, boolean>>({ local: false, external: false });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editContent, setEditContent] = useState('');
@@ -301,6 +325,7 @@ export function AISettings() {
 
   const renderEndpointGroup = (target: Target) => {
     const isLocal = target === 'local';
+    const prefix = isLocal ? 'local' : 'external';
     const title = isLocal ? '本地 LLM' : '外部 LLM';
     const baseKey = isLocal ? 'local_base_url' : 'external_base_url';
     const apiKey = isLocal ? 'local_api_key' : 'external_api_key';
@@ -316,7 +341,7 @@ export function AISettings() {
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{isLocal ? 'LM Studio / 本地 OpenAI 兼容服务。' : '网络 OpenAI 兼容服务，用于兜底或优先处理。'}</p>
           </div>
           {!isLocal && (
-            <button type="button" onClick={clearExternal} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-bg)]" title="清空外部 LLM 设置">
+            <button type="button" onClick={clearExternal} aria-label="清空外部 LLM 设置" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-bg)]" title="清空外部 LLM 设置">
               <Trash2 size={14} />
             </button>
           )}
@@ -327,7 +352,7 @@ export function AISettings() {
             <input id={`ai-${target}-base`}
               value={form[baseKey]}
               onChange={(e) => updateForm({ [baseKey]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
-              className="w-full rounded-lg border border-[var(--border-light)] bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
               placeholder={isLocal ? 'http://host.docker.internal:1234/v1' : 'https://example.com/v1'}
             />
             {hostWarning && (
@@ -352,7 +377,7 @@ export function AISettings() {
                 setKeyTouched((current) => ({ ...current, [target]: true }));
                 updateForm({ [apiKey]: e.target.value } as Partial<AssistantRuntimeSettingsDto>);
               }}
-              className="w-full rounded-lg border border-[var(--border-light)] bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
               placeholder={storedKeys[target] ? '已保存，留空表示不修改' : isLocal ? 'lm-studio（可不填）' : '外部服务 API Key'}
             />
             {storedKeys[target] && !keyTouched[target] && (
@@ -376,7 +401,7 @@ export function AISettings() {
             <select
               value={form[modelKey]}
               onChange={(e) => updateForm({ [modelKey]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
-              className="w-full rounded-lg border border-[var(--border-light)] bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
             >
               {form[modelKey] && !options.includes(form[modelKey]) && <option value={form[modelKey]}>{form[modelKey]}</option>}
               {!form[modelKey] && <option value="">请选择模型</option>}
@@ -392,28 +417,132 @@ export function AISettings() {
             )}
           </div>
         </div>
+        <div className="mt-3 border-t border-[var(--border-light)] pt-2">
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((current) => ({ ...current, [target]: !current[target] }))}
+            className="flex w-full items-center justify-between text-left text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)]"
+          >
+            <span>高级运行参数（{isLocal ? '本地' : '外部'}独立）</span>
+            <span>{advancedOpen[target] ? '收起' : '展开'}</span>
+          </button>
+          {advancedOpen[target] && (
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <label className="text-xs text-[var(--text-secondary)]">
+                超时（秒）
+                <input
+                  type="number"
+                  min={isLocal ? 30 : 10}
+                  max={900}
+                  value={form[`${prefix}_timeout_s` as keyof AssistantRuntimeSettingsDto] as number}
+                  onChange={(e) => updateForm({ [`${prefix}_timeout_s`]: Number(e.target.value) } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="text-xs text-[var(--text-secondary)]">
+                最大尝试次数
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={form[`${prefix}_max_attempts` as keyof AssistantRuntimeSettingsDto] as number}
+                  onChange={(e) => updateForm({ [`${prefix}_max_attempts`]: Number(e.target.value) } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="text-xs text-[var(--text-secondary)]">
+                首次退避（秒）
+                <input
+                  type="number"
+                  min={0.2}
+                  max={30}
+                  step={0.1}
+                  value={form[`${prefix}_retry_base_delay_s` as keyof AssistantRuntimeSettingsDto] as number}
+                  onChange={(e) => updateForm({ [`${prefix}_retry_base_delay_s`]: Number(e.target.value) } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="text-xs text-[var(--text-secondary)]">
+                退避上限（秒）
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  step={0.5}
+                  value={form[`${prefix}_retry_max_delay_s` as keyof AssistantRuntimeSettingsDto] as number}
+                  onChange={(e) => updateForm({ [`${prefix}_retry_max_delay_s`]: Number(e.target.value) } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form[`${prefix}_no_reasoning` as keyof AssistantRuntimeSettingsDto])}
+                  onChange={(e) => updateForm({ [`${prefix}_no_reasoning`]: e.target.checked } as Partial<AssistantRuntimeSettingsDto>)}
+                />
+                默认关闭思考链（no reasoning；本地/外部独立）
+              </label>
+              <label className="text-xs text-[var(--text-secondary)] sm:col-span-2">
+                系统提示追加（只对这条通道生效）
+                <textarea
+                  value={form[`${prefix}_prompt_suffix` as keyof AssistantRuntimeSettingsDto] as string}
+                  onChange={(e) => updateForm({ [`${prefix}_prompt_suffix`]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 min-h-16 w-full resize-y rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                  placeholder={isLocal ? '例如：回答控制在 200 字内，先给结论。' : '例如：引用要完整，允许展开长答案。'}
+                />
+              </label>
+              <label className="text-xs text-[var(--text-secondary)] sm:col-span-2">
+                报错追加提示
+                <input
+                  value={form[`${prefix}_error_hint` as keyof AssistantRuntimeSettingsDto] as string}
+                  onChange={(e) => updateForm({ [`${prefix}_error_hint`]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                  placeholder={isLocal ? '例如：先确认 LM Studio 已加载模型。' : '例如：检查 DeepSeek 余额与 API Key。'}
+                />
+              </label>
+              <label className="text-xs text-[var(--text-secondary)] sm:col-span-2">
+                降级提示（支持 {'{from}'} / {'{to}'}）
+                <input
+                  value={form[`${prefix}_degraded_notice` as keyof AssistantRuntimeSettingsDto] as string}
+                  onChange={(e) => updateForm({ [`${prefix}_degraded_notice`]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
+                  placeholder={isLocal ? '例如：已切到本机 Qwen4，回答会慢一些。' : '例如：外部通道不可用，已切到备用模型。'}
+                />
+              </label>
+            </div>
+          )}
+        </div>
       </div>
     );
   };
 
   return (
     <div className="space-y-6">
+      <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-base)] p-3 text-xs leading-5 text-[var(--text-secondary)]">
+        <p className="font-medium text-[var(--text-primary)]">双 LLM 网络</p>
+        <p className="mt-1">
+          当前生效：<strong>{POLICY_OPTIONS.find((item) => item.value === (activeConfig?.policy ?? form.llm_usage_policy))?.label ?? '读取中'}</strong>
+          {' '}。本地和外部各自保存地址、Key、模型、超时、重试与提示；切换方案不会覆盖另一条通道的配置。
+        </p>
+      </div>
       <div className="auto-grid-wide">
         {renderEndpointGroup('local')}
         {renderEndpointGroup('external')}
       </div>
 
       <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] p-3">
-        <label htmlFor="f-76ae17" className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">兜底方案</label>
+        <label htmlFor="f-76ae17" className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">运行模式 / 兜底方案</label>
         <select id="f-76ae17"
           value={form.llm_usage_policy}
           onChange={(e) => updateForm({ llm_usage_policy: e.target.value as LlmUsagePolicy })}
-          className="w-full rounded-lg border border-[var(--border-light)] bg-white px-3 py-2 text-sm"
+          className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
         >
           {POLICY_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {IS_LITE ? '影响灵境小助手对话与面试题讲解。保存后新请求生效。' : '影响灵境小助手对话、视频总结和字幕校对。保存后新请求生效。'}
+          {POLICY_HINTS[form.llm_usage_policy]}
+          {IS_LITE ? ' 影响灵境小助手对话与面试题讲解。' : ' 影响灵境小助手对话、视频总结和字幕校对。'}
+          保存后新请求生效。
         </p>
       </div>
 
@@ -451,6 +580,11 @@ export function AISettings() {
             本地：{activeConfig.local.base_url || '未填写'} / {activeConfig.local.model || '未选模型'}
             {activeConfig.local.configured ? '' : '（配置不完整）'}
           </p>
+          <p className="mt-1 text-[var(--text-muted)]">
+            本地：超时 {activeConfig.local.timeout_s ?? '-'}s / 最多 {activeConfig.local.max_attempts ?? '-'} 次 / 退避 {activeConfig.local.retry_base_delay_s ?? '-'}–{activeConfig.local.retry_max_delay_s ?? '-'}s
+            {' · '}
+            外部：超时 {activeConfig.external.timeout_s ?? '-'}s / 最多 {activeConfig.external.max_attempts ?? '-'} 次 / 退避 {activeConfig.external.retry_base_delay_s ?? '-'}–{activeConfig.external.retry_max_delay_s ?? '-'}s
+          </p>
           <button
             type="button"
             onClick={() => void refreshActiveConfig()}
@@ -484,7 +618,7 @@ export function AISettings() {
                 className={`rounded-lg border p-3 transition-colors ${
                   isActive
                     ? 'border-[#16a34a] bg-[var(--success-bg)]'
-                    : 'border-[var(--border-medium)] bg-white'
+                    : 'border-[var(--border-medium)] bg-[var(--bg-card)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -565,7 +699,7 @@ export function AISettings() {
                     value={editContent}
                     onChange={(e) => setEditContent(e.target.value)}
                     rows={6}
-                    className="mt-2 w-full rounded-lg border border-[var(--border-medium)] bg-white px-2.5 py-2 text-xs leading-relaxed outline-none focus:border-[#16a34a]"
+                    className="mt-2 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-card)] px-2.5 py-2 text-xs leading-relaxed outline-none focus:border-[#16a34a]"
                     placeholder="在这里写提示词模板内容..."
                   />
                 )}

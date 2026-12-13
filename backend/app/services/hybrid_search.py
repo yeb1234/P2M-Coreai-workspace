@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from sqlalchemy import select
 
+from app.core import tracing
 from app.utils.textclean import looks_like_promo
 from app.database import engine, settings
 from app.models import Category, Video
@@ -28,7 +29,7 @@ from app.tables import CONTENT_CHUNKS
 from app.services import retrieval_meta
 from app.services.embeddings import get_embedding_client
 from app.services.lexical import lexical_search, meta_search
-from app.services.llm import build_chat_model
+from app.services.llm import build_chat_model, current_policy
 from app.services.runtime_config import get_retrieval_config
 from app.services.vector_store import VectorStoreError, search as vector_search
 
@@ -225,6 +226,11 @@ def _llm_rerank(query: str, hits: list[Hit], keep: int) -> list[Hit]:
         return hits[:keep]
 
     candidates = hits[: settings.rerank_top_n]
+
+    # 本地优先/只用本地时，外部重排一旦不可达会白等超时；
+    # 检索排序保持 RRF 结果，把延迟留给真正的回答生成。
+    if current_policy() in ("local_only", "local_first"):
+        return candidates[:keep]
     lines = []
     for index, hit in enumerate(candidates):
         snippet = (hit.text or "").replace("\n", " ")[:180]
@@ -332,6 +338,17 @@ def dedupe_overlapping(
         for other in kept:
             if other.video_id != hit.video_id:
                 continue
+            # 同一段时间被两个不同 segment_id 索引时，时间重叠判断会漏掉
+            # （例如重复切片/重建索引残留）。先按 segment_id 与正文指纹去重。
+            if other.segment_id == hit.segment_id:
+                duplicated = True
+                break
+            if (
+                abs(other.start_sec - hit.start_sec) < 0.05
+                and (other.text or "").strip()[:200] == (hit.text or "").strip()[:200]
+            ):
+                duplicated = True
+                break
             lo = max(other.start_sec, hit.start_sec)
             hi = min(other.end_sec, hit.end_sec)
             if hi <= lo:
@@ -396,6 +413,54 @@ def _api_rerank(query: str, hits: list[Hit], keep: int) -> list[Hit] | None:
 
 
 def hybrid_search(
+    query: str,
+    *,
+    top_k: int = 8,
+    candidate_k: int | None = None,
+    category_ids: list[int] | None = None,
+    video_ids: list[int] | None = None,
+    use_rerank: bool | None = None,
+    min_vector_score: float | None = None,
+) -> dict:
+    """检索入口。span 只建在调用线程：内部三路线程池不继承 contextvars，
+    在池内建 span 会断 trace。"""
+    with tracing.span(
+        "retrieval.hybrid",
+        as_type="retriever",
+        input={
+            "query": query,
+            "top_k": top_k,
+            "candidate_k": candidate_k,
+            "use_rerank": use_rerank,
+            "category_ids": category_ids,
+            "video_ids": video_ids,
+        },
+        metadata={"module": "hybrid_search"},
+    ) as observation:
+        result = _hybrid_search_impl(
+            query,
+            top_k=top_k,
+            candidate_k=candidate_k,
+            category_ids=category_ids,
+            video_ids=video_ids,
+            use_rerank=use_rerank,
+            min_vector_score=min_vector_score,
+        )
+        try:
+            observation.update(
+                output={
+                    "hits": len(result.get("hits") or []),
+                    "timings": result.get("timings"),
+                    "degraded": result.get("degraded"),
+                    "rerank_mode": result.get("rerank_mode"),
+                }
+            )
+        except Exception:  # 观测失败不影响检索结果
+            pass
+        return result
+
+
+def _hybrid_search_impl(
     query: str,
     *,
     top_k: int = 8,

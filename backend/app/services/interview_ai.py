@@ -17,7 +17,13 @@ import re
 import time
 from typing import Any
 
-from app.services.llm import build_chat_model, fallback_order, resolve_config
+from app.services.llm import (
+    build_chat_model,
+    call_with_retry,
+    fallback_order,
+    provider_prompt_suffix,
+    resolve_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +274,14 @@ def _invoke(provider: str, prompt: str) -> tuple[dict, str]:
     config = resolve_config(provider, 0.1)  # type: ignore[arg-type]
     if not config.base_url or not config.api_key:
         raise InterviewAIError(f"{provider} 通道没有配置")
-    model = build_chat_model(provider, temperature=0.1, max_tokens=1800, timeout_s=75)  # type: ignore[arg-type]
+    # 面试评估是长结构化输出：本地 35B 在 8G 卡上单次要 2–4 分钟，
+    # 不适合按通用 180s 超时硬等。本地压到 45s 单次，失败后由上层
+    # 按兜底顺序切外部；local_only 时 45s 内给可读错误，不把页面挂住。
+    timeout_s = 45 if provider == "local" else 75
+    model = build_chat_model(provider, temperature=0.1, max_tokens=1800, timeout_s=timeout_s)  # type: ignore[arg-type]
+    suffix = provider_prompt_suffix(provider)
+    if suffix:
+        prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
     message = model.invoke(prompt)
     text = _content_to_text(getattr(message, "content", ""))
     if not text.strip():
@@ -322,7 +335,13 @@ def evaluate_answer(
     errors: list[str] = []
     for provider in fallback_order():
         try:
-            data, model_name = _invoke(provider, prompt)
+            data, model_name = call_with_retry(
+                lambda: _invoke(provider, prompt),
+                provider=provider,
+                model=f"interview:{provider}",
+                max_attempts=1 if provider == "local" else None,
+                budget_s=50 if provider == "local" else None,
+            )
             return {
                 **data,
                 "provider": provider,

@@ -909,7 +909,10 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
               if (event.degraded_from) {
                 // 主通道挂了、是备用救回来的。不提示的话用户只会觉得
                 // 「这次回答怎么这么慢 / 质量不一样」，不知道发生了什么。
-                updateMessage(assistantId, { degraded_from: event.degraded_from });
+                updateMessage(assistantId, {
+                  degraded_from: event.degraded_from,
+                  degraded_notice: event.degraded_notice,
+                });
               }
               if (detected) {
                 updateMessage(assistantId, { intent: detected });
@@ -1090,7 +1093,10 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
                 syncActions(event.actions as ChatAction[]);
               }
               if (event.degraded_from) {
-                updateMessage(nextAssistantId, { degraded_from: event.degraded_from });
+                updateMessage(nextAssistantId, {
+                  degraded_from: event.degraded_from,
+                  degraded_notice: event.degraded_notice,
+                });
               }
               if (hitl.intent) {
                 updateMessage(nextAssistantId, { intent: hitl.intent });
@@ -1485,7 +1491,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
                   title={`主通道 ${message.degraded_from} 调用失败，这条回答由备用模型生成`}
                 >
                   <AlertCircle size={10} />
-                  已从 {message.degraded_from === 'external' ? '外部' : '本地'} 降级
+                  {message.degraded_notice || `已从 ${message.degraded_from === 'external' ? '外部' : '本地'} 降级`}
                 </p>
               )}
             </div>
@@ -1561,6 +1567,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
               onClick={stopStreaming}
               className="self-end rounded-[var(--r-1)] border border-[var(--danger)] p-2.5 text-[var(--danger)] transition-colors hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)]"
               title="停止生成"
+              aria-label="停止生成"
             >
               <X size={15} />
             </button>
@@ -1570,6 +1577,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
               disabled={!input.trim()}
               className="self-end rounded-[var(--r-1)] bg-[var(--accent)] p-2.5 text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
               title="发送"
+              aria-label="发送消息"
             >
               <Send size={15} />
             </button>

@@ -12,7 +12,13 @@ import re
 from datetime import date
 from typing import Any
 
-from app.services.llm import build_chat_model, fallback_order, resolve_config
+from app.services.llm import (
+    build_chat_model,
+    call_with_retry,
+    fallback_order,
+    provider_prompt_suffix,
+    resolve_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +226,9 @@ def _invoke_once(provider: str, prompt: str, *, temperature: float, max_tokens: 
     if not config.base_url or not config.api_key:
         raise NoteAIError(f"{provider} 通道没有配置")
     model = build_chat_model(provider, temperature=temperature, max_tokens=max_tokens, timeout_s=timeout_s)  # type: ignore[arg-type]
+    suffix = provider_prompt_suffix(provider)
+    if suffix:
+        prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
     message = model.invoke(prompt)
     text = _content_to_text(getattr(message, "content", ""))
     if not text.strip():
@@ -231,12 +240,16 @@ def _run(prompt: str, *, temperature: float, max_tokens: int, timeout_s: int = 4
     errors: list[str] = []
     for provider in fallback_order():
         try:
-            text, model_name = _invoke_once(
-                provider,
-                prompt,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                timeout_s=timeout_s,
+            text, model_name = call_with_retry(
+                lambda: _invoke_once(
+                    provider,
+                    prompt,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout_s=timeout_s,
+                ),
+                provider=provider,
+                model=f"note:{provider}",
             )
             return text, provider, model_name
         except Exception as exc:  # noqa: BLE001 —— 单个 provider 失败要继续走兜底

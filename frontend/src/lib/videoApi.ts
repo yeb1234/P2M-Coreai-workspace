@@ -1,10 +1,65 @@
 import { API_BASE, resolveApiPath } from './apiBase';
 import { clearSession, getSessionUserId } from './authApi';
 
-type ApiFetchInit = RequestInit & { timeoutMs?: number };
+type ApiFetchInit = RequestInit & { timeoutMs?: number; cacheTtlMs?: number };
 
 // 会话凭证在 httpOnly Cookie 里，JS 读不到；这里只负责带上 Cookie
 const CREDENTIAL_MODE: RequestCredentials = API_BASE ? 'include' : 'same-origin';
+
+/** GET 请求的短 TTL 内存缓存：合并同一页面的重复请求，写操作后统一失效。 */
+const DEFAULT_GET_CACHE_TTL_MS = 2500;
+const GET_CACHE = new Map<string, { expiresAt: number; value: unknown }>();
+const GET_INFLIGHT = new Map<string, Promise<unknown>>();
+let CACHE_EPOCH = 0;
+
+/** 这些路径返回实时状态/随机结果/流式或文件内容，不能走通用 GET 缓存。 */
+const UNCACHEABLE_PATH_PREFIXES = [
+  '/api/auth/',
+  '/api/admin/',
+  '/api/ai-jobs',
+  '/api/ops/',
+  '/api/assistant/chat',
+  '/api/assistant/connection-test',
+  '/api/interview/questions/random',
+  '/api/interview/evaluate',
+  '/api/notes/ai',
+  '/api/learning/paths/generate',
+  '/api/learning/runs/',
+  '/health',
+  '/ready',
+];
+
+export function clearApiCache(): void {
+  CACHE_EPOCH += 1;
+  GET_CACHE.clear();
+  GET_INFLIGHT.clear();
+}
+
+function cloneApiValue<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value;
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value);
+    } catch {
+      /* 含不可克隆对象时退回 JSON 克隆 */
+    }
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function cacheKeyFor(path: string): string {
+  return `${getSessionUserId() ?? 'anon'}:${path}`;
+}
+
+function canUseGetCache(path: string, method: string, init: RequestInit): boolean {
+  if (method !== 'GET') return false;
+  if (init.cache === 'no-store' || init.cache === 'reload') return false;
+  return !UNCACHEABLE_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('p2m:auth-expired', clearApiCache);
+}
 
 /** 后端的密钥掩码占位：GET 返回它，PUT 原样回传表示「这一项没改」。 */
 export const MASKED_SECRET = '__MASKED__';
@@ -47,51 +102,96 @@ function extractErrorMessage(status: number, raw: string): { message: string; co
 }
 
 export async function apiFetch<T>(path: string, init?: ApiFetchInit): Promise<T> {
-  const { timeoutMs = 60000, signal, headers: initHeaders, ...fetchInit } = init ?? {};
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
-  if (signal) {
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener('abort', () => controller.abort(), { once: true });
+  const {
+    timeoutMs = 60000,
+    cacheTtlMs = DEFAULT_GET_CACHE_TTL_MS,
+    signal,
+    headers: initHeaders,
+    ...fetchInit
+  } = init ?? {};
+  const method = (fetchInit.method ?? 'GET').toUpperCase();
+  const useCache = cacheTtlMs > 0 && canUseGetCache(path, method, fetchInit);
+  const key = useCache ? cacheKeyFor(path) : '';
+  // 写操作会推进 epoch；请求在写之前发出、写之后才返回时，不能把旧数据塞回缓存。
+  const cacheEpoch = CACHE_EPOCH;
+
+  if (useCache && key) {
+    const cached = GET_CACHE.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cloneApiValue(cached.value as T);
+    }
+    if (cached) GET_CACHE.delete(key);
+    // 同一页面并发挂载时合并请求；带 AbortSignal 的调用不共享，避免一个页面取消拖垮另一个。
+    const inflight = GET_INFLIGHT.get(key);
+    if (inflight && !signal) return cloneApiValue((await inflight) as T);
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(initHeaders as Record<string, string> | undefined),
-  };
+  const task = (async (): Promise<T> => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
 
-  let res: Response;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(initHeaders as Record<string, string> | undefined),
+    };
+
+    let res: Response;
+    try {
+      res = await fetch(resolveApiPath(path), {
+        ...fetchInit,
+        credentials: CREDENTIAL_MODE,
+        headers,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error(`请求超时（${Math.round(timeoutMs / 1000)}s）：${path}`, { cause: err });
+      throw err;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+
+    if (res.status === 401) {
+      // 会话过期或已被撤销（改密码 / 管理员踢下线），统一回到登录态。
+      // 先带上旧用户 id：authStore 需要在会话标记被删前把旧裸 key 归到旧账号。
+      const expiredUserId = getSessionUserId();
+      window.dispatchEvent(new CustomEvent('p2m:auth-expired', {
+        detail: { userId: expiredUserId },
+      }));
+      clearSession();
+      clearApiCache();
+      throw new ApiError('登录已失效，请重新登录', { status: 401 });
+    }
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      const parsed = extractErrorMessage(res.status, text);
+      throw new ApiError(parsed.message, { status: res.status, code: parsed.code, requestId: parsed.requestId });
+    }
+
+    const data = await res.json() as T;
+    if (method !== 'GET') {
+      // 任何写操作都可能改变列表/详情，统一清空短 TTL 缓存；下一次读取回源。
+      clearApiCache();
+    }
+    return data;
+  })();
+
+  if (!useCache || !key) return task;
+
+  if (!signal) GET_INFLIGHT.set(key, task);
   try {
-    res = await fetch(resolveApiPath(path), {
-      ...fetchInit,
-      credentials: CREDENTIAL_MODE,
-      headers,
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (controller.signal.aborted) throw new Error(`请求超时（${Math.round(timeoutMs / 1000)}s）：${path}`, { cause: err });
-    throw err;
+    const value = await task;
+    if (cacheEpoch === CACHE_EPOCH) {
+      GET_CACHE.set(key, { expiresAt: Date.now() + cacheTtlMs, value: cloneApiValue(value) });
+    }
+    return cloneApiValue(value);
   } finally {
-    window.clearTimeout(timeout);
+    if (GET_INFLIGHT.get(key) === task) GET_INFLIGHT.delete(key);
   }
-
-  if (res.status === 401) {
-    // 会话过期或已被撤销（改密码 / 管理员踢下线），统一回到登录态。
-    // 先带上旧用户 id：authStore 需要在会话标记被删前把旧裸 key 归到旧账号。
-    const expiredUserId = getSessionUserId();
-    window.dispatchEvent(new CustomEvent('p2m:auth-expired', {
-      detail: { userId: expiredUserId },
-    }));
-    clearSession();
-    throw new ApiError('登录已失效，请重新登录', { status: 401 });
-  }
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    const parsed = extractErrorMessage(res.status, text);
-    throw new ApiError(parsed.message, { status: res.status, code: parsed.code, requestId: parsed.requestId });
-  }
-  return res.json();
 }
 
 // ── Types ──
@@ -341,6 +441,23 @@ export interface AssistantRuntimeSettingsDto {
   external_api_key: string;
   external_model: string;
   llm_usage_policy: LlmUsagePolicy;
+  // 本地 / 外部各自的超时、重试与提示，设置页可以分开微调。
+  local_timeout_s: number;
+  external_timeout_s: number;
+  local_max_attempts: number;
+  external_max_attempts: number;
+  local_retry_base_delay_s: number;
+  external_retry_base_delay_s: number;
+  local_retry_max_delay_s: number;
+  external_retry_max_delay_s: number;
+  local_no_reasoning: boolean;
+  external_no_reasoning: boolean;
+  local_prompt_suffix: string;
+  external_prompt_suffix: string;
+  local_error_hint: string;
+  external_error_hint: string;
+  local_degraded_notice: string;
+  external_degraded_notice: string;
 }
 
 export interface PlaylistItem {
@@ -515,8 +632,10 @@ export type ChatStreamEvent =
       provider?: string;
       /** 主通道失败、切到备用时，这里是失败的那家。空/缺省表示没降级。 */
       degraded_from?: string;
+      /** 设置页给目标通道写的降级提示；为空时前端用默认文案。 */
+      degraded_notice?: string;
     }
-  | { type: 'error'; message: string; provider?: string; degraded_from?: string };
+  | { type: 'error'; message: string; provider?: string; degraded_from?: string; degraded_notice?: string };
 
 /**
  * 流式对话（SSE over POST）。
@@ -611,10 +730,24 @@ export async function fetchAssistantModels(baseUrl: string, apiKey = ''): Promis
 }
 
 /** 当前实际生效的 LLM 配置（不含密钥），用于保存后自检。 */
+export interface AssistantLlmHealthItem {
+  provider?: string;
+  base_url: string;
+  model: string;
+  configured: boolean;
+  thinking?: boolean;
+  timeout_s?: number;
+  max_attempts?: number;
+  retry_base_delay_s?: number;
+  retry_max_delay_s?: number;
+  no_reasoning?: boolean;
+  degraded_notice?: string;
+}
+
 export interface AssistantLlmHealth {
   policy: LlmUsagePolicy;
-  external: { base_url: string; model: string; configured: boolean };
-  local: { base_url: string; model: string; configured: boolean };
+  external: AssistantLlmHealthItem;
+  local: AssistantLlmHealthItem;
 }
 
 export async function fetchAssistantLlmHealth(): Promise<AssistantLlmHealth> {

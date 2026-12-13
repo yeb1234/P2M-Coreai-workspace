@@ -1,12 +1,12 @@
 """对话 Agent 运行时（LangGraph ReAct）。
 
-上下文装配顺序（少一层都会让回答变傻）：
-1. 固定人设与行为准则
-2. 学习者画像（真实观看数据，不是编的）
-3. 长期记忆（目标/偏好/约束）
-4. 会话摘要（更早的对话压缩）
-5. 最近若干轮原文
-6. 当前问题
+上下文装配顺序按 DeepSeek 前缀缓存优化（稳定内容在前，易变内容在后）：
+1. 固定人设、个人动作工具契约、当前意图策略
+2. 用户自定义要求
+3. 学习者画像、用户档案、长期记忆、当前学习路径
+4. 当前页面上下文
+5. 会话摘要、最近若干轮原文
+6. 本轮用户输入（当前时间只附在这一条上，不进入历史；其后是本轮问题）
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from app.agents.write_guard import (
     clear_write_grants,
     grant_write,
 )
+from app.core import tracing
 from app.database import SessionLocal, settings
 from app.models import AgentRun, Video
 from app.services.learning_context import active_path_text
@@ -48,11 +49,14 @@ from app.services.agent_actions import actions_for_run
 from app.services.llm import (
     ERR_UNKNOWN,
     build_chat_model,
+    call_with_retry,
     classify_llm_error,
     describe_llm_error,
     fallback_order,
+    provider_degraded_notice,
+    provider_prompt_suffix,
 )
-from app.services.memory import load_conversation, memory_text
+from app.services.memory import COMPRESS_THRESHOLD, load_conversation, memory_text
 from app.services.profile import get_profile_data, profile_summary_text
 from app.utils.files import unique_suffix
 
@@ -175,7 +179,10 @@ class AgentContext:
     # 保存工具需要全文，所以单独放在请求体并在工具层用 ContextVar 取。
     note_context: dict[str, str] | None = None
     system_prompt_extra: str = ""
-    history_limit: int = 10
+    # 必须和 COMPRESS_THRESHOLD 对齐：只要还没触发压缩，就把窗口内的消息
+    # 全部读回；否则第 11 条开始旧消息被截断、又没进摘要，模型会莫名失忆，
+    # DeepSeek 的前缀缓存也会因为每轮窗口右移而持续 miss。
+    history_limit: int = COMPRESS_THRESHOLD
     # 前端 detectIntent() 识别的意图 id。用来决定要不要生成「相关片段」卡片 ——
     # 不是每个意图都该推荐视频（见 _needs_video_references）。
     intent: str | None = None
@@ -231,6 +238,21 @@ def _needs_video_references(intent: str | None, message: str = "") -> bool:
     return False
 
 
+# 相关视频卡片的最低相关度。面试题 / 概念题经常能召回到「沾边但没讲」
+# 的片段；如果只按 top-k 截断，模型正文说「库里没有真正讲这道题的内容」，
+# 下面却挂 5 张 0.03 分的卡，用户会直接怀疑检索坏了。宁可少给。
+_MIN_VIDEO_REFERENCE_SCORE = 0.2
+
+
+def _video_relevance(hit) -> float:
+    return max(
+        hit.vector_score or 0.0,
+        hit.lexical_score or 0.0,
+        getattr(hit, "meta_score", None) or 0.0,
+        getattr(hit, "rerank_score", None) or 0.0,
+    )
+
+
 def _tools_for_intent(intent: str | None, user_id: int | None = None):
     """兼容旧调用：返回该意图对应的 governed tool 列表。
 
@@ -248,6 +270,9 @@ class AgentResult:
     steps: list[dict] = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
+    # DeepSeek 上下文缓存命中情况；非 DeepSeek 通道通常为 0。
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
     latency_ms: int = 0
     # 实际用的通道，以及「是不是从备用通道救回来的」
     provider: str = ""
@@ -480,6 +505,61 @@ def build_system_prompt(ctx: AgentContext) -> str:
     """拼装系统提示词。任何一段取不到都跳过，不影响对话。"""
     parts = [LITE_BASE_PROMPT if settings.is_lite else BASE_PROMPT]
 
+    # ── 稳定前缀：任何请求都不会变的内容必须放在最前面 ──
+    # DeepSeek 的上下文缓存从第 0 个 token 开始做完整前缀匹配；把工具契约
+    # 放在「当前时间 / 页面上下文」之后，时间每变一分钟就会把后面整段打掉。
+    # 这里先放跨请求稳定的工具契约，再放用户自定义要求与画像。
+    parts.append(
+        "## 个人动作工具（任何意图下都可调用）\n"
+        "- 保存笔记：save_note；总结后保存：summarize_and_save_note；\n"
+        "- 安排日历：create_calendar_event；创建待办：create_todo。\n"
+        "- 用户明确要求执行时，直接调用对应工具，不要先用 ask_user 问「要不要」；\n"
+        "  运行时会在真正写入前弹出确认卡，用户确认后才落库。\n"
+        "- 创建 Todo 时同时给 pomodoro_rounds：按任务内容估 1–8 个番茄，\n"
+        "  只是截止日期落在某一天并不等于要占满 24 小时，不要因此默认成 8 个。\n"
+        "- 一次只执行一个写动作，不要把同一个计划拆成多个笔记、多个日程或多个 Todo。\n"
+        "  Todo 只创建一个汇总大块，把步骤写进同一个 content，不拆碎项。\n"
+        "- 没有真正调用工具时，绝对不要声称「确认卡已弹出」「已保存」「已加入日历」\n"
+        "  或「已创建 Todo」。只有工具返回了成功结果，才能说已经写入。\n"
+        "- 用户说「可以 / 好 / 行」承接上一轮保存/排期建议时，按上一轮的具体对象执行，\n"
+        "  不要把确认卡当成已经发生过的事实。\n"
+        "- 承接上一轮「保存这份清单/这段回答」时，把要保存的正文完整写进 content；\n"
+        "  只传标题不传正文，工具会在确认后报「没有可保存的内容」。"
+    )
+
+    # 意图策略也是跨请求稳定的：同一意图下不要因为画像/页面变化就丢掉它。
+    if ctx.intent == _QUESTION_ANSWER_INTENT:
+        parts.append(
+            "## 本轮意图：问题解答（优先于上面的检索分流）\n"
+            "用户问的是具体的代码/技术概念，不是让你找站内视频。\n"
+            "- 直接依据通用知识与最小可验证示例回答，先把概念讲清楚；\n"
+            "- 不调用任何工具，不声称「视频库里讲过」，不编造视频标题或时间点；\n"
+            "- 站内视频只作为回答后的延伸推荐。若回答已经完整，结尾用一句话自然引导："
+            "「如果你想更系统地看，我可以按这个方向给你推荐站内相关视频。」"
+        )
+
+    if ctx.intent == _INTERVIEW_INTENT:
+        parts.append(
+            "## 本轮意图：面试题讲解（当前页面是面试题库）\n"
+            "先读「当前页面上下文」里的当前标签、题号、题干、评分点和追问。\n"
+            "- 用户说「这题 / 继续 / 展开 / 再讲讲 / 标准答案」时，默认指当前题号，"
+            "不要反问是哪一道；先给答题骨架，再展开关键点和易错点。\n"
+            "- 页面上下文只有题目开头，需要完整参考答案时调用 get_interview_question；"
+            "用户提到另一道题，也先用它按题号/标题取题。\n"
+            "- 用户要同类题、下一题、按分组/题型练：调用 search_interview_questions。\n"
+            "- 用户问原理、争议、版本演进、设计取舍：调用 search_interview_knowledge，"
+            "并保留文章标题与来源链接。\n"
+            "- 视频推荐只在用户明确说「视频 / 课程 / 相关视频 / 推荐视频」时做："
+            "调用 search_videos；需要核对某门课的时长/摘要时再用 get_video_summary。"
+            "正文必须写《视频标题》和 mm:ss，找不到就如实说，不要拿无关课程凑数。"
+            "不要用 search_video_titles 搜「ReAct」这类词，它会把前端 React 课也带进来。\n"
+            "- 当前标签对应的功能：题库/项目题 → 题目讲解与同类题；模拟面试 → 按评分点"
+            "给追问和追问方向；知识库 → 先检索专题；原书 → 引用书页。"
+            "用户问「这个页面还能做什么」时，只按当前标签回答，不要编造不存在的页面功能。\n"
+            "- 不要直接粘贴整篇参考答案；先给结论/骨架，再给 3-5 个关键点，"
+            "最后给 1-2 个面试官可能追问的问题。"
+        )
+
     if ctx.system_prompt_extra.strip():
         parts.append(f"## 用户自定义要求\n{ctx.system_prompt_extra.strip()}")
 
@@ -548,37 +628,6 @@ def build_system_prompt(ctx: AgentContext) -> str:
     finally:
         db.close()
 
-    if ctx.page_context.strip():
-        parts.append(f"## 当前页面上下文\n{ctx.page_context.strip()[:2200]}")
-
-    # 日期要显式给模型：模型本身不知道「今天」是哪天，安排日历/ Todo 时会算错。
-    now = datetime.now()
-    parts.append(
-        "## 当前时间\n"
-        f"{now.strftime('%Y-%m-%d %H:%M')}（Asia/Shanghai）\n"
-        "安排日历或 Todo 时以这个时间为基准；日期写成 YYYY-MM-DD，时间写成 HH:MM。"
-    )
-
-    # 个人动作工具在所有意图下都可用，但必须把「写」和「说」分开。
-    # 这里专门堵住历史问题：模型没调工具，却在回答里说「确认卡应该弹出来了」。
-    parts.append(
-        "## 个人动作工具（任何意图下都可调用）\n"
-        "- 保存笔记：save_note；总结后保存：summarize_and_save_note；\n"
-        "- 安排日历：create_calendar_event；创建待办：create_todo。\n"
-        "- 用户明确要求执行时，直接调用对应工具，不要先用 ask_user 问「要不要」；\n"
-        "  运行时会在真正写入前弹出确认卡，用户确认后才落库。\n"
-        "- 创建 Todo 时同时给 pomodoro_rounds：按任务内容估 1–8 个番茄，\n"
-        "  只是截止日期落在某一天并不等于要占满 24 小时，不要因此默认成 8 个。\n"
-        "- 一次只执行一个写动作，不要把同一个计划拆成多个笔记、多个日程或多个 Todo。\n"
-        "  Todo 只创建一个汇总大块，把步骤写进同一个 content，不拆碎项。\n"
-        "- 没有真正调用工具时，绝对不要声称「确认卡已弹出」「已保存」「已加入日历」\n"
-        "  或「已创建 Todo」。只有工具返回了成功结果，才能说已经写入。\n"
-        "- 用户说「可以 / 好 / 行」承接上一轮保存/排期建议时，按上一轮的具体对象执行，\n"
-        "  不要把确认卡当成已经发生过的事实。\n"
-        "- 承接上一轮「保存这份清单/这段回答」时，把要保存的正文完整写进 content；\n"
-        "  只传标题不传正文，工具会在确认后报「没有可保存的内容」。"
-    )
-
     if ctx.intent == "note-save" and ctx.note_context and ctx.note_context.get("markdown"):
         title = ctx.note_context.get("title") or "未命名笔记"
         length = len(ctx.note_context.get("markdown") or "")
@@ -600,39 +649,33 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "如果用户既没给正文也没说要保存什么，先让用户提供内容，不要空调用。"
         )
 
-    if ctx.intent == _QUESTION_ANSWER_INTENT:
+    # ── 易变后缀：页面上下文放最后 ──
+    # DeepSeek 只匹配从 token 0 开始的前缀，且按「缓存前缀单元」整段命中；
+    # 页面一变，后面的内容就不该再影响前面的静态工具契约与意图说明。
+    if ctx.page_context.strip():
         parts.append(
-            "## 本轮意图：问题解答（优先于上面的检索分流）\n"
-            "用户问的是具体的代码/技术概念，不是让你找站内视频。\n"
-            "- 直接依据通用知识与最小可验证示例回答，先把概念讲清楚；\n"
-            "- 不调用任何工具，不声称「视频库里讲过」，不编造视频标题或时间点；\n"
-            "- 站内视频只作为回答后的延伸推荐。若回答已经完整，结尾用一句话自然引导："
-            "「如果你想更系统地看，我可以按这个方向给你推荐站内相关视频。」"
-        )
-
-    if ctx.intent == _INTERVIEW_INTENT:
-        parts.append(
-            "## 本轮意图：面试题讲解（当前页面是面试题库）\n"
-            "先读「当前页面上下文」里的当前标签、题号、题干、评分点和追问。\n"
-            "- 用户说「这题 / 继续 / 展开 / 再讲讲 / 标准答案」时，默认指当前题号，"
-            "不要反问是哪一道；先给答题骨架，再展开关键点和易错点。\n"
-            "- 页面上下文只有题目开头，需要完整参考答案时调用 get_interview_question；"
-            "用户提到另一道题，也先用它按题号/标题取题。\n"
-            "- 用户要同类题、下一题、按分组/题型练：调用 search_interview_questions。\n"
-            "- 用户问原理、争议、版本演进、设计取舍：调用 search_interview_knowledge，"
-            "并保留文章标题与来源链接。\n"
-            "- 视频推荐只在用户明确说「视频 / 课程 / 相关视频 / 推荐视频」时做："
-            "调用 search_videos；需要核对某门课的时长/摘要时再用 get_video_summary。"
-            "正文必须写《视频标题》和 mm:ss，找不到就如实说，不要拿无关课程凑数。"
-            "不要用 search_video_titles 搜「ReAct」这类词，它会把前端 React 课也带进来。\n"
-            "- 当前标签对应的功能：题库/项目题 → 题目讲解与同类题；模拟面试 → 按评分点"
-            "给追问和追问方向；知识库 → 先检索专题；原书 → 引用书页。"
-            "用户问「这个页面还能做什么」时，只按当前标签回答，不要编造不存在的页面功能。\n"
-            "- 不要直接粘贴整篇参考答案；先给结论/骨架，再给 3-5 个关键点，"
-            "最后给 1-2 个面试官可能追问的问题。"
+            "## 当前页面上下文（本轮优先级最高；与历史回答冲突时，以本轮页面状态为准，"
+            "不要沿用上一轮“没有页码/没有打开题目”的旧结论）\n"
+            f"{ctx.page_context.strip()[:2200]}"
         )
 
     return "\n\n".join(parts)
+
+
+def _with_turn_time(message: str) -> str:
+    """把精确到分钟的当前时间附在本轮用户输入上，而不是塞进 system。
+
+    system 前缀一旦带分钟级时间，每分钟都会把后面的会话历史一起打掉；
+    附在用户消息上，system 与历史在跨分钟请求里仍可保持完整前缀。
+    这条消息只在调用模型时使用，写库仍保存原始 message，历史回放不会重复时间。
+    """
+    now = datetime.now()
+    return (
+        "## 当前时间\n"
+        f"{now.strftime('%Y-%m-%d %H:%M')}（Asia/Shanghai）\n"
+        "安排日历或 Todo 时以这个时间为基准；日期写成 YYYY-MM-DD，时间写成 HH:MM。\n\n"
+        f"## 用户问题\n{message}"
+    )
 
 
 def _build_history(ctx: AgentContext) -> list[dict]:
@@ -690,6 +733,76 @@ def _usage_of(messages: list) -> tuple[int, int]:
     return tokens_in, tokens_out
 
 
+def _as_token_count(value) -> int:
+    try:
+        return max(int(value or 0), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _cache_usage_of(messages: list) -> tuple[int, int]:
+    """从模型返回里读 DeepSeek 的缓存命中/未命中 token。
+
+    DeepSeek 的 OpenAI 兼容响应把字段放在 `usage.prompt_cache_hit_tokens` /
+    `prompt_cache_miss_tokens`；LangChain 通常把它们塞进
+    `AIMessage.response_metadata['token_usage']`，不同版本也可能只暴露等价字段
+    `prompt_tokens_details.cached_tokens`。这里按优先级读取，绝不重复累加：
+
+    1. 原始 token_usage 的 hit/miss（DeepSeek 原生字段）
+    2. token_usage 的 cached_tokens（等价值）
+    3. usage_metadata.input_token_details.cache_read（LangChain 通用字段）
+    4. 都没有时，把 input_tokens 全部当作 miss
+
+    返回 `(hit_tokens, miss_tokens)`；没有 usage 的消息直接跳过。
+    """
+    hit_tokens = miss_tokens = 0
+
+    for message in messages:
+        usage = getattr(message, "usage_metadata", None) or {}
+        if not isinstance(usage, dict):
+            usage = {}
+        input_tokens = _as_token_count(usage.get("input_tokens"))
+
+        response_metadata = getattr(message, "response_metadata", None) or {}
+        if not isinstance(response_metadata, dict):
+            response_metadata = {}
+        token_usage = response_metadata.get("token_usage") or response_metadata.get("usage") or {}
+        if not isinstance(token_usage, dict):
+            token_usage = {}
+
+        raw_hit = _as_token_count(token_usage.get("prompt_cache_hit_tokens"))
+        raw_miss = _as_token_count(token_usage.get("prompt_cache_miss_tokens"))
+        if not raw_hit:
+            details = token_usage.get("prompt_tokens_details") or {}
+            if isinstance(details, dict):
+                raw_hit = _as_token_count(details.get("cached_tokens"))
+        if raw_hit or raw_miss:
+            if not raw_miss and raw_hit and input_tokens:
+                raw_miss = max(input_tokens - raw_hit, 0)
+            hit_tokens += raw_hit
+            miss_tokens += raw_miss
+            continue
+
+        details = usage.get("input_token_details") or {}
+        cache_read = (
+            _as_token_count(details.get("cache_read"))
+            if isinstance(details, dict)
+            else 0
+        )
+        if cache_read:
+            hit_tokens += cache_read
+            miss_tokens += max(input_tokens - cache_read, 0)
+        else:
+            miss_tokens += input_tokens
+
+    return hit_tokens, miss_tokens
+
+
+def _cache_hit_rate(hit_tokens: int, miss_tokens: int) -> float:
+    total = hit_tokens + miss_tokens
+    return round(hit_tokens / total, 4) if total else 0.0
+
+
 def _log_channel_failure(provider: str, exc: Exception, *, channel: str) -> None:
     logger.warning(
         "对话通道 %s 失败（%s），准备切备用：%s",
@@ -722,12 +835,29 @@ def _invoke_with_fallback(
     last_exc: Exception | None = None
     active_tools = tools if tools is not None else []
     for index, provider in enumerate(order):
-        try:
+        # 每条通道可以有自己的「提示词追加」：本地模型可以要求更短、更直接，
+        # 外部模型可以要求更完整的引用。设置页保存后下一轮立即生效。
+        suffix = provider_prompt_suffix(provider)
+        prompt_for_provider = (
+            f"{system_prompt}\n\n## 当前通道补充要求\n{suffix}" if suffix else system_prompt
+        )
+
+        def run_provider() -> object:
             model = build_chat_model(provider, temperature=0.3)
-            agent = create_react_agent(model, active_tools, prompt=system_prompt)
-            result = agent.invoke(
+            agent = create_react_agent(model, active_tools, prompt=prompt_for_provider)
+            return agent.invoke(
                 {"messages": messages},
-                config={"recursion_limit": 12},  # 防止工具调用死循环
+                # Langfuse handler 挂在这里，LangGraph 内部的 LLM/工具调用
+                # 都会成为同一条 trace 的子树；关闭时 with_callbacks 原样返回。
+                config=tracing.with_callbacks({"recursion_limit": 12}),
+            )
+
+        try:
+            # 重试参数按 provider 从设置页读取；本地默认 2 次、外部默认 3 次。
+            # 同步只读接口没有写副作用，重跑整轮是安全的。
+            result = call_with_retry(
+                run_provider,
+                provider=provider,
             )
             return result, provider, (order[0] if index > 0 else None)
         except Exception as exc:  # noqa: BLE001
@@ -739,6 +869,38 @@ def _invoke_with_fallback(
 
 
 def run_chat(ctx: AgentContext, message: str) -> AgentResult:
+    """同步执行一次对话；整轮包成一条 Langfuse trace。"""
+    with tracing.chat_scope(
+        user_id=ctx.user_id,
+        session_id=ctx.session_id,
+        intent=ctx.intent,
+        message=message,
+        channel="chat.sync",
+    ) as observation:
+        result = _run_chat_impl(ctx, message)
+        try:
+            observation.update(
+                output={
+                    "answer": result.answer[:2000],
+                    "run_id": result.run_id,
+                    "provider": result.provider,
+                    "tokens_in": result.tokens_in,
+                    "tokens_out": result.tokens_out,
+                    "cache_hit_tokens": result.cache_hit_tokens,
+                    "cache_miss_tokens": result.cache_miss_tokens,
+                    "cache_hit_rate": _cache_hit_rate(
+                        result.cache_hit_tokens, result.cache_miss_tokens
+                    ),
+                    "latency_ms": result.latency_ms,
+                    "degraded_from": result.degraded_from,
+                }
+            )
+        except Exception:  # 观测失败不影响对话
+            pass
+        return result
+
+
+def _run_chat_impl(ctx: AgentContext, message: str) -> AgentResult:
     """同步执行一次对话（含工具调用）。"""
     started = time.perf_counter()
     run_id = unique_suffix()
@@ -775,12 +937,17 @@ def run_chat(ctx: AgentContext, message: str) -> AgentResult:
         },
     )
 
-    # 先按兜底方案决定第一顺位，AgentRun 里记的就是这个
+    # 先按兜底方案决定第一顺位，AgentRun 里记的就是这个。
+    # 这里只用于记录模型名；某条通道没配好（例如外部缺 Key）不能拦住整轮兜底，
+    # 真正的失败与切换交给 _invoke_with_fallback。
     order = fallback_order()
-    model = build_chat_model(order[0], temperature=0.3)
+    try:
+        model = build_chat_model(order[0], temperature=0.3)
+    except Exception:  # noqa: BLE001
+        model = None
 
     messages: list[dict] = list(history)
-    messages.append({"role": "user", "content": message})
+    messages.append({"role": "user", "content": _with_turn_time(message)})
 
     db = SessionLocal()
     try:
@@ -812,6 +979,7 @@ def run_chat(ctx: AgentContext, message: str) -> AgentResult:
 
         steps = _extract_steps(out_messages)
         tokens_in, tokens_out = _usage_of(out_messages)
+        cache_hit_tokens, cache_miss_tokens = _cache_usage_of(out_messages)
         latency_ms = round((time.perf_counter() - started) * 1000)
 
         run = db.query(AgentRun).filter(AgentRun.id == run_id).first()
@@ -824,6 +992,19 @@ def run_chat(ctx: AgentContext, message: str) -> AgentResult:
             run.latency_ms = latency_ms
             db.commit()
 
+        if cache_hit_tokens or cache_miss_tokens:
+            logger.info(
+                "deepseek_cache_usage",
+                extra={
+                    "extra_fields": {
+                        "provider": used_provider,
+                        "hit_tokens": cache_hit_tokens,
+                        "miss_tokens": cache_miss_tokens,
+                        "hit_rate": _cache_hit_rate(cache_hit_tokens, cache_miss_tokens),
+                    }
+                },
+            )
+
         if answer and ctx.user_id is not None:
             _schedule_memory_extract(ctx, message, answer)
 
@@ -834,6 +1015,8 @@ def run_chat(ctx: AgentContext, message: str) -> AgentResult:
             steps=steps,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
+            cache_hit_tokens=cache_hit_tokens,
+            cache_miss_tokens=cache_miss_tokens,
             latency_ms=latency_ms,
             provider=used_provider,
             degraded_from=degraded_from,
@@ -988,6 +1171,33 @@ async def stream_chat(
     run_id: str | None = None,
     original_message: str | None = None,
 ):
+    """流式入口：trace 覆盖整个异步生成器生命周期（含 HITL 续跑）。"""
+    traced_message = original_message if resume else message
+    with tracing.chat_scope(
+        user_id=ctx.user_id,
+        session_id=ctx.session_id,
+        intent=ctx.intent,
+        message=traced_message if isinstance(traced_message, str) else None,
+        channel="chat.stream",
+    ):
+        async for event in _stream_chat_impl(
+            ctx,
+            message,
+            resume=resume,
+            run_id=run_id,
+            original_message=original_message,
+        ):
+            yield event
+
+
+async def _stream_chat_impl(
+    ctx: AgentContext,
+    message: str,
+    *,
+    resume: dict | None = None,
+    run_id: str | None = None,
+    original_message: str | None = None,
+):
     """异步流式执行，yield SSE 事件字典。
 
     事件类型：token / tool_start / tool_end / interrupt / done / error
@@ -1044,14 +1254,30 @@ async def stream_chat(
                 yield event
             return
 
-    model = build_chat_model(order[0], temperature=0.3, streaming=True)
+    # 先给每条通道建一次模型：哪条缺配置就跳过哪条，别让「外部没填 Key」
+    # 在 SSE 建立前或 provider 循环第一轮直接抛出去，导致本地兜底根本没机会跑。
+    provider_models: dict[str, object] = {}
+    last_model_exc: Exception | None = None
+    for candidate in order:
+        try:
+            provider_models[candidate] = build_chat_model(
+                candidate, temperature=0.3, streaming=True
+            )
+        except Exception as exc:  # noqa: BLE001
+            last_model_exc = exc
+            _log_channel_failure(candidate, exc, channel="stream")
+    if not provider_models:
+        assert last_model_exc is not None
+        raise last_model_exc
+    model = provider_models.get(order[0]) or next(iter(provider_models.values()), None)
 
     messages: list[dict] = list(history)
     if not resume:
-        messages.append({"role": "user", "content": message})
+        messages.append({"role": "user", "content": _with_turn_time(message)})
 
     collected: list[str] = []
     steps: list[dict] = []
+    cache_hit_tokens = cache_miss_tokens = 0
     used_provider = order[0]
     degraded_from: str | None = None
 
@@ -1090,21 +1316,31 @@ async def stream_chat(
 
     try:
         for index, provider in enumerate(order):
-            model = build_chat_model(provider, temperature=0.3, streaming=True)
+            model = provider_models.get(provider)
+            if model is None:
+                # 该通道连模型对象都没建起来（缺 Key / 缺地址），
+                # 已在上面记录过失败，直接看下一条。
+                continue
+            suffix = provider_prompt_suffix(provider)
+            prompt_for_provider = (
+                f"{system_prompt}\n\n## 当前通道补充要求\n{suffix}" if suffix else system_prompt
+            )
             agent = create_react_agent(
                 model,
                 [*toolset.tools, ask_user],
-                prompt=system_prompt,
+                prompt=prompt_for_provider,
                 checkpointer=_HITL_CHECKPOINTER,
                 post_model_hook=_write_confirmation_hook,
             )
             try:
                 async for mode, payload in agent.astream(
                     graph_input,
-                    config={
-                        "recursion_limit": 12,
-                        "configurable": {"thread_id": run_id},
-                    },
+                    config=tracing.with_callbacks(
+                        {
+                            "recursion_limit": 12,
+                            "configurable": {"thread_id": run_id},
+                        }
+                    ),
                     stream_mode=["messages", "updates"],
                 ):
                     if mode == "messages":
@@ -1113,6 +1349,9 @@ async def stream_chat(
                             continue
                         if not isinstance(chunk, (AIMessage, AIMessageChunk)):
                             continue
+                        chunk_hit, chunk_miss = _cache_usage_of([chunk])
+                        cache_hit_tokens += chunk_hit
+                        cache_miss_tokens += chunk_miss
                         text = getattr(chunk, "content", "")
                         if isinstance(text, str) and text:
                             collected.append(text)
@@ -1297,6 +1536,20 @@ async def stream_chat(
         answer = "".join(collected).strip()
         latency_ms = round((time.perf_counter() - started) * 1000)
 
+        if cache_hit_tokens or cache_miss_tokens:
+            logger.info(
+                "deepseek_cache_usage",
+                extra={
+                    "extra_fields": {
+                        "provider": used_provider,
+                        "channel": "stream",
+                        "hit_tokens": cache_hit_tokens,
+                        "miss_tokens": cache_miss_tokens,
+                        "hit_rate": _cache_hit_rate(cache_hit_tokens, cache_miss_tokens),
+                    }
+                },
+            )
+
         # 补一次轻量检索作为「引用卡片」数据源。
         # 走工具轨迹解析太脆弱（返回的是给人读的格式化文本），
         # 这里多花约 30ms 换前端可直接跳转的结构化片段。
@@ -1359,11 +1612,18 @@ async def stream_chat(
 
                     # 正文点名的排前面，其余按相关度补位；最多 5 张卡，
                     # 再多用户点不过来，还挤压正文。
+                    # 先过滤低相关命中：正文明确说“没有相关内容”时，
+                    # 不能再用 0.03 分的片段凑卡片。
+                    candidates = [
+                        hit
+                        for hit in traced[:12]
+                        if _hit_cited(hit) or _video_relevance(hit) >= _MIN_VIDEO_REFERENCE_SCORE
+                    ]
                     picked = sorted(
-                        traced[:12],
+                        candidates,
                         key=lambda h: (
                             1 if _hit_cited(h) else 0,
-                            h.vector_score or 0,
+                            _video_relevance(h),
                             h.score or 0,
                         ),
                         reverse=True,
@@ -1373,7 +1633,9 @@ async def stream_chat(
                     ref_result = hybrid_search(retrieval_query, top_k=6, candidate_k=30, use_rerank=True)
                     # 只保留真正相关的片段：低于 0.5 的多是「词面沾边」，点了也是浪费时间
                     strong = [h for h in ref_result["hits"] if (h.vector_score or 0) >= 0.5]
-                    picked = strong[:5] if strong else ref_result["hits"][:3]
+                    # 没有强相关结果就不硬塞低分片段：正文已经说“没有”
+                    # 时，下面再挂卡片会自相矛盾。
+                    picked = strong[:5]
                     # 显式按相关度降序，不依赖上游顺序。
                     #
                     # 前端「相关片段」是按数组顺序从上往下渲染的，用户扫这个列表
@@ -1489,6 +1751,12 @@ async def stream_chat(
             # 前端据此提示「已降级到本地 LLM」：变慢/变差时用户能知道原因
             "provider": used_provider,
             "degraded_from": degraded_from,
+            "degraded_notice": (
+                provider_degraded_notice(used_provider) if degraded_from else ""
+            ),
+            "cache_hit_tokens": cache_hit_tokens,
+            "cache_miss_tokens": cache_miss_tokens,
+            "cache_hit_rate": _cache_hit_rate(cache_hit_tokens, cache_miss_tokens),
         }
     except Exception as exc:
         logger.exception("流式对话失败")

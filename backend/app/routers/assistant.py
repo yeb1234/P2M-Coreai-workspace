@@ -545,14 +545,8 @@ def assistant_llm_health(_admin: User = Depends(require_admin)):
     runtime = load_assistant_runtime_settings()
     return {
         "policy": runtime.get("llm_usage_policy"),
-        "external": llm_health(),
-        "local": {
-            "base_url": runtime.get("local_base_url") or "",
-            "model": runtime.get("local_model") or "",
-            "configured": bool(
-                runtime.get("local_base_url") and runtime.get("local_model")
-            ),
-        },
+        "external": llm_health("external"),
+        "local": llm_health("local"),
     }
 
 

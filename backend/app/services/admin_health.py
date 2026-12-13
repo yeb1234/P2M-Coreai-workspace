@@ -158,7 +158,7 @@ def _lite_backend_health() -> dict:
         checks.append(health_item(
             "LLM 配置",
             configured,
-            "外部模型配置完整" if configured else "外部模型缺少 API Key / Base URL / Model",
+            "当前主通道配置完整" if configured else "当前主通道缺少 API Key / Base URL / Model",
             {
                 "provider": llm.get("provider"),
                 "model": llm.get("model"),

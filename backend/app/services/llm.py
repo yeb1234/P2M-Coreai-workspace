@@ -1,9 +1,9 @@
 """LLM 工厂（LangChain ChatOpenAI 封装）+ provider 级限流 / 退避 / 降级。
 
 两条通道：
-- external: discovery-api 的 deepseek-v4.1-flash-1017，通过 extra_body 关掉思考链
-  （实测 0.4s vs 默认 57s，差 140 倍），支持 tools 与 structured outputs
-- local: 本机 LM Studio 的 OpenAI 兼容端点，离线兜底
+- external: DeepSeek 官方 deepseek-flash（V4.1 Flash），通过 extra_body 显式关闭思考链，
+  并发送 reasoning_effort=none；支持 tools 与 structured outputs
+- local: 本机 LM Studio 的 OpenAI 兼容端点，仅在策略允许时兜底
 
 为什么用 extra_body 而不是 model_kwargs：后者会被当成顶层参数直接传给
 Completions.create，实测抛 TypeError。
@@ -182,7 +182,7 @@ def _host_of(base_url: str) -> str:
         return ""
 
 
-def describe_llm_error(
+def _describe_llm_error_base(
     exc: BaseException,
     *,
     provider: Provider | str | None = None,
@@ -252,6 +252,125 @@ def describe_llm_error(
 
     detail = " ".join((str(exc) or "").split())[:120] or type(exc).__name__
     return f"调用{call_target}失败：{detail}"
+
+
+def describe_llm_error(
+    exc: BaseException,
+    *,
+    provider: Provider | str | None = None,
+    base_url: str = "",
+    model: str = "",
+    hint: str = "",
+) -> str:
+    """在通用错误文案后追加当前通道的自定义提示。
+
+    设置页允许本地 / 外部分别写「报错追加提示」，例如本地写「先确认 LM Studio
+    已加载模型」，外部写「检查 DeepSeek 余额」。这里统一拼一次，所有调用方
+    都能受益，不必各自复制文案。
+    """
+    # 路由层通常不知道是哪个通道挂的；按当前策略的第一顺位补一个，
+    # 这样「外部缺 Key」不会被误报成「缺接口地址」。
+    if provider is None:
+        try:
+            provider = fallback_order()[0]
+        except Exception:  # noqa: BLE001
+            pass
+    # 调用方通常只传 provider；这里补一次配置，避免把「缺 Key」误报成「缺接口地址」。
+    if provider in ("local", "external") and (not base_url or not model):
+        try:
+            config = resolve_config(str(provider))
+            base_url = base_url or config.base_url
+            model = model or config.model
+        except Exception:  # noqa: BLE001 —— 配置读不到时仍给出通用文案
+            pass
+    message = _describe_llm_error_base(
+        exc, provider=provider, base_url=base_url, model=model
+    )
+    custom = (hint or "").strip()
+    if not custom and provider in ("local", "external"):
+        custom = provider_error_hint(str(provider)).strip()
+    return f"{message} {custom}".strip() if custom else message
+
+
+# ── 两条通道各自的运行参数 ──
+
+
+@dataclass(frozen=True)
+class ProviderRuntime:
+    timeout_s: int
+    max_attempts: int
+    retry_base_delay_s: float
+    retry_max_delay_s: float
+    no_reasoning: bool
+    prompt_suffix: str
+    error_hint: str
+    degraded_notice: str
+
+
+def provider_runtime(provider: Provider | str) -> ProviderRuntime:
+    """从数据库设置读取某条通道的运行参数，环境变量兜底。
+
+    设置页还没保存过新字段时，`admin_settings` 会按环境变量补默认值，
+    所以这里不需要再写一套默认值。
+    """
+    name = "local" if str(provider) == "local" else "external"
+    try:
+        from app.services.admin_settings import load_assistant_runtime_settings
+
+        data = load_assistant_runtime_settings()
+    except Exception:  # noqa: BLE001 —— 设置表坏了不能让调用本身挂掉
+        data = {}
+    if name == "local":
+        return ProviderRuntime(
+            timeout_s=max(1, int(data.get("local_timeout_s") or 180)),
+            max_attempts=max(1, min(5, int(data.get("local_max_attempts") or 2))),
+            retry_base_delay_s=max(0.2, float(data.get("local_retry_base_delay_s") or 1.0)),
+            retry_max_delay_s=max(1.0, float(data.get("local_retry_max_delay_s") or 8.0)),
+            no_reasoning=bool(data.get("local_no_reasoning", True)),
+            prompt_suffix=str(data.get("local_prompt_suffix") or "").strip(),
+            error_hint=str(data.get("local_error_hint") or "").strip(),
+            degraded_notice=str(data.get("local_degraded_notice") or "").strip(),
+        )
+    return ProviderRuntime(
+        timeout_s=max(1, int(data.get("external_timeout_s") or 120)),
+        max_attempts=max(1, min(5, int(data.get("external_max_attempts") or 3))),
+        retry_base_delay_s=max(0.2, float(data.get("external_retry_base_delay_s") or 1.0)),
+        retry_max_delay_s=max(1.0, float(data.get("external_retry_max_delay_s") or 8.0)),
+        no_reasoning=bool(
+            data.get("external_no_reasoning", not settings.external_llm_thinking)
+        ),
+        prompt_suffix=str(data.get("external_prompt_suffix") or "").strip(),
+        error_hint=str(data.get("external_error_hint") or "").strip(),
+        degraded_notice=str(data.get("external_degraded_notice") or "").strip(),
+    )
+
+
+def provider_prompt_suffix(provider: Provider | str) -> str:
+    return provider_runtime(provider).prompt_suffix
+
+
+def provider_error_hint(provider: Provider | str) -> str:
+    return provider_runtime(provider).error_hint
+
+
+def provider_degraded_notice(provider: Provider | str) -> str:
+    return provider_runtime(provider).degraded_notice
+
+
+def render_degraded_notice(template: str, from_provider: str, to_provider: str) -> str:
+    """把用户填的降级提示渲染成一句话。
+
+    支持 `{from}` / `{to}` 两个占位符；没写占位符就原样用，避免用户为了
+    改一句文案还要学模板语法。模板写坏时退回默认文案，不让格式化异常
+    盖住真正的降级原因。
+    """
+    text = (template or "").strip()
+    if not text:
+        return ""
+    try:
+        return text.format(from_=from_provider, to=to_provider, **{"from": from_provider})
+    except (KeyError, ValueError, IndexError):
+        return text
 
 
 # ── provider 级限流 ──
@@ -472,19 +591,24 @@ def call_with_retry(
     *,
     provider: Provider | str,
     model: str = "",
-    max_attempts: int = 3,
-    base_delay_s: float = 1.0,
-    max_delay_s: float = 8.0,
+    max_attempts: int | None = None,
+    base_delay_s: float | None = None,
+    max_delay_s: float | None = None,
     budget_s: float | None = None,
 ) -> T:
-    """`_call_one` 的薄封装：只要结果，不要尝试次数。"""
+    """`_call_one` 的薄封装：只要结果，不要尝试次数。
+
+    不传重试参数时，按当前通道在设置页保存的值执行；传了就按调用方
+    的显式值执行（例如扫模型只想试 2 次）。
+    """
+    options = provider_runtime(provider)
     value, _ = _call_one(
         fn,
         provider=provider,
         model=model,
-        max_attempts=max_attempts,
-        base_delay_s=base_delay_s,
-        max_delay_s=max_delay_s,
+        max_attempts=max_attempts if max_attempts is not None else options.max_attempts,
+        base_delay_s=base_delay_s if base_delay_s is not None else options.retry_base_delay_s,
+        max_delay_s=max_delay_s if max_delay_s is not None else options.retry_max_delay_s,
         budget_s=budget_s,
     )
     return value
@@ -505,13 +629,22 @@ class CallMeta:
     elapsed_ms: int = 0
     last_error: str = ""
     errors: tuple[str, ...] = ()
+    degraded_notice: str = ""
 
     def note(self) -> str:
-        """「已从 external 降级到 local（原因）」——直接可写进 job.message。"""
+        """「已从 external 降级到 local（原因）」——直接可写进 job.message。
+
+        设置页给目标通道写了自定义提示时，用自定义文案；支持 {from}/{to}
+        占位符，未写占位符则原样展示。
+        """
         if not self.degraded:
             return ""
         detail = self.last_error or (self.errors[0] if self.errors else "")
-        return f"已从 {self.degraded_from} 降级到 {self.provider}" + (f"（{detail}）" if detail else "")
+        custom = render_degraded_notice(
+            self.degraded_notice, self.degraded_from, self.provider
+        )
+        text = custom or f"已从 {self.degraded_from} 降级到 {self.provider}"
+        return f"{text}（{detail}）" if detail else text
 
 
 def _ordered_attempts(
@@ -535,8 +668,9 @@ def call_with_fallback(
     policy: str | None,
     attempts: "Mapping[str, Callable[[], T]] | Iterable[tuple[str, Callable[[], T]]]",
     *,
-    retries_per_provider: int = 3,
-    base_delay_s: float = 1.0,
+    retries_per_provider: int | None = None,
+    base_delay_s: float | None = None,
+    max_delay_s: float | None = None,
     budget_s: float | None = None,
     model: str = "",
 ) -> tuple[T, CallMeta]:
@@ -545,6 +679,9 @@ def call_with_fallback(
     每个 provider 内部先走退避重试：429/5xx/超时会重试，
     401/403/404 立刻放弃换下一个。全部失败时抛出最后一次异常
     （调用方按原有失败路径处理，异常里已经是可读原因）。
+
+    重试参数默认从设置页按 provider 读取：本地和外部可以有完全不同的
+    次数/退避时间，不必为了本地单模型把外部也调成 1 次。
 
     用法（ai_jobs._step_summarize）::
 
@@ -566,13 +703,27 @@ def call_with_fallback(
     started = time.monotonic()
 
     for label, runner in ordered:
+        options = provider_runtime(label)
         try:
             value, used = _call_one(
                 runner,
                 provider=label,
                 model=model,
-                max_attempts=retries_per_provider,
-                base_delay_s=base_delay_s,
+                max_attempts=(
+                    retries_per_provider
+                    if retries_per_provider is not None
+                    else options.max_attempts
+                ),
+                base_delay_s=(
+                    base_delay_s
+                    if base_delay_s is not None
+                    else options.retry_base_delay_s
+                ),
+                max_delay_s=(
+                    max_delay_s
+                    if max_delay_s is not None
+                    else options.retry_max_delay_s
+                ),
                 budget_s=budget_s,
             )
             total_attempts += used
@@ -584,6 +735,9 @@ def call_with_fallback(
                 elapsed_ms=int((time.monotonic() - started) * 1000),
                 last_error=errors[0] if errors else "",
                 errors=tuple(errors),
+                degraded_notice=(
+                    "" if label == primary else provider_degraded_notice(label)
+                ),
             )
             if meta.degraded:
                 logger.warning(
@@ -621,6 +775,12 @@ class LLMConfig:
     temperature: float
     timeout_s: int
     thinking: bool
+    retry_max_attempts: int = 3
+    retry_base_delay_s: float = 1.0
+    retry_max_delay_s: float = 8.0
+    prompt_suffix: str = ""
+    error_hint: str = ""
+    degraded_notice: str = ""
 
 
 def runtime_settings() -> dict:
@@ -648,12 +808,17 @@ def current_policy() -> str:
 
 
 def resolve_config(provider: Provider | None = None, temperature: float = 0.2) -> LLMConfig:
-    """解析某个 provider 的配置。数据库优先，环境变量兜底。"""
+    """解析某个 provider 的配置。数据库优先，环境变量兜底。
+
+    超时 / 重试 / 是否关思考也来自同一份运行时设置，保证设置页看到的值
+    就是实际调用时用的值。
+    """
     runtime = runtime_settings()
     policy = current_policy()
     if provider is None:
         provider = "external" if policy in ("external_first", "external_only") else "local"
 
+    options = provider_runtime(provider)
     if provider == "external":
         return LLMConfig(
             provider="external",
@@ -661,8 +826,14 @@ def resolve_config(provider: Provider | None = None, temperature: float = 0.2) -
             base_url=runtime.get("external_base_url") or settings.external_llm_base_url,
             api_key=runtime.get("external_api_key") or settings.external_llm_api_key,
             temperature=temperature,
-            timeout_s=settings.external_llm_timeout_s,
-            thinking=settings.external_llm_thinking,
+            timeout_s=options.timeout_s,
+            thinking=not options.no_reasoning,
+            retry_max_attempts=options.max_attempts,
+            retry_base_delay_s=options.retry_base_delay_s,
+            retry_max_delay_s=options.retry_max_delay_s,
+            prompt_suffix=options.prompt_suffix,
+            error_hint=options.error_hint,
+            degraded_notice=options.degraded_notice,
         )
     return LLMConfig(
         provider="local",
@@ -670,8 +841,14 @@ def resolve_config(provider: Provider | None = None, temperature: float = 0.2) -
         base_url=runtime.get("local_base_url") or settings.openai_base_url,
         api_key=runtime.get("local_api_key") or settings.openai_api_key,
         temperature=temperature,
-        timeout_s=180,
-        thinking=False,
+        timeout_s=options.timeout_s,
+        thinking=not options.no_reasoning,
+        retry_max_attempts=options.max_attempts,
+        retry_base_delay_s=options.retry_base_delay_s,
+        retry_max_delay_s=options.retry_max_delay_s,
+        prompt_suffix=options.prompt_suffix,
+        error_hint=options.error_hint,
+        degraded_notice=options.degraded_notice,
     )
 
 
@@ -697,6 +874,15 @@ def build_chat_model(
 ) -> ChatOpenAI:
     """构造 ChatOpenAI。external 通道强制关闭思考链以换取响应速度。"""
     config = resolve_config(provider, temperature)
+    if not config.base_url.strip() or not config.model.strip():
+        raise ValueError(
+            f"{config.provider} LLM 未配置：缺少接口地址或模型名。请先在设置页补齐。"
+        )
+    if config.provider == "external" and not config.api_key.strip():
+        # 空 Key 直接当配置错误，不要把 OpenAI SDK 的一句英文异常丢给用户。
+        raise ValueError(
+            "external LLM 未配置：缺少 API Key。请先在设置页填写 DeepSeek Key。"
+        )
 
     kwargs: dict = {
         "model": config.model,
@@ -704,29 +890,74 @@ def build_chat_model(
         "api_key": config.api_key,
         "temperature": config.temperature,
         "timeout": timeout_s or config.timeout_s,
-        "max_retries": 2,
+        # 重试只由 call_with_retry / call_with_fallback 控制。
+        # SDK 自己也按通道重试会把“2 次”放大成 4–9 次，面试评估曾因此
+        # 从 75s 拖到 300s+；这里固定关掉 SDK 内层重试，账才算得清。
+        "max_retries": 0,
         "streaming": streaming,
     }
     if max_tokens:
         kwargs["max_tokens"] = max_tokens
 
     if config.provider == "external" and not config.thinking:
-        # deepseek 系列的非标参数，必须走 extra_body 才会透传到服务端
-        kwargs["extra_body"] = {"chat_template_kwargs": {"thinking": False}}
+        base = config.base_url.lower()
+        if (
+            "api.deepseek.com" in base
+            or "sensenova.cn" in base
+            or "discovery-api.intern-ai.org.cn" in base
+        ):
+            # 官方 DeepSeek / 商汤 / intern-ai discovery 网关都认 thinking 开关；
+            # discovery 实测 `thinking={"type":"disabled"}` + reasoning_effort=none
+            # 才会稳定返回 content（只发 chat_template_kwargs 会继续吐 reasoning）。
+            kwargs["extra_body"] = {
+                "thinking": {"type": "disabled"},
+                "reasoning_effort": "none",
+            }
+        else:
+            # 兼容 SiliconFlow 等第三方 deepseek 网关的非标参数
+            kwargs["extra_body"] = {
+                "chat_template_kwargs": {"thinking": False},
+                "reasoning_effort": "none",
+            }
+
+    if config.provider == "local" and not config.thinking:
+        # Qwen4-35B-A3B（Strata / LM Studio）默认开高思考，会先把 max_tokens 吃光。
+        # Strata 的 chat template 只认 enable_thinking=false；LM Studio 实测
+        # 不转发 chat_template_kwargs，但认 reasoning_effort=none（1.4s vs 4.4s）。
+        base = config.base_url.lower()
+        model = config.model.lower()
+        if "qwen4" in model or "qwen4" in base or "strata" in base:
+            kwargs["extra_body"] = {
+                "chat_template_kwargs": {"enable_thinking": False},
+                "reasoning_effort": "none",
+            }
 
     logger.debug("构建 LLM: provider=%s model=%s", config.provider, config.model)
     return ChatOpenAI(**kwargs)
 
 
-def llm_health() -> dict:
-    """轻量探活：只验证配置完整性与端点可达，不消耗额度。"""
-    config = resolve_config("external")
-    result = {
+def llm_health(provider: Provider | None = None) -> dict:
+    """轻量探活：只验证配置完整性与端点可达，不消耗额度。
+
+    不传 provider 时看当前策略的第一顺位：local_only 下就不该拿
+    external 的缺失 Key 把整个 readiness 判红。
+    """
+    if provider is None:
+        provider = fallback_order()[0]
+    config = resolve_config(provider)
+    return {
         "provider": config.provider,
         "model": config.model,
         "base_url": config.base_url,
         "thinking": config.thinking,
         "configured": bool(config.api_key and config.base_url and config.model),
         "policy": current_policy(),
+        "timeout_s": config.timeout_s,
+        "max_attempts": config.retry_max_attempts,
+        "retry_base_delay_s": config.retry_base_delay_s,
+        "retry_max_delay_s": config.retry_max_delay_s,
+        "no_reasoning": not config.thinking,
+        "prompt_suffix_chars": len(config.prompt_suffix),
+        "error_hint_chars": len(config.error_hint),
+        "degraded_notice": config.degraded_notice,
     }
-    return result

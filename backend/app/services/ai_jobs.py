@@ -589,6 +589,7 @@ def _step_summarize(db, job, video, transcript):
                 model=runtime["external_model"],
                 base_url=runtime["external_base_url"],
                 api_key=runtime["external_api_key"],
+                disable_thinking=True,
             )
 
         attempts = [("local", summarize_with_local), ("external", summarize_with_external)]
@@ -609,8 +610,6 @@ def _step_summarize(db, job, video, transcript):
         summary, meta = call_with_fallback(
             policy,
             attempts,
-            retries_per_provider=3,
-            base_delay_s=1.0,
         )
         if not isinstance(summary, str):
             summary = str(summary)

@@ -29,6 +29,92 @@ DEFAULT_SUBTITLE_CORRECTION_PROMPT = SUBTITLE_CORRECTION_DEFAULT
 LLM_USAGE_POLICIES = {"local_first", "external_first", "local_only", "external_only"}
 
 
+def _clamp_int(value, default: int, low: int, high: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = default
+    return max(low, min(high, number))
+
+
+def _clamp_float(value, default: float, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = default
+    return max(low, min(high, number))
+
+
+def _clean_text(value, max_length: int = 2000) -> str:
+    text = str(value or "").replace("\x00", "").strip()
+    return text[:max_length]
+
+
+def default_provider_runtime_settings(provider: str) -> dict:
+    """本地 / 外部两条通道各自的超时、退避和提示文案。
+
+    这些值以前散落在 `llm.py` 的默认参数里：改本地重试次数会连带改外部，
+    设置页也没有入口。现在统一进 assistant_runtime_settings，旧记录缺字段时
+    由 coerce 自动补默认值。
+    """
+    if provider == "local":
+        return {
+            "local_timeout_s": settings.local_llm_timeout_s,
+            "local_max_attempts": settings.local_llm_max_attempts,
+            "local_retry_base_delay_s": settings.local_llm_retry_base_delay_s,
+            "local_retry_max_delay_s": settings.local_llm_retry_max_delay_s,
+            "local_no_reasoning": settings.local_llm_no_reasoning,
+            "local_prompt_suffix": "",
+            "local_error_hint": "",
+            "local_degraded_notice": "",
+        }
+    return {
+        "external_timeout_s": settings.external_llm_timeout_s,
+        "external_max_attempts": settings.external_llm_max_attempts,
+        "external_retry_base_delay_s": settings.external_llm_retry_base_delay_s,
+        "external_retry_max_delay_s": settings.external_llm_retry_max_delay_s,
+        "external_no_reasoning": (
+            settings.external_llm_no_reasoning
+            if not settings.external_llm_thinking
+            else False
+        ),
+        "external_prompt_suffix": "",
+        "external_error_hint": "",
+        "external_degraded_notice": "",
+    }
+
+
+def coerce_provider_runtime_settings(data: dict) -> dict:
+    """把两条通道的数值收敛到安全区间，避免保存一个 0 秒超时把服务锁死。"""
+    data.update({
+        "local_timeout_s": _clamp_int(data.get("local_timeout_s"), settings.local_llm_timeout_s, 30, 900),
+        "external_timeout_s": _clamp_int(data.get("external_timeout_s"), settings.external_llm_timeout_s, 10, 900),
+        "local_max_attempts": _clamp_int(data.get("local_max_attempts"), settings.local_llm_max_attempts, 1, 5),
+        "external_max_attempts": _clamp_int(data.get("external_max_attempts"), settings.external_llm_max_attempts, 1, 5),
+        "local_retry_base_delay_s": _clamp_float(data.get("local_retry_base_delay_s"), settings.local_llm_retry_base_delay_s, 0.2, 30.0),
+        "external_retry_base_delay_s": _clamp_float(data.get("external_retry_base_delay_s"), settings.external_llm_retry_base_delay_s, 0.2, 30.0),
+        "local_retry_max_delay_s": _clamp_float(data.get("local_retry_max_delay_s"), settings.local_llm_retry_max_delay_s, 1.0, 120.0),
+        "external_retry_max_delay_s": _clamp_float(data.get("external_retry_max_delay_s"), settings.external_llm_retry_max_delay_s, 1.0, 120.0),
+        "local_no_reasoning": bool(data.get("local_no_reasoning", settings.local_llm_no_reasoning)),
+        "external_no_reasoning": bool(data.get("external_no_reasoning", not settings.external_llm_thinking)),
+        "local_prompt_suffix": _clean_text(data.get("local_prompt_suffix"), 4000),
+        "external_prompt_suffix": _clean_text(data.get("external_prompt_suffix"), 4000),
+        "local_error_hint": _clean_text(data.get("local_error_hint"), 500),
+        "external_error_hint": _clean_text(data.get("external_error_hint"), 500),
+        "local_degraded_notice": _clean_text(data.get("local_degraded_notice"), 500),
+        "external_degraded_notice": _clean_text(data.get("external_degraded_notice"), 500),
+    })
+    # 退避上限不能小于起点，否则第一次重试就会倒退成「越等越短」。
+    data["local_retry_max_delay_s"] = max(
+        data["local_retry_max_delay_s"], data["local_retry_base_delay_s"]
+    )
+    data["external_retry_max_delay_s"] = max(
+        data["external_retry_max_delay_s"], data["external_retry_base_delay_s"]
+    )
+    return data
+
+
+
 def normalize_openai_base_url(value: str) -> str:
     trimmed = value.strip().rstrip("/")
     if trimmed.endswith("/v1/chat/completions"):
@@ -47,6 +133,8 @@ def default_assistant_runtime_settings() -> dict:
         "external_api_key": settings.external_llm_api_key,
         "external_model": settings.external_llm_model,
         "llm_usage_policy": settings.llm_usage_policy if settings.llm_usage_policy in LLM_USAGE_POLICIES else "local_first",
+        **default_provider_runtime_settings("local"),
+        **default_provider_runtime_settings("external"),
     }
 
 
@@ -59,7 +147,8 @@ def coerce_assistant_runtime_settings(raw: dict | None = None) -> dict:
     data["external_api_key"] = str(data.get("external_api_key") or "")
     data["external_model"] = str(data.get("external_model") or "").strip()
     data["llm_usage_policy"] = data["llm_usage_policy"] if data.get("llm_usage_policy") in LLM_USAGE_POLICIES else "local_first"
-    return data
+    return coerce_provider_runtime_settings(data)
+
 
 
 def load_assistant_runtime_settings() -> dict:

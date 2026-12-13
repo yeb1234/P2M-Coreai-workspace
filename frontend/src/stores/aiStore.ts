@@ -81,6 +81,8 @@ export interface ChatMessage {
   mentioned_videos?: ChatMentionedVideo[];
   /** 这条回答是降级到备用 LLM 产出的（主通道挂了）。有值就显示提示。 */
   degraded_from?: string;
+  /** 设置页给目标通道定制的降级提示，空则用默认「已从 X 降级」。 */
+  degraded_notice?: string;
   /** 这条回答用的意图模板 id —— 存消息上，刷新后还能看出当时的策略 */
   intent?: string;
   /** 本轮真正落库的笔记/日历/Todo 动作，下面渲染执行回执与撤回按钮 */

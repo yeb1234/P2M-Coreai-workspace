@@ -259,6 +259,23 @@ class AssistantRuntimeSettingsOut(BaseModel):
     external_api_key: str
     external_model: str
     llm_usage_policy: Literal["local_first", "external_first", "local_only", "external_only"]
+    # 两条通道各自的重试 / 超时 / 提示；旧记录由后端补默认值，前端可逐步接管。
+    local_timeout_s: int = 180
+    external_timeout_s: int = 120
+    local_max_attempts: int = 2
+    external_max_attempts: int = 3
+    local_retry_base_delay_s: float = 1.0
+    external_retry_base_delay_s: float = 1.0
+    local_retry_max_delay_s: float = 8.0
+    external_retry_max_delay_s: float = 8.0
+    local_no_reasoning: bool = True
+    external_no_reasoning: bool = True
+    local_prompt_suffix: str = ""
+    external_prompt_suffix: str = ""
+    local_error_hint: str = ""
+    external_error_hint: str = ""
+    local_degraded_notice: str = ""
+    external_degraded_notice: str = ""
 
 
 class AssistantRuntimeSettingsIn(BaseModel):
@@ -269,6 +286,22 @@ class AssistantRuntimeSettingsIn(BaseModel):
     external_api_key: Optional[str] = None
     external_model: Optional[str] = None
     llm_usage_policy: Optional[Literal["local_first", "external_first", "local_only", "external_only"]] = None
+    local_timeout_s: Optional[int] = Field(default=None, ge=30, le=900)
+    external_timeout_s: Optional[int] = Field(default=None, ge=10, le=900)
+    local_max_attempts: Optional[int] = Field(default=None, ge=1, le=5)
+    external_max_attempts: Optional[int] = Field(default=None, ge=1, le=5)
+    local_retry_base_delay_s: Optional[float] = Field(default=None, ge=0.2, le=30)
+    external_retry_base_delay_s: Optional[float] = Field(default=None, ge=0.2, le=30)
+    local_retry_max_delay_s: Optional[float] = Field(default=None, ge=1, le=120)
+    external_retry_max_delay_s: Optional[float] = Field(default=None, ge=1, le=120)
+    local_no_reasoning: Optional[bool] = None
+    external_no_reasoning: Optional[bool] = None
+    local_prompt_suffix: Optional[str] = None
+    external_prompt_suffix: Optional[str] = None
+    local_error_hint: Optional[str] = None
+    external_error_hint: Optional[str] = None
+    local_degraded_notice: Optional[str] = None
+    external_degraded_notice: Optional[str] = None
 
 
 class NoteOut(BaseModel):
