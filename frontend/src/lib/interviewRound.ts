@@ -99,10 +99,19 @@ export function roundConfigSummary(config: RoundConfig): string {
     .join(' · ');
 }
 
+function trackOf(question: InterviewQuestionSummary): string {
+  if (question.track === 'general' || question.track === 'project' || question.track === 'handwrite') {
+    return question.track;
+  }
+  if (question.type === 'project') return 'project';
+  if (question.type === 'code' || question.type === 'handwrite') return 'handwrite';
+  return 'general';
+}
+
 function categoryMatches(question: InterviewQuestionSummary, category: RoundCategory): boolean {
-  if (category === 'project') return question.type === 'project';
-  // 项目题单独走 project 槽位，避免同一道题既算后端又算项目。
-  return question.group === category && question.type !== 'project';
+  if (category === 'project') return trackOf(question) === 'project';
+  // 项目题走 project 槽位，手撕题走单独入口；组卷只取常规题，避免默认卷里混入代码题。
+  return question.group === category && trackOf(question) === 'general';
 }
 
 /**
@@ -130,7 +139,11 @@ export function buildRoundQuestions(
   }
 
   if (picked.length < wanted) {
-    const fallback = questions.filter((question) => !used.has(question.id));
+    // 先用常规题补；常规题不够时再让手撕题兜底，避免套卷直接空掉。
+    const fallback = [
+      ...questions.filter((question) => !used.has(question.id) && trackOf(question) !== 'handwrite'),
+      ...questions.filter((question) => !used.has(question.id) && trackOf(question) === 'handwrite'),
+    ];
     while (picked.length < wanted && fallback.length) {
       const index = Math.floor(random() * fallback.length);
       const question = fallback.splice(index, 1)[0];

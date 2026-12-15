@@ -92,6 +92,8 @@ export async function fetchInterviewQuestionSummaries(input?: {
   group?: string;
   qtype?: string;
   source?: string;
+  track?: string;
+  project?: string;
   offset?: number;
   limit?: number;
 }): Promise<InterviewQuestionPage> {
@@ -100,6 +102,8 @@ export async function fetchInterviewQuestionSummaries(input?: {
   if (input?.group) params.set('group', input.group);
   if (input?.qtype) params.set('qtype', input.qtype);
   if (input?.source) params.set('source', input.source);
+  if (input?.track) params.set('track', input.track);
+  if (input?.project) params.set('project', input.project);
   params.set('offset', String(input?.offset ?? 0));
   params.set('limit', String(input?.limit ?? 400));
   return apiFetch<InterviewQuestionPage>(`/api/interview/questions?${params.toString()}`);
@@ -109,8 +113,15 @@ export async function fetchInterviewQuestionDetail(questionId: string): Promise<
   return apiFetch<InterviewQuestion>(`/api/interview/questions/${encodeURIComponent(questionId)}`);
 }
 
-export async function fetchRandomInterviewQuestion(): Promise<InterviewQuestion> {
-  return apiFetch<InterviewQuestion>('/api/interview/questions/random');
+export async function fetchRandomInterviewQuestion(input?: {
+  track?: string;
+  project?: string;
+}): Promise<InterviewQuestion> {
+  const params = new URLSearchParams();
+  if (input?.track) params.set('track', input.track);
+  if (input?.project) params.set('project', input.project);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return apiFetch<InterviewQuestion>(`/api/interview/questions/random${suffix}`);
 }
 
 export async function fetchInterviewQuestionReport(questionId: string): Promise<{

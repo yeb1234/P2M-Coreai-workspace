@@ -86,16 +86,17 @@ export const PROJECT_PROFILES: ProjectProfile[] = [
     id: 'P10',
     short: 'P10',
     name: 'P10 ProjectManager',
-    role: '项目管理 Agent',
-    summary: '文档 RAG、会议摘要、任务拆解和状态持久化组合成项目管理助手；重点在“任务能落到人和状态”，不是只生成一段总结。',
-    stack: ['文档 RAG', '会议摘要', '任务拆解', '状态持久化', '多轮上下文'],
+    role: '项目管理台 / AI 排期',
+    summary: 'React 19 + FastAPI 异步 + PG16/pgvector + Redis；13 个真实项目、68 条清单事项，项目进度双口径，AI 只出顺序和依赖，日期由确定性调度器算。',
+    stack: ['React 19', 'FastAPI async', 'PostgreSQL 16 + pgvector', 'Redis', 'MCP 11 工具'],
     proofs: [
-      '会议内容先抽决议/风险/待办，再映射到负责人、截止时间和依赖',
-      '任务状态落库，支持后续追问“这件事到哪了”',
-      'RAG 引用回到会议原文或项目文档，摘要不脱离来源',
+      '13 个项目、68 条清单；进度同时展示清单工时汇总与人工覆盖，人工值不反向改写清单',
+      'AI 排期：模型输出顺序/依赖/批次，调度器按工作日和容量算日期，冲突检测后预览确认',
+      'MCP 11 个工具（8 读 / 3 写），code.tree/search/read 只读仓库，个人默认只能读 P10',
+      '留言板三级可见；Redis 假死 1.5s 降级，不拖住主流程',
     ],
-    focus: ['任务拆解粒度', '状态一致性', '引用回溯', '多轮追问'],
-    boundaries: ['没有接真实企业 IM/日历写回', '任务依赖图只做到轻量 DAG'],
+    focus: ['双口径进度', 'AI 排期边界', 'MCP 权限', 'Redis 降级'],
+    boundaries: ['AI 排期依赖输入质量，模型失败时显式回退手工顺序', '代码工具只读，不能改仓库'],
   },
   {
     id: 'P6',
@@ -280,6 +281,38 @@ export const PROJECT_PROFILES: ProjectProfile[] = [
     ],
   },
   {
+    id: 'P11',
+    short: 'P11',
+    name: 'P11 FORGE 统一研发中台 0.6.0',
+    role: '公司级工件流水线 / 交付控制塔',
+    summary: '把需求、方案、代码、文案、图片、视频和 Spec 收进 Artifact Registry，用内容寻址和版本链管出处，再用 16 阶段流水线和 G0–G5 门禁卡交付。',
+    stack: ['Artifact Registry', '16 阶段流水线', 'G0–G5 门禁', '证据包', 'Adapter Runtime'],
+    proofs: [
+      'Artifact Registry 内容寻址、版本链和状态机（draft/approved/delivered），下游引用 id + version 而不是文件名',
+      'Studio 抽卡 Brief/方向/槽位幂等，mock 与 SiliconFlow 双通道，盲评后用 spec_hash 锁版',
+      '16 阶段流水线，G0–G5 + G-EXT 门禁，证据包与逐阶段成本可查',
+      '双模式 Loop：人工卡点 / 自动；遇到人工门、WARN 或 BLOCK 立即停，不自动绕过',
+      '端口 12311/12711，DB 12511，Cache 12611',
+    ],
+    focus: ['为什么内容寻址', '版本链与引用', '门禁不是打分', '自动 Loop 边界'],
+    boundaries: ['公司级流水线仍在 0.6.0，部分项目只接了一部分阶段', 'Registry 管工件，不管业务数据'],
+  },
+  {
+    id: 'P12M',
+    short: 'P12M',
+    name: 'P12M 制造业 Agent 方案（mock）',
+    role: '制造业 Agent 方案验证 / 演示',
+    summary: '用可切换主题的 mock 演示“Agent 主链路 + 工厂确定性底座”：Agent 负责理解、拆解、检索和建议，MES/ERP 负责排产、库存、工单这些确定性状态。',
+    stack: ['方案叙事', 'mock 演示', 'Agent 认知层', 'MES/ERP 边界', 'Nginx + Docker Compose'],
+    proofs: [
+      '演示系统 http://127.0.0.1:11201/，nginx 静态 + docker compose，仅用于方案验证',
+      '总装图支持三主题切换；六屏是精选叙事，不是全部功能',
+      '明确 LLM 只做认知层，不直接改生产数据；写操作要求幂等、审计和人工确认',
+    ],
+    focus: ['Agent 与工厂系统分工', '哪些动作必须人工确认', '演示边界', '下一步接哪个系统'],
+    boundaries: ['当前是 mock，不是上线产线；数据构造、接口 mock', '不能说“已接入真实客户产线”'],
+  },
+  {
     id: 'FOUNDATION',
     short: 'BASE',
     name: '底座模板 v1',
@@ -335,9 +368,11 @@ export const PROFILE_BY_QUESTION: Record<string, string> = {
   'X-MINE-10': 'P8D',
 };
 
-export function profileForQuestion(question: Pick<InterviewQuestion, 'id' | 'type'>): ProjectProfile | null {
+export function profileForQuestion(
+  question: Pick<InterviewQuestion, 'id' | 'type'> & { projectId?: string | null },
+): ProjectProfile | null {
   if (question.type !== 'project') return null;
-  const id = PROFILE_BY_QUESTION[question.id];
+  const id = question.projectId || PROFILE_BY_QUESTION[question.id];
   return id ? PROFILE_MAP.get(id) ?? null : null;
 }
 

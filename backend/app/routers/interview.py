@@ -97,6 +97,8 @@ def list_interview_questions(
     group: str = Query(default="", max_length=40),
     qtype: str = Query(default="", max_length=40),
     source: str = Query(default="", max_length=40),
+    track: str = Query(default="", max_length=20),
+    project: str = Query(default="", max_length=40),
     offset: int = Query(default=0, ge=0, le=10000),
     limit: int = Query(default=60, ge=1, le=400),
     user: User = Depends(get_current_user),
@@ -107,14 +109,20 @@ def list_interview_questions(
         group=group,
         qtype=qtype,
         source=source,
+        track=track,
+        project=project,
         offset=offset,
         limit=limit,
     )
 
 
 @router.get("/questions/random")
-def random_interview_question(user: User = Depends(get_current_user)):
-    question = interview_library.random_question()
+def random_interview_question(
+    track: str = Query(default="", max_length=20),
+    project: str = Query(default="", max_length=40),
+    user: User = Depends(get_current_user),
+):
+    question = interview_library.random_question(track=track, project=project)
     if question is None:
         raise HTTPException(status_code=404, detail="题库为空")
     return question

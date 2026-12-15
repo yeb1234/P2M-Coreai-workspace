@@ -5,6 +5,7 @@ import {
   Brain,
   CircleDot,
   Clock3,
+  Code2,
   Flame,
   Layers,
   MessageSquare,
@@ -46,7 +47,7 @@ const MockInterviewTab = React.lazy(() =>
   import('./MockInterviewTab').then((module) => ({ default: module.MockInterviewTab }))
 );
 
-type TabKey = 'all' | 'project' | 'mock' | 'books' | 'knowledge';
+type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'books' | 'knowledge';
 
 const STORAGE_KEY = 'p2.interview.progress.v1';
 
@@ -346,7 +347,8 @@ export const InterviewPage: React.FC = () => {
 
   const startRandom = async () => {
     try {
-      const random = await fetchRandomInterviewQuestion();
+      const track = tab === 'handwrite' ? 'handwrite' : tab === 'project' ? 'project' : 'general';
+      const random = await fetchRandomInterviewQuestion({ track });
       setSelectedQuestion(null);
       setBookTarget(null);
       setBookQuestion(null);
@@ -383,14 +385,16 @@ export const InterviewPage: React.FC = () => {
   }, []);
 
   const questionCount = meta?.count ?? 0;
-  const projectCount = meta?.typeCounts.project ?? 0;
+  const projectCount = meta?.trackCounts?.project ?? meta?.typeCounts.project ?? 0;
+  const handwriteCount = meta?.trackCounts?.handwrite
+    ?? ((meta?.typeCounts.code ?? 0) + (meta?.typeCounts.handwrite ?? 0));
   const knowledgeCount = meta?.knowledgeCount ?? 0;
   const sourceCounts = meta?.sourceCounts ?? {};
   const countBase = Math.max(1, questionCount);
 
   const tabs: Array<{ key: TabKey; label: string; count?: number; icon: React.ReactNode; hint: string }> = [
-    { key: 'all', label: '题库', count: questionCount, icon: <Layers size={15} />, hint: '三本书 + 微调/原理 + 个人项目' },
-    { key: 'project', label: '项目特训', count: projectCount, icon: <Telescope size={15} />, hint: '按面试分组深挖' },
+    { key: 'all', label: '常规题', count: questionCount - projectCount - handwriteCount, icon: <Layers size={15} />, hint: '八股 / 场景 / 排障 / 系统设计' },
+    { key: 'project', label: '我的项目追问', count: projectCount, icon: <Telescope size={15} />, hint: '按真实项目归组，追实现细节' },
     { key: 'mock', label: '模拟面试', icon: <MessageSquare size={15} />, hint: '作答 → 评分 → 追问' },
     { key: 'books', label: '三本书', count: 603, icon: <BookOpen size={15} />, hint: '304 + 172 + 127 页' },
     { key: 'knowledge', label: '知识库', count: knowledgeCount, icon: <BookMarked size={15} />, hint: 'DeepSeek / 微调 / 个人项目' },
@@ -400,7 +404,7 @@ export const InterviewPage: React.FC = () => {
     <div className="iv-page">
       <PageTitle
         title="面试 Agent"
-        subtitle="三本书 + 微调/原理 + 个人项目压成题库，作答后按五个维度打分，再把薄弱点送回复习。"
+        subtitle="常规题、我的项目追问、手撕代码三条线分开练：先把项目和排障讲清楚，手撕放最后。"
         icon={<Brain size={22} />}
         action={(
           <div className="iv-title-actions">
@@ -431,16 +435,16 @@ export const InterviewPage: React.FC = () => {
           <span className="iv-eyebrow">PERSONAL INTERVIEW LAB · 2026</span>
           <h1>把「看过」变成「讲得出」。</h1>
           <p>
-            {questionCount} 道题来自《AI Agent 应用开发宝典》《后端九件套》《后端工程学习宝典》，
-            外加项目档案、个人项目题和手写底座题。每题都能落到原书页、评分点、追问链和一次 AI 压力面。
+            {questionCount} 道题分成三条线：常规题打底，项目追问只问真实做过的系统，
+            手撕代码单独放、优先级靠后。每题都能落到原书页、评分点、追问链和一次 AI 压力面。
           </p>
           <div className="iv-hero-tags">
+            <span>常规题 · 八股 / 场景 / 排障</span>
+            <span>我的项目 · 实现细节追问</span>
+            <span>手撕代码 · 低频</span>
             <span>Agent / RAG</span>
             <span>微调 / DeepSeek 原理</span>
-            <span>Jev / 快慢架构</span>
             <span>异步 / 连接池 / 限流</span>
-            <span>任务 DAG / 事务 / 幂等</span>
-            <span>个人项目 / 真实进度</span>
           </div>
         </div>
         <div className="iv-hero-index">
@@ -521,13 +525,26 @@ export const InterviewPage: React.FC = () => {
             {syncError ? <><CircleDot size={12} className="is-warn" /> 本机模式</> : <><CircleDot size={12} /> 已同步</>}
           </span>
         </div>
+        <button
+          className={`iv-tab iv-tab-secondary ${tab === 'handwrite' ? 'is-active' : ''}`}
+          onClick={() => setTab('handwrite')}
+          title="手撕代码优先级已调低，建议最后过"
+        >
+          <span className="iv-tab-icon"><Code2 size={15} /></span>
+          <span className="iv-tab-label">手撕代码</span>
+          {handwriteCount > 0 && <span className="iv-tab-count">{handwriteCount}</span>}
+          <span className="iv-tab-hint">低频 · 最后过</span>
+        </button>
       </nav>
 
       {tab === 'all' && (
-        <QuestionBankTab mode="all" progress={progress} onOpen={openQuestion} onStar={toggleStar} />
+        <QuestionBankTab mode="general" progress={progress} onOpen={openQuestion} onStar={toggleStar} />
       )}
       {tab === 'project' && (
         <QuestionBankTab mode="project" progress={progress} onOpen={openQuestion} onStar={toggleStar} />
+      )}
+      {tab === 'handwrite' && (
+        <QuestionBankTab mode="handwrite" progress={progress} onOpen={openQuestion} onStar={toggleStar} />
       )}
       {tab === 'mock' && (
         <Suspense fallback={(

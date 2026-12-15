@@ -392,13 +392,28 @@
 .iv-sync-state svg { color: var(--success); }
 .iv-sync-state svg.is-warn { color: var(--warn); }
 
+/* 手撕题单独入口：视觉上退一级，不抢常规题和项目追问的主位。 */
+.iv-tab-secondary {
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--iv-line);
+  border-bottom-style: dashed;
+  color: var(--text-muted);
+}
+.iv-tab-secondary .iv-tab-label { font-size: 12px; font-weight: 500; }
+.iv-tab-secondary .iv-tab-count { background: transparent; border: 1px solid var(--iv-line); }
+.iv-tab-secondary.is-active {
+  color: var(--text-secondary);
+  border-bottom-color: color-mix(in srgb, var(--accent) 55%, var(--iv-line));
+}
+.iv-tab-secondary.is-active .iv-tab-icon { color: var(--text-secondary); }
+
 /* ── 题库 ── */
 .iv-bank { display: flex; flex-direction: column; gap: 12px; }
 .iv-project-strip {
-  display: grid;
-  grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1.3fr);
-  gap: 18px;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--iv-line);
   border-left: 3px solid var(--accent);
@@ -406,7 +421,7 @@
   background: linear-gradient(110deg, var(--accent-bg), var(--bg-card) 58%);
 }
 .iv-project-strip-head p { margin-top: 5px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.6; }
-.iv-project-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.iv-project-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 6px; }
 .iv-project-group {
   display: flex;
   flex-direction: column;
@@ -426,6 +441,20 @@
 .iv-project-group span { font-size: 10px; line-height: 1.35; }
 .iv-project-group strong { font-family: var(--iv-mono); font-size: 16px; color: var(--text-primary); line-height: 1.1; }
 .iv-project-group em { font-size: 9px; font-style: normal; color: var(--text-muted); }
+
+.iv-handwrite-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border: 1px dashed var(--iv-line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+  color: var(--text-muted);
+}
+.iv-handwrite-note svg { flex: none; margin-top: 1px; }
+.iv-handwrite-note strong { display: block; color: var(--text-secondary); font-size: 12.5px; }
+.iv-handwrite-note p { margin-top: 4px; font-size: 11.5px; line-height: 1.65; }
 
 .iv-toolbar {
   display: flex;

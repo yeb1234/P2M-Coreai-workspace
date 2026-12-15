@@ -6,7 +6,8 @@
     "D",
     "hand-written",
     "interview_extension_data.py",
-    "interview_personal_project_data.py"
+    "interview_personal_project_data.py",
+    "disk-scan-2026-12-16"
   ],
   "groups": {
     "agent": "Agent / RAG 高阶核心组",
@@ -20,9 +21,26 @@
     "backend-pipeline": "后端 & 异步管线底座组",
     "automation": "自动化 & 交付工程组",
     "light-demo": "轻量业务 Demo 组",
-    "personal-project": "个人项目题 · 当前进度"
+    "personal-project": "个人项目题 · 当前进度",
+    "proj-ZB02": "ZB02 DeepResearch",
+    "proj-P4": "P4 电商 Agent",
+    "proj-P6": "P6 视频管线",
+    "proj-P2": "P2 Yeb 视频站",
+    "proj-P8": "P8 抽卡系统",
+    "proj-P7": "P7 Agent Harness",
+    "proj-P1": "P1 SlimTrack",
+    "proj-ZB03": "ZB03 HR Assistant",
+    "proj-P10": "P10 项目管理台",
+    "proj-P3": "P3 产品对比",
+    "proj-P5": "P5 企业知识库",
+    "proj-P7E": "P7E Harness",
+    "proj-P1D": "P1D SlimTrack",
+    "proj-P8D": "P8D 设计打样台",
+    "proj-ZB01": "ZB01 Agent Copilot",
+    "proj-P11": "P11 Forge",
+    "proj-P12M": "P12M 制造业方案"
   },
-  "count": 361,
+  "count": 390,
   "questions": [
     {
       "id": "B-1-1",
@@ -52,7 +70,9 @@
         "Agent 循环与编排",
         "手写 ReAct 循环"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-1-2",
@@ -82,7 +102,9 @@
         "Agent 循环与编排",
         "简化 LangGraph"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-1-3",
@@ -112,7 +134,9 @@
         "Agent 循环与编排",
         "LangChain 式聊天骨架"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-1-4",
@@ -142,7 +166,9 @@
         "Agent 循环与编排",
         "手写 memory"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-1-5",
@@ -172,7 +198,9 @@
         "Agent 循环与编排",
         "手写 checkpoint"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-1-6",
@@ -202,7 +230,9 @@
         "Agent 循环与编排",
         "Plan-and-Execute"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-2-1",
@@ -231,7 +261,9 @@
         "工具调用与兜底",
         "手写 tool schema"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-2-2",
@@ -261,7 +293,9 @@
         "工具调用与兜底",
         "参数填错的兜底"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-2-3",
@@ -291,7 +325,9 @@
         "工具调用与兜底",
         "工具名幻觉的兜底"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-2-4",
@@ -321,7 +357,9 @@
         "工具调用与兜底",
         "超时与幂等"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-2-5",
@@ -351,7 +389,9 @@
         "工具调用与兜底",
         "可降级执行器"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-2-6",
@@ -382,7 +422,9 @@
         "工具调用与兜底",
         "手写 supervisor-worker 编排"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-3-1",
@@ -412,7 +454,9 @@
         "检索与排序",
         "手写 RRF 融合"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-3-2",
@@ -442,7 +486,9 @@
         "检索与排序",
         "混合检索排序"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-3-3",
@@ -472,7 +518,9 @@
         "检索与排序",
         "手写 rerank"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-3-4",
@@ -502,7 +550,9 @@
         "检索与排序",
         "手写分块"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-4-1",
@@ -532,7 +582,9 @@
         "RAG 链路片段",
         "手写 query 改写"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-4-2",
@@ -562,7 +614,9 @@
         "RAG 链路片段",
         "手写 RAG 主链"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-4-3",
@@ -592,7 +646,9 @@
         "RAG 链路片段",
         "手写「无答案判定」"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-4-4",
@@ -622,7 +678,9 @@
         "RAG 链路片段",
         "手写引用可追溯"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-4-5",
@@ -654,7 +712,9 @@
         "RAG 链路片段",
         "设计一条文档入库管线"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-4-6",
@@ -684,7 +744,9 @@
         "RAG 链路片段",
         "大文件与压缩包：100MB 展开 1GB / 200MB 单体"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-5-1",
@@ -713,7 +775,9 @@
         "服务端接口与工程",
         "FastAPI 多轮会话接口"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-5-2",
@@ -743,7 +807,9 @@
         "服务端接口与工程",
         "SSE 流式输出 + 断点恢复"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-5-3",
@@ -772,7 +838,9 @@
         "服务端接口与工程",
         "手写限流器"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-5-4",
@@ -802,7 +870,9 @@
         "服务端接口与工程",
         "依赖注入 + 全局异常兜底"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-5-5",
@@ -835,7 +905,9 @@
         "服务端接口与工程",
         "手写最小 MCP server"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-5-6",
@@ -866,7 +938,9 @@
         "服务端接口与工程",
         "前端最小流式界面"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-6-1",
@@ -896,7 +970,9 @@
         "数据清洗与 Python 基本功",
         "手写 JSON 容错"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-6-2",
@@ -925,7 +1001,9 @@
         "数据清洗与 Python 基本功",
         "手写脏数据解析"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-6-3",
@@ -955,7 +1033,9 @@
         "数据清洗与 Python 基本功",
         "手写装饰器三连"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-6-4",
@@ -984,7 +1064,9 @@
         "数据清洗与 Python 基本功",
         "手写闭包"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-6-5",
@@ -1014,7 +1096,9 @@
         "数据清洗与 Python 基本功",
         "手写 LRU"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "B-6-6",
@@ -1046,7 +1130,9 @@
         "数据清洗与 Python 基本功",
         "手写重试退避"
       ],
-      "bookTitle": "AI Agent 应用开发宝典"
+      "bookTitle": "AI Agent 应用开发宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-001",
@@ -1075,7 +1161,9 @@
       "tags": [
         "FastAPI · 接口层的职责与边界",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-002",
@@ -1104,7 +1192,9 @@
       "tags": [
         "FastAPI · 接口层的职责与边界",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-003",
@@ -1133,7 +1223,9 @@
       "tags": [
         "FastAPI · 接口层的职责与边界",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-004",
@@ -1162,7 +1254,9 @@
       "tags": [
         "FastAPI · 接口层的职责与边界",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-005",
@@ -1191,7 +1285,9 @@
       "tags": [
         "FastAPI · 接口层的职责与边界",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-006",
@@ -1220,7 +1316,9 @@
       "tags": [
         "FastAPI · 接口层的职责与边界",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-007",
@@ -1249,7 +1347,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-008",
@@ -1278,7 +1378,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-009",
@@ -1307,7 +1409,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-010",
@@ -1336,7 +1440,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-011",
@@ -1365,7 +1471,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-012",
@@ -1394,7 +1502,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-013",
@@ -1423,7 +1533,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-014",
@@ -1452,7 +1564,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-015",
@@ -1481,7 +1595,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-016",
@@ -1510,7 +1626,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-017",
@@ -1539,7 +1657,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-018",
@@ -1568,7 +1688,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-019",
@@ -1597,7 +1719,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-020",
@@ -1626,7 +1750,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-021",
@@ -1655,7 +1781,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-022",
@@ -1684,7 +1812,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-023",
@@ -1713,7 +1843,9 @@
       "tags": [
         "PostgreSQL · 事实建模与性能",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-024",
@@ -1742,7 +1874,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-025",
@@ -1771,7 +1905,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-026",
@@ -1800,7 +1936,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-027",
@@ -1829,7 +1967,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-028",
@@ -1858,7 +1998,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-029",
@@ -1887,7 +2029,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-030",
@@ -1916,7 +2060,9 @@
       "tags": [
         "pgvector · 业务库内的向量检索",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-031",
@@ -1945,7 +2091,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-032",
@@ -1974,7 +2122,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-033",
@@ -2003,7 +2153,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-034",
@@ -2032,7 +2184,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-035",
@@ -2061,7 +2215,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-036",
@@ -2090,7 +2246,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-037",
@@ -2119,7 +2277,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-038",
@@ -2148,7 +2308,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-039",
@@ -2177,7 +2339,9 @@
       "tags": [
         "Milvus · 大规模向量检索的专用引擎",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-040",
@@ -2206,7 +2370,9 @@
       "tags": [
         "MongoDB · 文档模型与聚合查询",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-041",
@@ -2235,7 +2401,9 @@
       "tags": [
         "MongoDB · 文档模型与聚合查询",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-042",
@@ -2264,7 +2432,9 @@
       "tags": [
         "MongoDB · 文档模型与聚合查询",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-043",
@@ -2293,7 +2463,9 @@
       "tags": [
         "MongoDB · 文档模型与聚合查询",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-044",
@@ -2322,7 +2494,9 @@
       "tags": [
         "MongoDB · 文档模型与聚合查询",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-045",
@@ -2351,7 +2525,9 @@
       "tags": [
         "MongoDB · 文档模型与聚合查询",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-046",
@@ -2380,7 +2556,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-047",
@@ -2409,7 +2587,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-048",
@@ -2438,7 +2618,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-049",
@@ -2467,7 +2649,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-050",
@@ -2496,7 +2680,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-051",
@@ -2525,7 +2711,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-052",
@@ -2554,7 +2742,9 @@
       "tags": [
         "Redis · 缓存、并发控制与事件流",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-053",
@@ -2583,7 +2773,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-054",
@@ -2612,7 +2804,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-055",
@@ -2641,7 +2835,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-056",
@@ -2670,7 +2866,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-057",
@@ -2699,7 +2897,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-058",
@@ -2728,7 +2928,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-059",
@@ -2757,7 +2959,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-060",
@@ -2786,7 +2990,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-061",
@@ -2815,7 +3021,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-062",
@@ -2844,7 +3052,9 @@
       "tags": [
         "Celery · 异步任务的投递与执行",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-063",
@@ -2873,7 +3083,9 @@
       "tags": [
         "RabbitMQ · 消息路由与可靠投递",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-064",
@@ -2902,7 +3114,9 @@
       "tags": [
         "RabbitMQ · 消息路由与可靠投递",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-065",
@@ -2931,7 +3145,9 @@
       "tags": [
         "RabbitMQ · 消息路由与可靠投递",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-066",
@@ -2960,7 +3176,9 @@
       "tags": [
         "RabbitMQ · 消息路由与可靠投递",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-067",
@@ -2989,7 +3207,9 @@
       "tags": [
         "RabbitMQ · 消息路由与可靠投递",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-068",
@@ -3018,7 +3238,9 @@
       "tags": [
         "RabbitMQ · 消息路由与可靠投递",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-069",
@@ -3047,7 +3269,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-070",
@@ -3076,7 +3300,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-071",
@@ -3105,7 +3331,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-072",
@@ -3134,7 +3362,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-073",
@@ -3163,7 +3393,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-074",
@@ -3192,7 +3424,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-075",
@@ -3221,7 +3455,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-076",
@@ -3250,7 +3486,9 @@
       "tags": [
         "Kafka · 事件日志与重放",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-077",
@@ -3279,7 +3517,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-078",
@@ -3308,7 +3548,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-079",
@@ -3337,7 +3579,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-080",
@@ -3366,7 +3610,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-081",
@@ -3395,7 +3641,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-082",
@@ -3424,7 +3672,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-083",
@@ -3453,7 +3703,9 @@
       "tags": [
         "贯通 · 从文档上传到可问答链路",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-084",
@@ -3482,7 +3734,9 @@
       "tags": [
         "文件与解析 · 存储、迁移与结构化",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-085",
@@ -3511,7 +3765,9 @@
       "tags": [
         "文件与解析 · 存储、迁移与结构化",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-086",
@@ -3540,7 +3796,9 @@
       "tags": [
         "文件与解析 · 存储、迁移与结构化",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-087",
@@ -3569,7 +3827,9 @@
       "tags": [
         "文件与解析 · 存储、迁移与结构化",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-088",
@@ -3598,7 +3858,9 @@
       "tags": [
         "文件与解析 · 存储、迁移与结构化",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-089",
@@ -3627,7 +3889,9 @@
       "tags": [
         "文件与解析 · 存储、迁移与结构化",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-090",
@@ -3656,7 +3920,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-091",
@@ -3685,7 +3951,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-092",
@@ -3714,7 +3982,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-093",
@@ -3743,7 +4013,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-094",
@@ -3772,7 +4044,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-095",
@@ -3801,7 +4075,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-096",
@@ -3830,7 +4106,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-097",
@@ -3859,7 +4137,9 @@
       "tags": [
         "观测与接入 · 追踪、网关与 RPC",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-098",
@@ -3888,7 +4168,9 @@
       "tags": [
         "编排与身份 · 长流程、检索与登录",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-099",
@@ -3917,7 +4199,9 @@
       "tags": [
         "编排与身份 · 长流程、检索与登录",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-100",
@@ -3946,7 +4230,9 @@
       "tags": [
         "编排与身份 · 长流程、检索与登录",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-101",
@@ -3975,7 +4261,9 @@
       "tags": [
         "编排与身份 · 长流程、检索与登录",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-102",
@@ -4004,7 +4292,9 @@
       "tags": [
         "编排与身份 · 长流程、检索与登录",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-103",
@@ -4033,7 +4323,9 @@
       "tags": [
         "编排与身份 · 长流程、检索与登录",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-104",
@@ -4062,7 +4354,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-105",
@@ -4091,7 +4385,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-106",
@@ -4120,7 +4416,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-107",
@@ -4149,7 +4447,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-108",
@@ -4178,7 +4478,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-109",
@@ -4207,7 +4509,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-110",
@@ -4236,7 +4540,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-111",
@@ -4265,7 +4571,9 @@
       "tags": [
         "LLM 接入层 · 网关、流式与工具调用",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-112",
@@ -4294,7 +4602,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-113",
@@ -4323,7 +4633,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-114",
@@ -4352,7 +4664,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-115",
@@ -4381,7 +4695,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-116",
@@ -4410,7 +4726,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-117",
@@ -4439,7 +4757,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-118",
@@ -4468,7 +4788,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-119",
@@ -4497,7 +4819,9 @@
       "tags": [
         "MCP · Agent 与工具的对接协议",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-120",
@@ -4526,7 +4850,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-121",
@@ -4555,7 +4881,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-122",
@@ -4584,7 +4912,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-123",
@@ -4613,7 +4943,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-124",
@@ -4642,7 +4974,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-125",
@@ -4671,7 +5005,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-126",
@@ -4700,7 +5036,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-127",
@@ -4729,7 +5067,9 @@
       "tags": [
         "重排与检索质量 · 精排与上下文组装",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-128",
@@ -4758,7 +5098,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-129",
@@ -4787,7 +5129,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-130",
@@ -4816,7 +5160,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-131",
@@ -4845,7 +5191,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-132",
@@ -4874,7 +5222,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-133",
@@ -4903,7 +5253,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-134",
@@ -4932,7 +5284,9 @@
       "tags": [
         "评估与 LLMOps · 离线评测与在线闭环",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-135",
@@ -4961,7 +5315,9 @@
       "tags": [
         "记忆与图 · Agent Memory 与 GraphRAG",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-136",
@@ -4990,7 +5346,9 @@
       "tags": [
         "记忆与图 · Agent Memory 与 GraphRAG",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-137",
@@ -5019,7 +5377,9 @@
       "tags": [
         "记忆与图 · Agent Memory 与 GraphRAG",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-138",
@@ -5048,7 +5408,9 @@
       "tags": [
         "记忆与图 · Agent Memory 与 GraphRAG",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-139",
@@ -5077,7 +5439,9 @@
       "tags": [
         "记忆与图 · Agent Memory 与 GraphRAG",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-140",
@@ -5106,7 +5470,9 @@
       "tags": [
         "记忆与图 · Agent Memory 与 GraphRAG",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-141",
@@ -5135,7 +5501,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-142",
@@ -5164,7 +5532,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-143",
@@ -5193,7 +5563,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-144",
@@ -5222,7 +5594,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-145",
@@ -5251,7 +5625,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-146",
@@ -5280,7 +5656,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-147",
@@ -5309,7 +5687,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-148",
@@ -5338,7 +5718,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-149",
@@ -5367,7 +5749,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "C-150",
@@ -5396,7 +5780,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "C-151",
@@ -5425,7 +5811,9 @@
       "tags": [
         "模型服务化与护栏 · 自托管推理与安全",
         "口述自测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-00",
@@ -5455,7 +5843,9 @@
         "D00",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-01",
@@ -5485,7 +5875,9 @@
         "D01",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-02",
@@ -5515,7 +5907,9 @@
         "D02",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-03",
@@ -5545,7 +5939,9 @@
         "D03",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-04",
@@ -5575,7 +5971,9 @@
         "D04",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-05",
@@ -5605,7 +6003,9 @@
         "D05",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-06",
@@ -5635,7 +6035,9 @@
         "D06",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-07",
@@ -5665,7 +6067,9 @@
         "D07",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-08",
@@ -5695,7 +6099,9 @@
         "D08",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-09",
@@ -5725,7 +6131,9 @@
         "D09",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-10",
@@ -5755,7 +6163,9 @@
         "D10",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-11",
@@ -5785,7 +6195,9 @@
         "D11",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-12",
@@ -5815,7 +6227,9 @@
         "D12",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-13",
@@ -5845,7 +6259,9 @@
         "D13",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-14",
@@ -5875,7 +6291,9 @@
         "D14",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-15",
@@ -5905,7 +6323,9 @@
         "D15",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-16",
@@ -5935,7 +6355,9 @@
         "D16",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-17",
@@ -5965,7 +6387,9 @@
         "D17",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-18",
@@ -5995,7 +6419,9 @@
         "D18",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-19",
@@ -6025,7 +6451,9 @@
         "D19",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-20",
@@ -6055,7 +6483,9 @@
         "D20",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-21",
@@ -6085,7 +6515,9 @@
         "D21",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-22",
@@ -6115,7 +6547,9 @@
         "D22",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-23",
@@ -6145,7 +6579,9 @@
         "D23",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-24",
@@ -6175,7 +6611,9 @@
         "D24",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-25",
@@ -6205,7 +6643,9 @@
         "D25",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-26",
@@ -6235,7 +6675,9 @@
         "D26",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-27",
@@ -6265,7 +6707,9 @@
         "D27",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-28",
@@ -6295,7 +6739,9 @@
         "D28",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-29",
@@ -6325,7 +6771,9 @@
         "D29",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-30",
@@ -6355,7 +6803,9 @@
         "D30",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-31",
@@ -6385,7 +6835,9 @@
         "D31",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-32",
@@ -6415,7 +6867,9 @@
         "D32",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-33",
@@ -6445,7 +6899,9 @@
         "D33",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-34",
@@ -6475,7 +6931,9 @@
         "D34",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-35",
@@ -6505,7 +6963,9 @@
         "D35",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-36",
@@ -6535,7 +6995,9 @@
         "D36",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-37",
@@ -6565,7 +7027,9 @@
         "D37",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-38",
@@ -6595,7 +7059,9 @@
         "D38",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-39",
@@ -6625,7 +7091,9 @@
         "D39",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-40",
@@ -6655,7 +7123,9 @@
         "D40",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-41",
@@ -6685,7 +7155,9 @@
         "D41",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-42",
@@ -6715,7 +7187,9 @@
         "D42",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-43",
@@ -6745,7 +7219,9 @@
         "D43",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-44",
@@ -6775,7 +7251,9 @@
         "D44",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-45",
@@ -6805,7 +7283,9 @@
         "D45",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-46",
@@ -6835,7 +7315,9 @@
         "D46",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-47",
@@ -6863,7 +7345,9 @@
         "D47",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "D-48",
@@ -6891,7 +7375,9 @@
         "D48",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-49",
@@ -6919,7 +7405,9 @@
         "D49",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-50",
@@ -6947,7 +7435,9 @@
         "D50",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-51",
@@ -6975,7 +7465,9 @@
         "D51",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "D-52",
@@ -7003,7 +7495,9 @@
         "D52",
         "后端底座"
       ],
-      "bookTitle": "后端工程学习宝典"
+      "bookTitle": "后端工程学习宝典",
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "X-ASYNC-01",
@@ -7034,7 +7528,9 @@
         "FastAPI",
         "事件循环",
         "阻塞"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-ASYNC-02",
@@ -7065,7 +7561,9 @@
         "线程池",
         "进程池",
         "协程"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-ASYNC-03",
@@ -7097,7 +7595,9 @@
         "取消",
         "背压",
         "降级"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-ASYNC-04",
@@ -7128,7 +7628,9 @@
         "WebSocket",
         "轮询",
         "Webhook"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-POOL-01",
@@ -7158,7 +7660,9 @@
         "连接池",
         "PostgreSQL",
         "max_connections"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-POOL-02",
@@ -7190,7 +7694,9 @@
         "泄漏",
         "pg_stat_activity",
         "PgBouncer"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-POOL-03",
@@ -7222,7 +7728,9 @@
         "容量估算",
         "Little 定律",
         "PgBouncer"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-RATE-01",
@@ -7254,7 +7762,9 @@
         "令牌桶",
         "漏桶",
         "滑动窗口"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-RATE-02",
@@ -7286,7 +7796,9 @@
         "Redis",
         "Lua",
         "令牌桶"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "X-DAG-01",
@@ -7318,7 +7830,9 @@
         "Celery",
         "状态机",
         "断点续跑"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-DAG-02",
@@ -7350,7 +7864,9 @@
         "running",
         "心跳",
         "僵尸任务"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-TX-01",
@@ -7382,7 +7898,9 @@
         "隔离级别",
         "MVCC",
         "幻读"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-TX-02",
@@ -7414,7 +7932,9 @@
         "库存",
         "超卖",
         "乐观锁"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "X-TX-03",
@@ -7446,7 +7966,9 @@
         "Agent工具",
         "outbox",
         "Saga"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-IDEM-01",
@@ -7479,7 +8001,9 @@
         "支付",
         "唯一约束",
         "状态机"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-LOCK-01",
@@ -7512,7 +8036,9 @@
         "Redis",
         "Lua",
         "租约"
-      ]
+      ],
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "X-MCP-01",
@@ -7544,7 +8070,9 @@
         "工具注册",
         "命名空间",
         "白名单"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-MCP-02",
@@ -7577,7 +8105,9 @@
         "工具调用",
         "错误兜底",
         "熔断"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-RAG-01",
@@ -7611,7 +8141,9 @@
         "BM25",
         "向量检索",
         "权限"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-RAG-02",
@@ -7645,7 +8177,9 @@
         "召回",
         "rerank",
         "可观测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-RAG-03",
@@ -7678,7 +8212,9 @@
         "评估",
         "LLMOps",
         "bad case"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-RAG-04",
@@ -7718,7 +8254,9 @@
         "父子块",
         "检索生成解耦"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-AGENT-01",
@@ -7751,7 +8289,9 @@
         "State",
         "checkpoint",
         "Human-in-loop"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-AGENT-02",
@@ -7784,7 +8324,9 @@
         "ReAct",
         "绕圈",
         "终止条件"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-SEC-01",
@@ -7817,7 +8359,9 @@
         "Agent安全",
         "RAG",
         "工具权限"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-SYS-01",
@@ -7851,7 +8395,9 @@
         "多租户",
         "Agent平台",
         "MCP"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-SYS-02",
@@ -7886,7 +8432,9 @@
         "Celery",
         "GPU",
         "幂等"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-OBS-01",
@@ -7920,7 +8468,9 @@
         "OpenTelemetry",
         "SLO",
         "成本"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-FDE-01",
@@ -7952,14 +8502,16 @@
         "交付",
         "验收",
         "范围"
-      ]
+      ],
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-PROJ-01",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "core-agent",
-      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "resumeGroup": "proj-ZB02",
+      "resumeGroupLabel": "ZB02 DeepResearch",
       "type": "project",
       "difficulty": "压轴",
       "source": "项目",
@@ -7986,14 +8538,16 @@
         "RRF",
         "事实校验",
         "长报告"
-      ]
+      ],
+      "track": "project",
+      "projectId": "ZB02"
     },
     {
       "id": "X-PROJ-02",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "core-agent",
-      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "resumeGroup": "proj-P4",
+      "resumeGroupLabel": "P4 电商 Agent",
       "type": "project",
       "difficulty": "压轴",
       "source": "项目",
@@ -8021,14 +8575,16 @@
         "MCP",
         "指代消解",
         "订单DAG"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P4"
     },
     {
       "id": "X-PROJ-03",
       "group": "backend",
       "groupLabel": "底层底座组",
-      "resumeGroup": "backend-pipeline",
-      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "resumeGroup": "proj-P6",
+      "resumeGroupLabel": "P6 视频管线",
       "type": "project",
       "difficulty": "压轴",
       "source": "项目",
@@ -8055,14 +8611,16 @@
         "Celery",
         "Redis",
         "熔断"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P6"
     },
     {
       "id": "X-PROJ-04",
       "group": "backend",
       "groupLabel": "底层底座组",
-      "resumeGroup": "backend-pipeline",
-      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "resumeGroup": "proj-P2",
+      "resumeGroupLabel": "P2 Yeb 视频站",
       "type": "project",
       "difficulty": "压轴",
       "source": "项目",
@@ -8089,14 +8647,16 @@
         "连接池",
         "RBAC",
         "文件存储"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P2"
     },
     {
       "id": "X-PROJ-05",
       "group": "backend",
       "groupLabel": "底层底座组",
-      "resumeGroup": "backend-pipeline",
-      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "resumeGroup": "proj-P8",
+      "resumeGroupLabel": "P8 抽卡系统",
       "type": "project",
       "difficulty": "压轴",
       "source": "项目",
@@ -8123,14 +8683,16 @@
         "事务",
         "超卖",
         "幂等"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P8"
     },
     {
       "id": "X-PROJ-06",
       "group": "delivery",
       "groupLabel": "交付 & 封装形态组",
-      "resumeGroup": "automation",
-      "resumeGroupLabel": "自动化 & 交付工程组",
+      "resumeGroup": "proj-P7",
+      "resumeGroupLabel": "P7 Agent Harness",
       "type": "project",
       "difficulty": "中档",
       "source": "项目",
@@ -8157,14 +8719,16 @@
         "CI/CD",
         "交付",
         "版本"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P7"
     },
     {
       "id": "X-PROJ-07",
       "group": "delivery",
       "groupLabel": "交付 & 封装形态组",
-      "resumeGroup": "automation",
-      "resumeGroupLabel": "自动化 & 交付工程组",
+      "resumeGroup": "proj-P1",
+      "resumeGroupLabel": "P1 SlimTrack",
       "type": "project",
       "difficulty": "中档",
       "source": "项目",
@@ -8191,14 +8755,16 @@
         "可观测",
         "调度",
         "仿真"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P1"
     },
     {
       "id": "X-PROJ-08",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "core-agent",
-      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "resumeGroup": "proj-ZB03",
+      "resumeGroupLabel": "ZB03 HR Assistant",
       "type": "project",
       "difficulty": "中档",
       "source": "项目",
@@ -8225,14 +8791,16 @@
         "简历解析",
         "实体抽取",
         "匹配"
-      ]
+      ],
+      "track": "project",
+      "projectId": "ZB03"
     },
     {
       "id": "X-PROJ-09",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "core-agent",
-      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "resumeGroup": "proj-P10",
+      "resumeGroupLabel": "P10 项目管理台",
       "type": "project",
       "difficulty": "中档",
       "source": "项目",
@@ -8259,14 +8827,16 @@
         "RAG",
         "任务拆解",
         "持久化"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P10"
     },
     {
       "id": "X-PROJ-10",
       "group": "delivery",
       "groupLabel": "交付 & 封装形态组",
-      "resumeGroup": "automation",
-      "resumeGroupLabel": "自动化 & 交付工程组",
+      "resumeGroup": "proj-P7",
+      "resumeGroupLabel": "P7 Agent Harness",
       "type": "project",
       "difficulty": "中档",
       "source": "项目",
@@ -8294,7 +8864,9 @@
         "Docker Compose",
         "备份",
         "内网"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P7"
     },
     {
       "id": "X-PROJ-11",
@@ -8302,11 +8874,9 @@
       "groupLabel": "底层底座组",
       "resumeGroup": "backend-pipeline",
       "resumeGroupLabel": "后端 & 异步管线底座组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "底层底座：FastAPI 高并发业务服务",
       "question": "设计并实现一个高并发 FastAPI 业务服务，要求连接池、限流、熔断、幂等、分布式锁、事务和压测脚本齐全。",
@@ -8327,7 +8897,11 @@
         "连接池",
         "限流",
         "压测"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-12",
@@ -8335,11 +8909,9 @@
       "groupLabel": "底层底座组",
       "resumeGroup": "backend-pipeline",
       "resumeGroupLabel": "后端 & 异步管线底座组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "底层底座：异步任务调度系统",
       "question": "设计一个 Celery/RQ + Redis 的异步任务系统，支持任务 DAG、失败重试、死信、进度回调和取消。",
@@ -8360,7 +8932,11 @@
         "任务DAG",
         "死信",
         "进度"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-13",
@@ -8368,11 +8944,9 @@
       "groupLabel": "底层底座组",
       "resumeGroup": "backend-pipeline",
       "resumeGroupLabel": "后端 & 异步管线底座组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "底层底座：轻量权限多租户中台",
       "question": "设计一个 RBAC + 数据权限隔离的轻量中台，支持行级过滤和工具级 scopes。",
@@ -8394,7 +8968,11 @@
         "多租户",
         "行级权限",
         "审计"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-14",
@@ -8402,11 +8980,9 @@
       "groupLabel": "Agent / RAG 高阶核心组",
       "resumeGroup": "core-agent",
       "resumeGroupLabel": "核心 Agent&LLM 工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "高阶核心：LangGraph 合同 Agent",
       "question": "用 LangGraph 做合同审查 Agent，要求指代消解、实体 TTL、条款检索、风险标注和人工复核。",
@@ -8428,7 +9004,11 @@
         "合同",
         "指代消解",
         "TTL"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-15",
@@ -8436,11 +9016,9 @@
       "groupLabel": "Agent / RAG 高阶核心组",
       "resumeGroup": "core-agent",
       "resumeGroupLabel": "核心 Agent&LLM 工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "高阶核心：企业知识库 RAG + RAGAS",
       "question": "设计一个多路召回 RRF + 事实校验的企业 RAG，含 RAGAS 评估闭环和 bad case 回流。",
@@ -8462,7 +9040,11 @@
         "RRF",
         "RAGAS",
         "权限"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-16",
@@ -8470,11 +9052,9 @@
       "groupLabel": "Agent / RAG 高阶核心组",
       "resumeGroup": "core-agent",
       "resumeGroupLabel": "核心 Agent&LLM 工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "高阶核心：MCP 多服务接入 Agent",
       "question": "设计一个 MCP 多服务接入 Agent：动态注册、白名单、命名空间防冲突、工具 DAG 并行/依赖调用。",
@@ -8496,7 +9076,11 @@
         "工具DAG",
         "白名单",
         "命名空间"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-17",
@@ -8504,11 +9088,9 @@
       "groupLabel": "Agent / RAG 高阶核心组",
       "resumeGroup": "core-agent",
       "resumeGroupLabel": "核心 Agent&LLM 工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "压轴",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "高阶核心：混合路由 Agent",
       "question": "设计一个混合路由 Agent：问题分类、歧义澄清、RAG/SQL/闲聊分支分流，并控制误路由。",
@@ -8530,7 +9112,11 @@
         "Agent",
         "SQL",
         "RAG"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-18",
@@ -8538,11 +9124,9 @@
       "groupLabel": "Agent / RAG 高阶核心组",
       "resumeGroup": "core-agent",
       "resumeGroupLabel": "核心 Agent&LLM 工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "中档",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "高阶核心：向量库运维套件",
       "question": "设计一个轻量向量库运维套件：增量入库、版本管理、重复 chunk 去重、冷热分离。",
@@ -8564,7 +9148,11 @@
         "pgvector",
         "增量",
         "冷热"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-19",
@@ -8572,11 +9160,9 @@
       "groupLabel": "交付 & 封装形态组",
       "resumeGroup": "automation",
       "resumeGroupLabel": "自动化 & 交付工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "中档",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "交付：单机离线桌面知识库（Nuitka EXE）",
       "question": "给没有公网的小客户做单机离线知识库，要求本地 embedding + 向量库 + EXE 打包，怎么设计？",
@@ -8598,7 +9184,11 @@
         "Nuitka",
         "本地RAG",
         "交付"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-20",
@@ -8606,11 +9196,9 @@
       "groupLabel": "交付 & 封装形态组",
       "resumeGroup": "automation",
       "resumeGroupLabel": "自动化 & 交付工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "中档",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "交付：Tauri 移动端 Demo（APK）",
       "question": "用 Tauri 壳做移动端 Demo，前端 AI 生成、后端复用 Agent 服务，只做交互层，怎么落地？",
@@ -8632,7 +9220,11 @@
         "APK",
         "移动端",
         "交付"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-21",
@@ -8640,11 +9232,9 @@
       "groupLabel": "拓展加分",
       "resumeGroup": "automation",
       "resumeGroupLabel": "自动化 & 交付工程组",
-      "type": "project",
+      "type": "system",
       "difficulty": "中档",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "加分：Agent 全链路监控看板",
       "question": "做一个 Agent 全链路埋点与成本看板：耗时、token、召回结果、工具错误、简易告警。",
@@ -8666,14 +9256,18 @@
         "成本",
         "告警",
         "Agent"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-PROJ-22",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "core-agent",
-      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "resumeGroup": "proj-P3",
+      "resumeGroupLabel": "P3 产品对比",
       "type": "project",
       "difficulty": "中档",
       "source": "项目",
@@ -8700,7 +9294,9 @@
         "抽取",
         "冲突",
         "引用"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P3"
     },
     {
       "id": "X-PROJ-23",
@@ -8708,11 +9304,9 @@
       "groupLabel": "Agent / RAG 高阶核心组",
       "resumeGroup": "light-demo",
       "resumeGroupLabel": "轻量业务 Demo 组",
-      "type": "project",
+      "type": "scenario",
       "difficulty": "中档",
-      "source": "项目",
-      "bookId": null,
-      "bookPage": null,
+      "source": "补充",
       "chapter": "项目档案 · 深挖",
       "title": "轻量业务：P9 AI 点餐 Agent",
       "question": "P9 AI 点餐小程序如何做意图识别、轻量工具调用和下单边界控制？",
@@ -8734,7 +9328,11 @@
         "小程序",
         "意图识别",
         "工具调用"
-      ]
+      ],
+      "track": "general",
+      "projectId": null,
+      "bookId": null,
+      "bookPage": null
     },
     {
       "id": "X-RAG-ACL-01",
@@ -8772,7 +9370,9 @@
         "生成安全",
         "场景题"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-DEBUG-01",
@@ -8809,7 +9409,9 @@
         "超时",
         "连接池"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-DEBUG-02",
@@ -8846,7 +9448,9 @@
         "缓存隔离",
         "ACL"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-HAND-01",
@@ -8882,7 +9486,9 @@
         "缓存",
         "复杂度"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "X-HAND-02",
@@ -8918,7 +9524,9 @@
         "堆",
         "复杂度"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "LLM-001",
@@ -8951,7 +9559,9 @@
         "LoRA",
         "选型"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-002",
@@ -8985,7 +9595,9 @@
         "alpha",
         "vLLM"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-003",
@@ -9018,7 +9630,9 @@
         "量化",
         "显存"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-004",
@@ -9051,7 +9665,9 @@
         "知识注入",
         "选型"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-005",
@@ -9084,7 +9700,9 @@
         "偏好数据",
         "beta"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-006",
@@ -9117,7 +9735,9 @@
         "reward model",
         "显存"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-007",
@@ -9150,7 +9770,9 @@
         "DPO",
         "RL"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-008",
@@ -9184,7 +9806,9 @@
         "GRPO",
         "选型"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-009",
@@ -9217,7 +9841,9 @@
         "MoE",
         "消融"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-010",
@@ -9251,7 +9877,9 @@
         "过拟合",
         "遗忘"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-011",
@@ -9284,7 +9912,9 @@
         "多租户",
         "路由"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-012",
@@ -9317,7 +9947,9 @@
         "replay",
         "早停"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-013",
@@ -9350,7 +9982,9 @@
         "Alpaca",
         "JSONL"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-014",
@@ -9383,7 +10017,9 @@
         "覆盖",
         "交付"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-015",
@@ -9416,7 +10052,9 @@
         "去重",
         "脱敏"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-016",
@@ -9449,7 +10087,9 @@
         "历史对话",
         "审核"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-017",
@@ -9482,7 +10122,9 @@
         "分层",
         "过拟合"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-018",
@@ -9515,7 +10157,9 @@
         "脱敏",
         "盲测"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-019",
@@ -9548,7 +10192,9 @@
         "TRL",
         "labels"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "LLM-020",
@@ -9581,7 +10227,9 @@
         "holdout",
         "抽检"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-021",
@@ -9614,7 +10262,9 @@
         "成本",
         "时间"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-022",
@@ -9647,7 +10297,9 @@
         "TRL",
         "Axolotl"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-023",
@@ -9680,7 +10332,9 @@
         "A100",
         "合规"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-024",
@@ -9713,7 +10367,9 @@
         "部署",
         "回滚"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-025",
@@ -9746,7 +10402,9 @@
         "回滚",
         "交付"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-026",
@@ -9779,7 +10437,9 @@
         "回归集",
         "A/B"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-027",
@@ -9812,7 +10472,9 @@
         "LoRA",
         "schema"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-028",
@@ -9845,7 +10507,9 @@
         "vLLM",
         "部署"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "LLM-029",
@@ -9878,7 +10542,9 @@
         "Decoder-only",
         "token"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-030",
@@ -9912,7 +10578,9 @@
         "T5",
         "BERT"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-031",
@@ -9945,7 +10613,9 @@
         "缩放",
         "MLA"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-032",
@@ -9978,7 +10648,9 @@
         "外推",
         "衰减"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-033",
@@ -10011,7 +10683,9 @@
         "并发",
         "MLA"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-034",
@@ -10044,7 +10718,9 @@
         "Prefix Cache",
         "vLLM"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-035",
@@ -10077,7 +10753,9 @@
         "SWA",
         "长上下文"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-036",
@@ -10110,7 +10788,9 @@
         "MTP",
         "接受率"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-037",
@@ -10143,7 +10823,9 @@
         "共享专家",
         "负载均衡"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-038",
@@ -10176,7 +10858,9 @@
         "router",
         "专家并行"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-039",
@@ -10209,7 +10893,9 @@
         "MoE",
         "MTP"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-040",
@@ -10242,7 +10928,9 @@
         "lightning indexer",
         "top-k"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-DS-01",
@@ -10276,7 +10964,9 @@
         "mHC",
         "Muon"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-DS-02",
@@ -10309,7 +10999,9 @@
         "prefill",
         "decode"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-DS-03",
@@ -10343,7 +11035,9 @@
         "Reuse",
         "跨层复用"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-DS-04",
@@ -10376,7 +11070,9 @@
         "SWA Bounded Replay",
         "890 bytes"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-DS-05",
@@ -10409,7 +11105,9 @@
         "SinglePass mHC",
         "条件记忆"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-DS-06",
@@ -10442,7 +11140,9 @@
         "纠错",
         "V4.1-Flash"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-JEV-01",
@@ -10475,7 +11175,9 @@
         "决策模型",
         "JSON mode"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-JEV-02",
@@ -10509,7 +11211,9 @@
         "Score",
         "护栏"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "handwrite",
+      "projectId": null
     },
     {
       "id": "LLM-JEV-03",
@@ -10542,7 +11246,9 @@
         "ECE",
         "可靠性图"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-JEV-04",
@@ -10575,7 +11281,9 @@
         "路由",
         "护栏"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-JEV-05",
@@ -10608,7 +11316,9 @@
         "误判",
         "供应商风险"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-JEV-06",
@@ -10641,7 +11351,9 @@
         "Jev",
         "分工"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-EVAL-01",
@@ -10674,7 +11386,9 @@
         "回放集",
         "指标"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-EVAL-02",
@@ -10707,7 +11421,9 @@
         "定位",
         "回归"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-FDE-01",
@@ -10740,7 +11456,9 @@
         "验收",
         "基线"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "LLM-FDE-02",
@@ -10773,14 +11491,16 @@
         "QLoRA",
         "离线交付"
       ],
-      "bookTitle": null
+      "bookTitle": null,
+      "track": "general",
+      "projectId": null
     },
     {
       "id": "X-MINE-01",
       "group": "backend",
       "groupLabel": "底层底座组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P2",
+      "resumeGroupLabel": "P2 Yeb 视频站",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -10808,14 +11528,16 @@
         "题库",
         "Redis",
         "按需加载"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P2"
     },
     {
       "id": "X-MINE-02",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P2",
+      "resumeGroupLabel": "P2 Yeb 视频站",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -10843,14 +11565,16 @@
         "HITL",
         "LangGraph",
         "页面上下文"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P2"
     },
     {
       "id": "X-MINE-03",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P4",
+      "resumeGroupLabel": "P4 电商 Agent",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -10878,14 +11602,16 @@
         "RRF",
         "检索评估",
         "置信度加权"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P4"
     },
     {
       "id": "X-MINE-04",
       "group": "backend",
       "groupLabel": "底层底座组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P4",
+      "resumeGroupLabel": "P4 电商 Agent",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -10913,14 +11639,16 @@
         "写操作",
         "幂等",
         "Harness"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P4"
     },
     {
       "id": "X-MINE-05",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P5",
+      "resumeGroupLabel": "P5 企业知识库",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -10949,14 +11677,16 @@
         "BM25",
         "bge-m3",
         "RRF"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P5"
     },
     {
       "id": "X-MINE-06",
       "group": "agent",
       "groupLabel": "Agent / RAG 高阶核心组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P5",
+      "resumeGroupLabel": "P5 企业知识库",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -10984,14 +11714,16 @@
         "知识治理",
         "ACL",
         "冲突检测"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P5"
     },
     {
       "id": "X-MINE-07",
       "group": "delivery",
       "groupLabel": "交付 & 封装形态组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P6",
+      "resumeGroupLabel": "P6 视频管线",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -11019,14 +11751,16 @@
         "视频管线",
         "候选集",
         "成本控制"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P6"
     },
     {
       "id": "X-MINE-08",
       "group": "delivery",
       "groupLabel": "交付 & 封装形态组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P7E",
+      "resumeGroupLabel": "P7E Harness",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -11054,14 +11788,16 @@
         "Harness",
         "发布门禁",
         "证据链"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P7E"
     },
     {
       "id": "X-MINE-09",
       "group": "backend",
       "groupLabel": "底层底座组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P1D",
+      "resumeGroupLabel": "P1D SlimTrack",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -11089,14 +11825,16 @@
         "SlimTrack",
         "健康Agent",
         "缓存"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P1D"
     },
     {
       "id": "X-MINE-10",
       "group": "delivery",
       "groupLabel": "交付 & 封装形态组",
-      "resumeGroup": "personal-project",
-      "resumeGroupLabel": "个人项目题 · 当前进度",
+      "resumeGroup": "proj-P8D",
+      "resumeGroupLabel": "P8D 设计打样台",
       "type": "project",
       "difficulty": "压轴",
       "source": "个人项目",
@@ -11124,7 +11862,972 @@
         "设计打样",
         "多模型",
         "TPM"
-      ]
+      ],
+      "track": "project",
+      "projectId": "P8D"
+    },
+    {
+      "id": "X-DISK-P1-01",
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "proj-P1",
+      "resumeGroupLabel": "P1 SlimTrack",
+      "projectId": "P1",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P1 多租户：tenant_id 能不能信 JWT？",
+      "question": "你 P1 用 PostgreSQL RLS 做多租户。tenant_id 是从 JWT 里直接取的吗？如果客户端伪造 tenant_id 会怎样？",
+      "answer": "不直接信 JWT 里的 tenant_id。JWT 只证明“是谁”，租户归属每次从用户表查，服务端派生；请求头或 body 里的 tenant_id 一律忽略。每个请求在同一个连接上先 SET LOCAL app.tenant_id，RLS 策略用 tenant_id = current_setting('app.tenant_id')::uuid 过滤；跨租户读写表现为 0 行或 403，不会靠应用层记得加 where。管理操作走单独角色，普通连接没有 BYPASSRLS。边界是单库逻辑隔离，不是物理分库。",
+      "followUps": [
+        "连接池复用连接时，SET LOCAL 为什么会跟着请求走？",
+        "如果某张表漏建 RLS 策略，你怎么巡检？"
+      ],
+      "rubric": [
+        "说清身份来源：租户从用户记录派生，不信任客户端字段",
+        "说清执行点：SET LOCAL + RLS policy，而不是每个查询手写 where",
+        "给出越权表现与边界：0 行/403，单库隔离不是物理隔离"
+      ],
+      "tags": [
+        "多租户",
+        "RLS",
+        "JWT",
+        "P1"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P1-02",
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "proj-P1",
+      "resumeGroupLabel": "P1 SlimTrack",
+      "projectId": "P1",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P1 报告任务：2+32 有界队列怎么防打爆",
+      "question": "P1 的健康报告为什么要做 2+32 的有界队列？LLM 变慢或 Redis 挂掉时会发生什么？",
+      "answer": "报告生成是重任务，单次 LLM 调用可能几十秒。队列拆成 2 个执行槽 + 32 个等待位：超过就直接拒绝并返回可读提示，而不是无限堆积把内存和连接池拖死。执行侧有每租户每日 LLM 配额，防止一个账号刷爆成本；任务状态落 PostgreSQL，前端轮询拿进度。Redis 只做协调，连不上时退回进程内单机模式，主流程可用但失去跨进程限流。取舍是宁可明确拒绝，也不让系统进入雪崩。",
+      "followUps": [
+        "为什么不是无界队列 + 超时？",
+        "多副本部署时这套有界队列还成立吗？"
+      ],
+      "rubric": [
+        "说出容量数字与拒绝策略，不是只写“限流”",
+        "区分执行槽、等待位、租户配额三层",
+        "Redis 故障有降级路径，并说明降级后失去什么"
+      ],
+      "tags": [
+        "有界队列",
+        "LLM 配额",
+        "降级",
+        "P1"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P1-03",
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "proj-P1",
+      "resumeGroupLabel": "P1 SlimTrack",
+      "projectId": "P1",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P1 缓存：L1 + Redis L2 与 singleflight 怎么配合",
+      "question": "P1 的 L1/L2 缓存怎么避免“缓存击穿”和“Redis 挂了整页报错”？",
+      "answer": "L1 是进程内 TTL + LRU，L2 是 Redis；读路径先 L1，未命中查 L2，再回源，并用 singleflight 把同一 key 的并发回源合并成一次。回源结果按 TTL 写回两层，版本号变化做懒失效。Redis 连接失败不抛到页面：记一条降级日志，直接走 L1 + 回源，功能可用但跨进程共享失效。缓存只存可重建数据，权限判断不依赖缓存 TTL。",
+      "followUps": [
+        "singleflight 的 key 怎么定？",
+        "多副本时 L1 不一致怎么接受？"
+      ],
+      "rubric": [
+        "L1/L2 层次与 TTL/LRU 说清楚",
+        "singleflight 合并回源，防击穿",
+        "Redis 故障降级，且说明一致性代价"
+      ],
+      "tags": [
+        "缓存",
+        "singleflight",
+        "降级",
+        "P1"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P3-01",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P3",
+      "resumeGroupLabel": "P3 产品对比",
+      "projectId": "P3",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P3 参数抽取：固定 schema 怎么防“抓到什么写什么”",
+      "question": "P3 做产品参数对比，13 个参数列是怎么保证对齐的？模型返回缺字段或冲突时怎么处理？",
+      "answer": "先定对比 schema（发售时间、SoC、Geekbench、屏幕、电池等 13 列），抓取结果只能往这些槽位里填，不允许自由发挥。抽取用 Tavily 搜到的正文 + 结构化 prompt，要求逐字段给出来源和时间；缺失就标缺失，不拿相近型号补。多源冲突时保留多个值并标来源，页面上可双击 cell 人工修正或触发 AI 重搜。结论区分硬参数、主观体验和缺失项，缺失不当作劣势。",
+      "followUps": [
+        "Tavily 搜索结果质量不稳定时怎么兜底？",
+        "为什么冲突不直接取最大值或最新值？"
+      ],
+      "rubric": [
+        "有明确 schema，不是让模型自由总结",
+        "缺失与冲突分开处理，保留来源",
+        "人工修正入口与结论边界"
+      ],
+      "tags": [
+        "结构化抽取",
+        "冲突",
+        "P3"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P3-02",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P3",
+      "resumeGroupLabel": "P3 产品对比",
+      "projectId": "P3",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P3 MCP：9 个工具怎么给 P4 用，为什么只读",
+      "question": "P3 的 MCP Server 提供了哪些能力？P4 电商为什么要接它？写操作为什么不下放？",
+      "answer": "P3 暴露 9 个只读工具：compare、facts、search、status 等，覆盖“查参数、查事实、查对比结果、查任务状态”。P4 的商品问答需要可信参数，直接用 P3 的事实库比让大模型临场编更稳；P4 侧注册成外部 MCP 工具，4 个只读能力接入。写操作（新增产品、改参数）不下放，因为数据归属和审计在 P3，跨系统写会把权限与幂等复杂度推高。边界是跨服务调用有超时和失败降级，P3 不可用时 P4 退回本地商品库。",
+      "followUps": [
+        "MCP 工具超时或 P3 挂了，P4 怎么降级？",
+        "工具返回的事实如何标注置信度？"
+      ],
+      "rubric": [
+        "说清工具数量与只读定位",
+        "解释为什么跨系统只读：权限、审计、幂等",
+        "有失败降级路径"
+      ],
+      "tags": [
+        "MCP",
+        "工具边界",
+        "P3",
+        "P4"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P3-03",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P3",
+      "resumeGroupLabel": "P3 产品对比",
+      "projectId": "P3",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P3 缓存与纠错：SQLite 命中和 cell 修正怎么保证不脏",
+      "question": "P3 用 SQLite 缓存对比结果，相同产品二次查询秒回。用户手动改了 cell 之后，缓存和结论怎么更新？",
+      "answer": "缓存 key 用规范化后的产品名集合 + schema 版本，命中直接返回结构化结果。cell 修正写回该次对比记录，并把该记录标记为人工修订、记时间和字段；再次查询同一组产品时优先返回修订后的版本，不重新覆盖。AI 重搜只更新指定字段，其他字段保持原值，避免一次重搜把人工修正冲掉。schema 升版会让旧缓存失效，防止字段含义变了还拿旧数据。",
+      "followUps": [
+        "缓存 key 为什么带 schema 版本？",
+        "两个人同时改同一格怎么办？"
+      ],
+      "rubric": [
+        "缓存 key 设计合理，含版本",
+        "人工修订有标记与优先级",
+        "字段级更新，不整条覆盖"
+      ],
+      "tags": [
+        "缓存",
+        "数据修正",
+        "P3"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P4-01",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P4",
+      "resumeGroupLabel": "P4 电商 Agent",
+      "projectId": "P4",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P4 工具权限：23 个业务工具怎么按域收口",
+      "question": "P4 有 23 个业务工具，19 读 4 写。你怎么保证售后 Agent 拿不到售前的写工具？",
+      "answer": "工具注册表里每个工具声明所属域、读写属性、参数 Schema、超时和降级策略；域 Agent 只加载本域白名单，Supervisor 只做路由不持工具。跨域信息通过只读查询拿，写操作必须回到本域。这样即使提示词被诱导，售后 Agent 的工具列表里也没有“改地址”之外的其他域写工具。对外 MCP 只暴露 12 个只读能力，写工具不出口。权限判断在工具执行前，不靠模型自觉。",
+      "followUps": [
+        "Supervisor 路由错了域，怎么兜？",
+        "工具白名单是配置还是代码？新增工具要改哪里？"
+      ],
+      "rubric": [
+        "工具注册表声明域/读写/Schema",
+        "域 Agent 白名单 + Supervisor 不持工具",
+        "写操作不跨域、MCP 只读出口"
+      ],
+      "tags": [
+        "工具权限",
+        "多 Agent",
+        "P4"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P4-02",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P4",
+      "resumeGroupLabel": "P4 电商 Agent",
+      "projectId": "P4",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P4 SSE：token/meta/error/done 四类帧怎么设计",
+      "question": "P4 的流式输出为什么要分 token / meta / error / done 四类帧？确认卡在哪一帧之后出现？",
+      "answer": "token 只放增量文本，前端追加；meta 放工具调用、来源、置信度和阶段状态，前端用它渲染过程；error 是结构化错误码和可读信息，不混在正文里；done 给最终状态、引用和需要确认的动作。确认卡在 done 里带 action 描述，前端渲染成卡片，用户点确认后再发一次带确认令牌的请求。这样正文和副作用分离，模型不能靠一段文字直接触发写操作。",
+      "followUps": [
+        "SSE 断线重连后怎么避免重复渲染？",
+        "确认令牌为什么要一次性？"
+      ],
+      "rubric": [
+        "四类帧职责清晰，正文与副作用分离",
+        "确认卡由结构化 action 驱动",
+        "确认令牌一次性，防重复提交"
+      ],
+      "tags": [
+        "SSE",
+        "HITL",
+        "P4"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P5-01",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P5",
+      "resumeGroupLabel": "P5 企业知识库",
+      "projectId": "P5",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P5 大文件：8MiB 分片、MinIO 合并、SHA256 怎么串",
+      "question": "P5 的 2GB 大文件上传具体怎么做的？断点续传和秒传靠什么判断？",
+      "answer": "前端固定 8MiB 分片，每片带序号、文件 hash 和分片 hash；后端分片先落 MinIO 临时区，全部到齐后按序合并，再算整文件 SHA256 与客户端声明值比对，不一致整批作废。断点续传查 Redis/PG 里的已上传分片位图，只补缺片；秒传用 SHA256 查已有文件记录，命中直接建引用不重复存。API 进程不把 2GB 读进内存，合并走对象存储侧。边界是分片大小固定，弱网下重传粒度就是 8MiB。",
+      "followUps": [
+        "分片 hash 和整文件 hash 各自防什么？",
+        "合并失败留下脏分片怎么清理？"
+      ],
+      "rubric": [
+        "固定分片、对象存储合并、整文件校验",
+        "断点续传靠位图，秒传靠内容 hash",
+        "API 不驻留大文件内存，边界明确"
+      ],
+      "tags": [
+        "大文件",
+        "MinIO",
+        "断点续传",
+        "P5"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P5-02",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P5",
+      "resumeGroupLabel": "P5 企业知识库",
+      "projectId": "P5",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P5 入库队列：轻/重队列 + 页级 chord 怎么防重复解析",
+      "question": "P5 文档入库为什么要分轻、重两个 Celery 队列？页级 chord 并行后，重复消息怎么保证不重复解析？",
+      "answer": "解析分轻重：文本类走轻队列，OCR/多模态走重队列，避免一个大扫描件把普通文档全堵住。文档按页拆 task，用 chord 等全部页完成后回调汇总；每页 task 的幂等键是 document_id + page_no + parser_version，Redis SET NX EX 抢锁，已完成页直接跳过。任务台账落 PostgreSQL，worker 心跳超时由恢复扫描捞回。投递失败当场降级 inline，保证接口不会只丢任务不处理。",
+      "followUps": [
+        "chord 回调失败，已完成的页怎么办？",
+        "parser_version 升版会不会全量重跑？"
+      ],
+      "rubric": [
+        "轻/重队列隔离资源",
+        "页级 chord + 幂等键防重复",
+        "台账与心跳恢复，投递失败有降级"
+      ],
+      "tags": [
+        "Celery",
+        "chord",
+        "幂等",
+        "P5"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P5-03",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P5",
+      "resumeGroupLabel": "P5 企业知识库",
+      "projectId": "P5",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P5 权限：为什么所有判断收敛到 decide()",
+      "question": "P5 的权限有租户、部门树、RBAC、显式 ACL 四层。为什么要求所有入口都走同一个 decide()？",
+      "answer": "四层规则如果散在每个接口里，迟早出现“列表过滤了、详情忘了”的越权。decide(user, resource, action) 统一算：先租户硬隔离，再部门物化路径判断子树，再看角色权限，最后看显式 ACL（拒绝优先）。检索前先做权限过滤再召回，不把无权文档召回来再删；片段级 ACL 预留同一入口。审计只追加，记录判定输入和结果。边界是单库逻辑隔离，复杂继承关系只支持部门树，不做任意图。",
+      "followUps": [
+        "拒绝优先和角色允许冲突时怎么算？",
+        "检索前过滤和检索后过滤的性能差多少？"
+      ],
+      "rubric": [
+        "单一判定函数，避免入口各写一套",
+        "四层顺序清楚，拒绝优先",
+        "检索前过滤 + 审计可追溯"
+      ],
+      "tags": [
+        "权限",
+        "RBAC",
+        "P5"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P5-04",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P5",
+      "resumeGroupLabel": "P5 企业知识库",
+      "projectId": "P5",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P5 评测：NOT_COMPARABLE 与 context precision 0.18 怎么讲",
+      "question": "P5 的评测里为什么要标 NOT_COMPARABLE？RAGAS context precision 只有 0.18，这个数能证明什么、不能证明什么？",
+      "answer": "NOT_COMPARABLE 是防止拿不同数据集、不同切分或不同模型版本的结果硬比，冻结区零 diff 才允许横向看；不可比就明确标出来，不做一个好看的总分。0.18 的 context precision 说明当前召回里相关片段占比低，暴露的是检索/切分问题，不是生成能力；它能证明评测链路跑通、指标可复现，不能证明线上问答质量，也不能拿来和别家系统对比。真实结论要配合业务集和人工抽检。",
+      "followUps": [
+        "如果老板只想要一个总分，你怎么解释？",
+        "提升 context precision 你先动切分还是 rerank？"
+      ],
+      "rubric": [
+        "解释 NOT_COMPARABLE 的动机：防伪对比",
+        "说清 0.18 能证明与不能证明什么",
+        "给出下一步验证方向，不粉饰"
+      ],
+      "tags": [
+        "评测",
+        "RAGAS",
+        "边界",
+        "P5"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P10-01",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P10",
+      "resumeGroupLabel": "P10 项目管理台",
+      "projectId": "P10",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P10 双口径进度：清单工时和人工覆盖怎么不打架",
+      "question": "P10 的项目进度有“清单工时汇总”和“人工覆盖”两个值，为什么要分开存？",
+      "answer": "清单完成率是事实，按事项工时自动算；人工覆盖是判断，比如某项目实际已收尾但清单没勾完。两个值分字段存，人工值不反向改写清单完成率，页面上同时展示并标明来源。这样既不会因为一次人工调整把底层数据弄脏，也能让领导看到“账面进度”和“实际判断”的差异。争议时以清单明细为准，人工值只做说明。",
+      "followUps": [
+        "两个值差很多时，排期用哪个？",
+        "人工覆盖要不要有效期？"
+      ],
+      "rubric": [
+        "事实与判断分离，两个字段",
+        "人工值不覆盖清单完成率",
+        "展示口径与争议处理清楚"
+      ],
+      "tags": [
+        "进度口径",
+        "P10"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P10-02",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P10",
+      "resumeGroupLabel": "P10 项目管理台",
+      "projectId": "P10",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P10 AI 排期：模型给顺序，日期为什么必须代码算",
+      "question": "P10 的 AI 排期让模型输出项目顺序、依赖和批次，为什么日期不让模型直接给？",
+      "answer": "模型擅长排优先级和依赖，不擅长稳定算日期。它只输出顺序、事项依赖和批次；确定性调度器按工作日、容量、截止日和依赖关系算具体日期，冲突检测后给预览，用户确认才写入。模型失败就显式回退到手工顺序，不偷偷生成一套日期。这样同样的输入能复现同样的排期，也方便解释某一天为什么排了这件事。",
+      "followUps": [
+        "模型给的依赖成环怎么办？",
+        "预览确认后用户又改了顺序，怎么处理？"
+      ],
+      "rubric": [
+        "模型只做排序/依赖，日期由调度器算",
+        "预览确认后写入，失败显式回退",
+        "可复现、可解释"
+      ],
+      "tags": [
+        "AI 排期",
+        "确定性调度",
+        "P10"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P10-03",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-P10",
+      "resumeGroupLabel": "P10 项目管理台",
+      "projectId": "P10",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P10 MCP：11 个工具里为什么加只读代码工具",
+      "question": "P10 的 MCP 有 11 个工具，8 读 3 写。为什么还要加 code.tree / code.search / code.read？权限怎么收？",
+      "answer": "项目台账里的“技术栈/创新点”容易和真实仓库脱节，所以加三个只读代码工具，让助手能查项目 repo_path 下的目录、搜关键词、读文件，回答“这个功能在哪实现”。权限按角色收：领导可读全组合，个人默认只能读 P10；路径做根目录约束，禁止跳出 repo_path。写工具必须显式 confirm=true，前端二次确认并写审计。代码工具永远只读，避免模型改仓库。",
+      "followUps": [
+        "怎么防止 code.read 读到 .env？",
+        "repo_path 不存在时怎么回答？"
+      ],
+      "rubric": [
+        "三个只读工具的目的：让台账对齐真实仓库",
+        "路径与角色双重限制",
+        "写工具确认 + 审计，代码工具只读"
+      ],
+      "tags": [
+        "MCP",
+        "代码检索",
+        "P10"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-ZB01-01",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-ZB01",
+      "resumeGroupLabel": "ZB01 Agent Copilot",
+      "projectId": "ZB01",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "ZB01 工具检索：两级召回 + LLM 精选怎么做到 F1 0.99",
+      "question": "ZB01 的工具选择为什么要 Milvus 粗召回 + rerank + LLM 精选三层？F1 0.99 是在什么口径下测的？",
+      "answer": "工具多、描述相近，单靠向量 top-k 容易把“查订单”和“查物流”混在一起。先用 Milvus 向量粗召回一批候选，再用 gte-rerank-v2 精排，最后让 LLM 在少量候选里做选择并给出参数意图；前两层失败有重试和快速失败，不让一次 rerank 超时拖死整条链路。F1 0.99 是在固定工具集和固定用例集上测的离线指标，不代表开放域；工具描述改版或新增相似工具都要重跑。",
+      "followUps": [
+        "新增一个相似工具，F1 会怎么掉？",
+        "LLM 精选失败时回退到哪一层？"
+      ],
+      "rubric": [
+        "三层各自解决什么问题",
+        "失败重试/快速失败",
+        "指标口径与边界：固定工具集，不是开放域"
+      ],
+      "tags": [
+        "工具选择",
+        "rerank",
+        "ZB01"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-ZB01-02",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-ZB01",
+      "resumeGroupLabel": "ZB01 Agent Copilot",
+      "projectId": "ZB01",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "ZB01 参数三层防线：Pydantic 动态建模怎么用",
+      "question": "ZB01 的参数校验为什么是 Prompt 约束 → 解析重试 → Pydantic 动态模型三层？动态模型具体怎么建？",
+      "answer": "Prompt 里给字段类型和必填约束，减少第一轮就错；解析失败让模型按错误信息重试一次；最后用 Pydantic 按工具 Schema 动态 create_model，做类型、枚举、范围校验，再叠加业务规则（比如退款金额不能超过订单金额）。缺参数时可以通过其他只读 API 的结果反向补全，补不到就追问，不替用户猜。三层的目的不是炫技，是把“模型可能出错”当成常态。",
+      "followUps": [
+        "动态模型和静态模型各适合什么场景？",
+        "业务规则为什么不能只写在 Prompt 里？"
+      ],
+      "rubric": [
+        "三层顺序与各自作用",
+        "Pydantic 动态建模做类型/枚举/范围",
+        "缺参反补与追问，不猜"
+      ],
+      "tags": [
+        "参数校验",
+        "Pydantic",
+        "ZB01"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-ZB01-03",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-ZB01",
+      "resumeGroupLabel": "ZB01 Agent Copilot",
+      "projectId": "ZB01",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "ZB01 评估：24 项指标和三层评估怎么防自审偏差",
+      "question": "ZB01 的三层评估（L1 执行 / L2 安全 / L3 LLM-as-Judge）各自看什么？怎么防止 Judge 偏袒自己的模型？",
+      "answer": "L1 看执行结果：工具是否选对、参数是否合法、任务是否完成；L2 看安全：注入检测、循环检测、P0 红线是否触发；L3 用 LLM 评质量，但 Judge 用独立模型族，不和被测模型同源，评分标准和样本冻结。24 项指标里既有硬事实（错误码、越权、重复写），也有主观项；门禁先用硬事实一票否决，再看阈值。Judge 只做补充，不替代可执行断言。",
+      "followUps": [
+        "Judge 和被测模型同源会有什么偏差？",
+        "硬事实和主观分冲突时听谁的？"
+      ],
+      "rubric": [
+        "三层职责分清",
+        "Judge 独立模型族 + 冻结样本",
+        "硬事实优先，主观分不越权"
+      ],
+      "tags": [
+        "评估",
+        "LLM-as-Judge",
+        "ZB01"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-ZB02-01",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-ZB02",
+      "resumeGroupLabel": "ZB02 DeepResearch",
+      "projectId": "ZB02",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "ZB02 计划门禁：为什么计划不确认就不检索",
+      "question": "ZB02 为什么坚持“研究计划确认后才开始检索和写作”？用户不想确认时怎么办？",
+      "answer": "复杂研究最大的浪费是方向错了还跑完整个流水线。首轮先澄清边界（最多 3 个问题，2-4 个选项，可跳过），再生成计划，计划确认才启动检索；未确认时任务停在计划阶段，不消耗检索和生成成本。用户不想逐题确认可以一次接受默认计划，但“跳过澄清”不等于“跳过计划”。代价是多一步交互，收益是返工率明显下降。",
+      "followUps": [
+        "用户直接说“别问了快跑”怎么处理？",
+        "计划确认后中途要改方向呢？"
+      ],
+      "rubric": [
+        "解释返工成本，计划是门禁",
+        "澄清与计划分开，跳过澄清不等于跳过计划",
+        "有默认计划路径，不硬卡用户"
+      ],
+      "tags": [
+        "LangGraph",
+        "计划确认",
+        "ZB02"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-ZB02-02",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-ZB02",
+      "resumeGroupLabel": "ZB02 DeepResearch",
+      "projectId": "ZB02",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "ZB02 断点续跑：Redis Streams 和 LangGraph checkpoint 怎么配合",
+      "question": "ZB02 的任务暂停或服务重启后，怎么从原 thread_id 继续，而不是从头重跑？",
+      "answer": "每个节点完成就把状态写进 LangGraph checkpoint，同时把步骤快照落 PostgreSQL 的 research_steps；Redis Streams 负责任务队列、SSE 事件流和实时进度。重启时先把上一进程遗留的 running 标成 failed 并注明“服务重启中断”，历史里可以点续跑，用原 thread_id 恢复 checkpoint，从最后一个完成节点继续。事件流断了用步骤快照补，不依赖内存里的临时状态。",
+      "followUps": [
+        "checkpoint 和 steps 表重复吗？",
+        "续跑后 SSE 从哪一帧接？"
+      ],
+      "rubric": [
+        "checkpoint 恢复执行，steps 表做展示",
+        "重启标记 failed，不假装还在跑",
+        "thread_id 续跑，事件流可补"
+      ],
+      "tags": [
+        "断点续跑",
+        "Redis Streams",
+        "ZB02"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-ZB02-03",
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "proj-ZB02",
+      "resumeGroupLabel": "ZB02 DeepResearch",
+      "projectId": "ZB02",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "ZB02 停滞检测：90 秒和 5 分钟两个阈值怎么定",
+      "question": "ZB02 前端会提示“可能停滞”，90 秒和 5 分钟这两个阈值分别解决什么问题？",
+      "answer": "90 秒没有新事件，说明当前阶段可能卡在检索或模型调用，先提示“可能停滞在哪个阶段”，让用户知道不是在正常等；5 分钟还没进展，就给停止或从历史续跑的入口，避免无限等。阈值不是拍脑袋：常规检索和生成的最长正常间隔在分钟级，90 秒能覆盖大多数慢请求，5 分钟已经超过可接受等待。提示只基于事件时间，不假装知道后端内部状态。",
+      "followUps": [
+        "本地模型很慢，90 秒会不会误报？",
+        "为什么不用一个固定超时直接杀掉？"
+      ],
+      "rubric": [
+        "两个阈值分别对应提示与操作",
+        "依据正常耗时，不是随意数字",
+        "前端只根据事件时间判断，不越权"
+      ],
+      "tags": [
+        "可观测",
+        "停滞检测",
+        "ZB02"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P7-01",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P7",
+      "resumeGroupLabel": "P7 Agent Harness",
+      "projectId": "P7",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P7 适配器协议：8 个项目怎么接同一套门禁",
+      "question": "P7 说新增项目只要补 ProjectSpec + golden.yaml + adapter，具体这三样各管什么？",
+      "answer": "ProjectSpec 声明项目身份、运行命令、指标口径和门禁策略；golden.yaml 是冻结的评测样本和期望，保证同一套输入可复现；adapter 负责把项目真实接口包成统一 Runner 能调的形状，并把 trace/指标映射回标准字段。Runner、指标、门禁和前端都不改，新增项目只动资产。边界是部分 adapter 是 simulated，不能把模拟结果当成真实链路；spec 或 golden 改了要视为新基线，不能和旧结果硬比。",
+      "followUps": [
+        "simulated adapter 的结果能进发布门禁吗？",
+        "golden 更新后旧 run 怎么处理？"
+      ],
+      "rubric": [
+        "三样资产职责清晰",
+        "Runner/门禁不改，扩展靠资产",
+        "simulated 与基线变更的边界"
+      ],
+      "tags": [
+        "Harness",
+        "适配器",
+        "P7"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P8D-01",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P8D",
+      "resumeGroupLabel": "P8D 设计打样台",
+      "projectId": "P8D",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P8D 限流：TPM 桶预扣和 429 冷却怎么算",
+      "question": "P8D 多模型并发生成，遇到 429 怎么处理？TPM 桶为什么要预扣再回填？",
+      "answer": "每个 provider.id::model 一个 TPM 桶，提交前按预估 token 预扣，真实 usage 回来再回填差额，避免并发时都以为还有额度、一起撞 429。命中 429 就清空该桶并冷却 20 秒，同时把并发降档，异步探测恢复后再升回去。队列是 FIFO 全局槽位，不按模型各排一条，防止某个慢模型把整体拖死。代价是预估不准时会短暂少发，但比整轮失败好。",
+      "followUps": [
+        "预估 token 偏大或偏小分别有什么后果？",
+        "冷却期间新任务排队还是直接失败？"
+      ],
+      "rubric": [
+        "预扣 + 回填解决并发超发",
+        "429 清桶 + 冷却 + 降档",
+        "FIFO 全局槽位，恢复策略清楚"
+      ],
+      "tags": [
+        "限流",
+        "TPM",
+        "P8D"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P11-01",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P11",
+      "resumeGroupLabel": "P11 Forge",
+      "projectId": "P11",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P11 Artifact Registry：内容寻址解决什么问题",
+      "question": "P11 把代码、文案、图片、视频、Spec 都收进 Artifact Registry，内容寻址和版本链具体解决什么痛点？",
+      "answer": "同一份工件在邮件、网盘、聊天记录里多份拷贝，最后没人知道哪份是最新。Registry 用内容 hash 做身份证，同样内容只存一份；每次修改生成新版本，版本链保留出处（谁、从哪个上游、用什么参数生成）和状态机（draft/approved/delivered）。下游引用的是 artifact id + version，不是文件名，所以不会出现“最终版-最终版2”。边界是它管工件不管业务数据，权限和存储仍按项目走。",
+      "followUps": [
+        "内容相同但来源不同，算一个版本还是两个？",
+        "删工件时下游引用怎么办？"
+      ],
+      "rubric": [
+        "内容寻址去重 + 版本链",
+        "出处与状态机，引用 id 而非文件名",
+        "边界：管工件不管业务数据"
+      ],
+      "tags": [
+        "Artifact",
+        "版本链",
+        "P11"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P11-02",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P11",
+      "resumeGroupLabel": "P11 Forge",
+      "projectId": "P11",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P11 16 阶段门禁：G0-G5 怎么防止“能构建就算交付”",
+      "question": "P11 的交付控制塔有 16 个阶段、G0-G5 门禁。门禁到底卡什么？自动 Loop 遇到人工门会怎样？",
+      "answer": "16 个阶段从需求、方案、实现、测试到交付，每段有产物和检查项；G0-G5 是阶段门，分别卡输入完整、方案可评审、实现可构建、测试通过、证据包齐全、可交付。门禁不是打分，是硬条件：缺证据包或测试失败就 BLOCK，不会因为“整体看起来不错”放行。自动 Loop 预检门禁，遇到人工门、WARN 或 BLOCK 立即停，等人处理，不自动绕过。",
+      "followUps": [
+        "WARN 和 BLOCK 的边界怎么定？",
+        "证据包里最小必须有什么？"
+      ],
+      "rubric": [
+        "阶段与门禁职责清楚",
+        "硬条件不是打分，缺证据就拦",
+        "自动 Loop 遇人工门/WARN/BLOCK 即停"
+      ],
+      "tags": [
+        "交付门禁",
+        "证据包",
+        "P11"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12M-01",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12M",
+      "resumeGroupLabel": "P12M 制造业方案",
+      "projectId": "P12M",
+      "type": "project",
+      "difficulty": "压轴",
+      "source": "个人项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P12M 制造业 Agent：为什么“Agent 主链路 + 工厂确定性底座”",
+      "question": "P12M 讲制造业 Agent 时，为什么强调 Agent 是主链路、工厂系统是确定性底座，LLM 只做认知层？",
+      "answer": "制造业的排产、库存、工单状态不能靠模型“觉得对”就写。Agent 负责理解需求、拆任务、查资料、生成建议和串起跨系统流程；真正的排产计算、库存扣减、工单状态由 MES/ERP 这类确定性系统执行，接口幂等、可审计。LLM 只做认知层：意图、抽取、解释、生成方案，不直接改生产数据。这样既拿到 Agent 的灵活性，又不把工厂的关键状态交给概率模型。边界是当前是方案与 mock，不是已上线产线。",
+      "followUps": [
+        "哪些动作必须人工确认？",
+        "MES 没有开放接口时怎么落地？"
+      ],
+      "rubric": [
+        "角色分工：Agent 认知，工厂系统执行",
+        "关键写操作确定性、幂等、可审计",
+        "承认当前是方案/mock，不吹上线"
+      ],
+      "tags": [
+        "制造业",
+        "Agent 边界",
+        "P12M"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12M-02",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12M",
+      "resumeGroupLabel": "P12M 制造业方案",
+      "projectId": "P12M",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "个人项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P12M 演示边界：mock 里哪些能讲、哪些不能讲",
+      "question": "P12M 是一个可切换主题的演示系统。面试时怎么讲才不会把 mock 说成上线系统？",
+      "answer": "先讲问题和解法：制造业里 Agent 该接哪一段、为什么这么切、哪些数据是事实、哪些是演示数据。页面上的六屏是精选叙事，不是全部功能；数据是构造的，接口是 mock，3D 只做空间判断。能讲的是架构判断、权限与审计设计、失败边界；不能讲的是“已接入产线”“真实客户在用”。被追问就明确说这是方案验证，下一步才是接 MES/ERP 的只读接口。",
+      "followUps": [
+        "面试官问“有没有真实客户”怎么答？",
+        "如果给你三个月，先接哪个系统？"
+      ],
+      "rubric": [
+        "主动标注 mock 与真实边界",
+        "讲判断与设计，不吹落地",
+        "给出可执行的下一步"
+      ],
+      "tags": [
+        "演示边界",
+        "诚实",
+        "P12M"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P2-01",
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "proj-P2",
+      "resumeGroupLabel": "P2 Yeb 视频站",
+      "projectId": "P2",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P2 双 LLM：本地 Strata 和外网模型怎么路由、怎么不互相拖累",
+      "question": "P2 同时接了本地 Strata（qwen4-35b）和外网 DeepSeek，切换和超时是怎么做的？一个模型挂了会不会把整条链路拖死？",
+      "answer": "两条通道各自有 base_url、model、API Key、超时和重试，运行参数按能力分开存（assistant_runtime_presets），切换模型只改预设，不改代码。请求前按当前预设选通道，单次调用有独立超时；本地模型慢就按本地超时快速失败，不让它占着外网请求的连接。失败会结构化记录 provider/model/latency，前端能看到这次用的哪条通道。边界是两套参数分开维护，不会自动把本地 prompt 套到外网模型上。",
+      "followUps": [
+        "本地超时设多少，依据是什么？",
+        "两个通道的 prompt 为什么不共用一套？"
+      ],
+      "rubric": [
+        "两条通道独立配置：地址、模型、Key、超时、重试",
+        "参数版本化，切换不改代码",
+        "超时隔离，失败可观测，prompt 不混用"
+      ],
+      "tags": [
+        "双 LLM",
+        "Strata",
+        "超时",
+        "P2"
+      ],
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P2-02",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P2",
+      "resumeGroupLabel": "P2 Yeb 视频站",
+      "projectId": "P2",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "项目档案",
+      "title": "P2 7.2 拆分：主站和转写为什么要分家，Lite 又砍了什么",
+      "question": "P2 7.2 把主站和转写拆开，还做了 Lite profile。拆的依据是什么？Lite 保留哪些、砍掉哪些？",
+      "answer": "转写是重 CPU/GPU、长任务、独立队列和独立故障域，和主站浏览/笔记的请求特征完全不同；拆开后主站不被转写任务拖慢，转写可以单独扩容和重启。主站只保留入口和结果引用，不加载转写模型。Lite 是给低配/演示环境的裁剪版：保留登录、笔记、题库等主链路，去掉重转写和大模型依赖，端口和镜像独立（12315/12715），用独立 compose 起。边界是 Lite 不是功能对齐版，能力差异要在页面上说清楚。",
+      "followUps": [
+        "拆分后两边怎么共享用户和权限？",
+        "Lite 里哪些接口是明确不提供的？"
+      ],
+      "rubric": [
+        "按资源特征和故障域拆，不是为拆而拆",
+        "主站不背转写模型，转写可独立扩容/重启",
+        "Lite 边界明确：保留主链路，去掉重依赖"
+      ],
+      "tags": [
+        "7.2",
+        "转写拆分",
+        "Lite",
+        "P2"
+      ],
+      "track": "project"
     }
   ]
 }

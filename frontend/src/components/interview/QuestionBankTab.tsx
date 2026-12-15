@@ -8,20 +8,37 @@ import {
   Star,
   CheckCircle2,
   SlidersHorizontal,
+  Info,
 } from 'lucide-react';
 import { GROUP_LABELS, GROUP_ORDER, sourceLabel, typeLabel } from '../../data/interview/labels';
-import type { InterviewQuestionSummary, InterviewState } from '../../data/interview/types';
+import type { InterviewQuestionSummary, InterviewState, InterviewTrack } from '../../data/interview/types';
 import { fetchInterviewQuestionSummaries } from '../../lib/interviewApi';
 import { useInterviewContextStore } from '../../stores/interviewContextStore';
 
+type BankMode = InterviewTrack;
+
 interface QuestionBankTabProps {
-  mode: 'all' | 'project';
+  mode: BankMode;
   progress: Record<string, InterviewState>;
   onOpen: (question: InterviewQuestionSummary) => void;
   onStar: (question: InterviewQuestionSummary) => void;
 }
 
-const TYPES = ['all', 'concept', 'code', 'handwrite', 'debug', 'scenario', 'compare', 'troubleshoot', 'system', 'project', 'behavioral'];
+/** track 是后加字段；旧数据按题型兜底，避免题库没刷新时整页空白。 */
+function trackOf(question: InterviewQuestionSummary): BankMode {
+  if (question.track === 'general' || question.track === 'project' || question.track === 'handwrite') {
+    return question.track;
+  }
+  if (question.type === 'project') return 'project';
+  if (question.type === 'code' || question.type === 'handwrite') return 'handwrite';
+  return 'general';
+}
+
+const TYPES_BY_MODE: Record<BankMode, string[]> = {
+  general: ['all', 'concept', 'compare', 'troubleshoot', 'system', 'scenario', 'debug', 'behavioral'],
+  project: ['all', 'project'],
+  handwrite: ['all', 'code', 'handwrite'],
+};
 const SOURCES = ['all', '书B', '书C', '书D', '补充', '项目', '个人项目'];
 const STATUS = [
   { key: 'all', label: '全部' },
@@ -43,7 +60,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
   const [search, setSearch] = useState('');
   const [group, setGroup] = useState('all');
   const [resumeGroup, setResumeGroup] = useState('all');
-  const [type, setType] = useState(mode === 'project' ? 'project' : 'all');
+  const [type, setType] = useState('all');
   const [source, setSource] = useState('all');
   const [status, setStatus] = useState('all');
   const [sort, setSort] = useState('default');
@@ -68,7 +85,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
   }, []);
 
   const base = useMemo(
-    () => (mode === 'project' ? questions.filter((q) => q.type === 'project') : questions),
+    () => questions.filter((q) => trackOf(q) === mode),
     [mode, questions],
   );
 
@@ -86,7 +103,9 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
       if (progress[q.id]?.mastered) entry.mastered += 1;
       map.set(q.resumeGroup, entry);
     }
-    return Array.from(map.entries());
+    return Array.from(map.entries()).sort((a, b) =>
+      a[1].label.localeCompare(b[1].label, 'zh-CN', { numeric: true }),
+    );
   }, [base, progress]);
 
   useEffect(() => {
@@ -131,7 +150,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
     setSearch('');
     setGroup('all');
     setResumeGroup('all');
-    setType(mode === 'project' ? 'project' : 'all');
+    setType('all');
     setSource('all');
     setStatus('all');
     setSort('default');
@@ -160,8 +179,8 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
       {mode === 'project' && (
         <div className="iv-project-strip">
           <div className="iv-project-strip-head">
-            <span className="iv-eyebrow">项目题矩阵</span>
-            <p>面试官不会只问“做了什么”，会追“为什么这么设计、崩了怎么办、数据怎么证明”。</p>
+            <span className="iv-eyebrow">我的项目追问</span>
+            <p>只问真实做过的项目：为什么这么设计、崩了怎么办、数据怎么证明。通用架构题已经移回常规题库。</p>
           </div>
           <div className="iv-project-groups">
             {projectGroups.map(([key, entry]) => (
@@ -179,6 +198,16 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
         </div>
       )}
 
+      {mode === 'handwrite' && (
+        <div className="iv-handwrite-note">
+          <Info size={16} />
+          <div>
+            <strong>手撕题优先级已调低</strong>
+            <p>现在面试更常问项目追问、排障和系统设计。这组题单独放，建议最后过：重点讲思路、边界和复杂度，不必背完整实现。</p>
+          </div>
+        </div>
+      )}
+
       <div className="iv-toolbar">
         <div className="iv-search">
           <Search size={16} />
@@ -188,7 +217,13 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
               setSearch(event.target.value);
               setVisible(60);
             }}
-            placeholder={mode === 'project' ? '搜项目、技术点、追问关键词…' : '搜题目、章节、标签…'}
+            placeholder={
+              mode === 'project'
+                ? '搜项目、技术点、追问关键词…'
+                : mode === 'handwrite'
+                  ? '搜题名、数据结构、算法…'
+                  : '搜题目、章节、标签…'
+            }
             aria-label="搜索题目"
           />
           {search && (
@@ -198,25 +233,27 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
           )}
         </div>
 
-        <div className="iv-filter-row">
-          <span className="iv-filter-label">
-            <Filter size={13} /> 分组
-          </span>
-          <div className="iv-chip-scroll">
-            <button className={`iv-chip ${group === 'all' ? 'is-on' : ''}`} onClick={() => setGroup('all')}>
-              全部
-            </button>
-            {GROUP_ORDER.map((key) => (
-              <button
-                key={key}
-                className={`iv-chip ${group === key ? 'is-on' : ''}`}
-                onClick={() => setGroup(key)}
-              >
-                {GROUP_LABELS[key]} <em>{groupCounts[key] ?? 0}</em>
+        {mode !== 'project' && (
+          <div className="iv-filter-row">
+            <span className="iv-filter-label">
+              <Filter size={13} /> 分组
+            </span>
+            <div className="iv-chip-scroll">
+              <button className={`iv-chip ${group === 'all' ? 'is-on' : ''}`} onClick={() => setGroup('all')}>
+                全部
               </button>
-            ))}
+              {GROUP_ORDER.map((key) => (
+                <button
+                  key={key}
+                  className={`iv-chip ${group === key ? 'is-on' : ''}`}
+                  onClick={() => setGroup(key)}
+                >
+                  {GROUP_LABELS[key]} <em>{groupCounts[key] ?? 0}</em>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="iv-filter-row iv-filter-row-wrap">
           <span className="iv-filter-label">
@@ -225,7 +262,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
           <label className="iv-select-wrap">
             <span className="sr-only">题型</span>
             <select value={type} onChange={(event) => setType(event.target.value)}>
-              {TYPES.map((item) => (
+              {TYPES_BY_MODE[mode].map((item) => (
                 <option key={item} value={item}>
                   {item === 'all' ? '全部题型' : typeLabel(item)}
                 </option>
@@ -264,7 +301,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
             </select>
             <ChevronDown size={13} />
           </label>
-          {(search || group !== 'all' || resumeGroup !== 'all' || type !== (mode === 'project' ? 'project' : 'all') || source !== 'all' || status !== 'all' || sort !== 'default') && (
+          {(search || group !== 'all' || resumeGroup !== 'all' || type !== 'all' || source !== 'all' || status !== 'all' || sort !== 'default') && (
             <button className="iv-text-btn iv-reset" onClick={resetFilters}>
               重置
             </button>
@@ -275,7 +312,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
       <div className="iv-bank-summary">
         <span>
           <strong>{filtered.length}</strong> 道题
-          {mode === 'project' ? ' · 项目档案' : ''}
+          {mode === 'project' ? ' · 我的项目追问' : mode === 'handwrite' ? ' · 手撕代码（低频）' : ' · 常规题'}
         </span>
         <span className="iv-muted">
           已掌握 {masteredCount} / {filtered.length}

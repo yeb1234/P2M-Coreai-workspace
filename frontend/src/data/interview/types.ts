@@ -14,12 +14,18 @@ export type InterviewQuestionType =
 
 export type InterviewSource = '书B' | '书C' | '书D' | '补充' | '项目' | '个人项目';
 
+/** 三大入口：常规题 / 我的项目追问 / 手撕代码。 */
+export type InterviewTrack = 'general' | 'project' | 'handwrite';
+
 export interface InterviewQuestion {
   id: string;
   group: InterviewGroupKey;
   groupLabel: string;
   resumeGroup: string;
   resumeGroupLabel: string;
+  /** 项目追问才有值，用于按真实项目归组。 */
+  projectId?: string | null;
+  track?: InterviewTrack;
   type: InterviewQuestionType;
   difficulty: string;
   source: InterviewSource;
@@ -50,6 +56,8 @@ export interface InterviewLibraryMeta {
   sourceCounts: Record<string, number>;
   typeCounts: Record<string, number>;
   groupCounts: Record<string, number>;
+  trackCounts?: Record<string, number>;
+  projectCounts?: Record<string, number>;
 }
 
 export interface InterviewQuestionPage {

@@ -13,6 +13,7 @@ from app.services.interview_library import (
     list_question_summaries,
     question_count,
     question_detail,
+    random_question,
     search_knowledge,
     search_library,
     search_questions,
@@ -20,7 +21,7 @@ from app.services.interview_library import (
 
 
 def test_bank_and_knowledge_are_complete():
-    assert question_count() == 361
+    assert question_count() == 390
     assert knowledge_count() == 12
 
 
@@ -73,18 +74,48 @@ def test_formats_keep_rubric_and_sources():
 
 def test_library_meta_and_paginated_summaries():
     meta = library_meta()
-    assert meta["count"] == 361
+    assert meta["count"] == 390
     assert meta["knowledgeCount"] == 12
     assert meta["sourceCounts"]["书B"] > 0
     assert meta["version"]
+    assert meta["trackCounts"]["general"] > 0
+    assert meta["trackCounts"]["project"] > 0
+    assert meta["trackCounts"]["handwrite"] > 0
 
     page = list_question_summaries(limit=60)
-    assert page["total"] == 361
+    assert page["total"] == 390
     assert len(page["items"]) == 60
     # 列表只带轻字段，答案/评分点不能回到首屏 payload。
     assert "answer" not in page["items"][0]
     assert "rubric" not in page["items"][0]
     assert page["items"][0]["title"]
+
+
+def test_track_and_project_filters():
+    general = list_question_summaries(track="general", limit=400)
+    assert general["total"] > 0
+    assert all(item["track"] == "general" for item in general["items"])
+
+    project = list_question_summaries(track="project", limit=400)
+    assert project["total"] > 20
+    assert all(item["track"] == "project" and item["projectId"] for item in project["items"])
+
+    one_project = list_question_summaries(track="project", project="P1", limit=400)
+    assert one_project["total"] >= 3
+    assert all(item["projectId"] == "P1" for item in one_project["items"])
+
+    handwrite = list_question_summaries(track="handwrite", limit=400)
+    assert handwrite["total"] > 0
+    assert all(item["type"] in {"code", "handwrite"} for item in handwrite["items"])
+
+
+def test_random_question_respects_track():
+    for _ in range(20):
+        question = random_question(track="project", project="P5")
+        assert question is not None
+        assert question["track"] == "project"
+        assert question["projectId"] == "P5"
+    assert random_question(track="handwrite")["type"] in {"code", "handwrite"}
 
 
 def test_question_and_knowledge_detail_are_full():
@@ -111,3 +142,4 @@ def test_knowledge_list_is_summaries_only():
     assert payload["count"] == 12
     assert len(payload["items"]) == 12
     assert "body" not in payload["items"][0]
+

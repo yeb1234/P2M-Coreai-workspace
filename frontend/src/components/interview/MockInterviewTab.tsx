@@ -42,10 +42,12 @@ interface MockInterviewTabProps {
 }
 
 const CAPABILITY_DEFS: Array<{ key: string; label: string }> = [
-  { key: 'all', label: '全部' },
+  { key: 'all', label: '全部（不含手撕）' },
+  { key: 'general', label: '常规题' },
   ...GROUP_ORDER.map((key) => ({ key, label: GROUP_LABELS[key] })),
-  { key: 'project', label: '项目题' },
+  { key: 'project', label: '我的项目' },
   { key: 'personal', label: '个人项目' },
+  { key: 'handwrite', label: '手撕 · 低频' },
 ];
 
 const RESUME_DEFS: Array<{ key: string; label: string }> = [
@@ -55,22 +57,42 @@ const RESUME_DEFS: Array<{ key: string; label: string }> = [
   { key: 'resume:light-demo', label: '轻量 Demo' },
 ];
 
+function trackOf(question: InterviewQuestionSummary): 'general' | 'project' | 'handwrite' {
+  if (question.track === 'general' || question.track === 'project' || question.track === 'handwrite') {
+    return question.track;
+  }
+  if (question.type === 'project') return 'project';
+  if (question.type === 'code' || question.type === 'handwrite') return 'handwrite';
+  return 'general';
+}
+
 function poolForScope(scope: string, questions: InterviewQuestionSummary[]): InterviewQuestionSummary[] {
   if (scope.startsWith('resume:')) {
     const resumeGroup = scope.slice('resume:'.length);
     return questions.filter((q) => q.resumeGroup === resumeGroup);
   }
-  if (scope === 'project') return questions.filter((q) => q.type === 'project');
+  if (scope === 'all') return questions.filter((q) => trackOf(q) !== 'handwrite');
+  if (scope === 'general') return questions.filter((q) => trackOf(q) === 'general');
+  if (scope === 'project') return questions.filter((q) => trackOf(q) === 'project');
+  if (scope === 'handwrite') return questions.filter((q) => trackOf(q) === 'handwrite');
   if (scope === 'personal') return questions.filter((q) => q.source === '个人项目');
-  if (scope === 'all') return questions;
   return questions.filter((q) => q.group === scope);
+}
+
+function scopeForQuestion(question: InterviewQuestionSummary): string {
+  const track = trackOf(question);
+  if (track === 'project') return 'project';
+  if (track === 'handwrite') return 'handwrite';
+  return question.group;
 }
 
 function scopeLabel(scope: string): string {
   if (scope.startsWith('resume:')) {
     return RESUME_DEFS.find((item) => item.key === scope)?.label ?? '简历组';
   }
-  if (scope === 'project') return '项目题';
+  if (scope === 'project') return '我的项目';
+  if (scope === 'general') return '常规题';
+  if (scope === 'handwrite') return '手撕代码';
   return CAPABILITY_DEFS.find((item) => item.key === scope)?.label ?? '全部';
 }
 
@@ -137,7 +159,8 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
         setSelected((current) => {
           const same = current ? page.items.find((q) => q.id === current.id) : null;
           const pinned = pinnedQuestionId ? page.items.find((q) => q.id === pinnedQuestionId) : null;
-          return same ?? pinned ?? (page.items.length ? pickRandom(page.items) : null);
+          const defaultPool = page.items.filter((q) => trackOf(q) !== 'handwrite');
+          return same ?? pinned ?? (defaultPool.length ? pickRandom(defaultPool) : null);
         });
       })
       .catch((err: unknown) => {
@@ -151,13 +174,17 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
   const capabilityScopes = useMemo(
     () => CAPABILITY_DEFS.map((item) => ({
       ...item,
-      count: item.key === 'all'
-        ? questions.length
-        : item.key === 'project'
-          ? questions.filter((q) => q.type === 'project').length
-          : item.key === 'personal'
-            ? questions.filter((q) => q.source === '个人项目').length
-            : questions.filter((q) => q.group === item.key).length,
+      count: item.key === 'project'
+        ? questions.filter((q) => trackOf(q) === 'project').length
+        : item.key === 'handwrite'
+          ? questions.filter((q) => trackOf(q) === 'handwrite').length
+          : item.key === 'general'
+            ? questions.filter((q) => trackOf(q) === 'general').length
+            : item.key === 'personal'
+              ? questions.filter((q) => q.source === '个人项目').length
+              : item.key === 'all'
+                ? questions.filter((q) => trackOf(q) !== 'handwrite').length
+                : questions.filter((q) => q.group === item.key).length,
     })),
     [questions],
   );
@@ -189,7 +216,7 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
     if (!pinnedQuestionId || !questions.length) return;
     const pinned = questions.find((q) => q.id === pinnedQuestionId);
     if (pinned) {
-      setScope(pinned.type === 'project' ? 'project' : pinned.group);
+      setScope(scopeForQuestion(pinned));
       setSelected(pinned);
       setAnswer('');
       setResult(null);

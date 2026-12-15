@@ -180,6 +180,8 @@ _QUESTION_SUMMARY_FIELDS = (
     "groupLabel",
     "resumeGroup",
     "resumeGroupLabel",
+    "projectId",
+    "track",
     "type",
     "difficulty",
     "source",
@@ -196,6 +198,19 @@ _QUESTION_SUMMARY_FIELDS = (
 def _question_summary(question: dict) -> dict:
     """列表/搜索只带轻字段；参考答案、rubric、追问留给详情接口。"""
     return {field: question.get(field) for field in _QUESTION_SUMMARY_FIELDS}
+
+
+def track_of(question: dict) -> str:
+    """三大入口归类；旧数据没有 track 时按题型推断，保证向后兼容。"""
+    track = str(question.get("track") or "").strip().lower()
+    if track in {"general", "project", "handwrite"}:
+        return track
+    qtype = str(question.get("type") or "").strip().lower()
+    if qtype == "project":
+        return "project"
+    if qtype in {"code", "handwrite"}:
+        return "handwrite"
+    return "general"
 
 
 def question_summaries() -> tuple[dict, ...]:
@@ -223,13 +238,21 @@ def library_meta() -> dict:
         source_counts: dict[str, int] = {}
         type_counts: dict[str, int] = {}
         group_counts: dict[str, int] = {}
+        track_counts: dict[str, int] = {}
+        project_counts: dict[str, int] = {}
         for question in questions():
             source = str(question.get("source") or "")
             qtype = str(question.get("type") or "")
             group = str(question.get("group") or "")
+            track = track_of(question)
             source_counts[source] = source_counts.get(source, 0) + 1
             type_counts[qtype] = type_counts.get(qtype, 0) + 1
             group_counts[group] = group_counts.get(group, 0) + 1
+            track_counts[track] = track_counts.get(track, 0) + 1
+            if track == "project":
+                project_id = str(question.get("projectId") or "").strip()
+                if project_id:
+                    project_counts[project_id] = project_counts.get(project_id, 0) + 1
         return {
             "version": data_version(),
             "count": question_count(),
@@ -239,6 +262,8 @@ def library_meta() -> dict:
             "sourceCounts": source_counts,
             "typeCounts": type_counts,
             "groupCounts": group_counts,
+            "trackCounts": track_counts,
+            "projectCounts": project_counts,
         }
 
     return _read_through(_cache_key("meta"), build, ttl=3600)
@@ -277,6 +302,8 @@ def list_question_summaries(
     group: str = "",
     qtype: str = "",
     source: str = "",
+    track: str = "",
+    project: str = "",
     offset: int = 0,
     limit: int = 60,
 ) -> dict:
@@ -288,6 +315,8 @@ def list_question_summaries(
         "group": _norm(group),
         "qtype": _norm(qtype),
         "source": _norm(source),
+        "track": _norm(track),
+        "project": _norm(project),
         "offset": safe_offset,
         "limit": safe_limit,
     }
@@ -302,6 +331,10 @@ def list_question_summaries(
             if payload["qtype"] and _norm(question.get("type")) != payload["qtype"]:
                 continue
             if payload["source"] and _norm(question.get("source")) != payload["source"]:
+                continue
+            if payload["track"] and track_of(question) != payload["track"]:
+                continue
+            if payload["project"] and _norm(question.get("projectId")) != payload["project"]:
                 continue
             score = _score_summary(question, normalized_query, tokens) if normalized_query else 0
             if normalized_query and score <= 0:
@@ -332,11 +365,18 @@ def question_detail(question_id: str) -> dict | None:
     return _read_through(_cache_key("question", normalized_id), build, ttl=1800)
 
 
-def random_question() -> dict | None:
-    """随机开考直接返回整题；不做缓存，避免每次抽到同一道。"""
+def random_question(track: str = "", project: str = "") -> dict | None:
+    """随机开考直接返回整题；可按 track/project 收窄，避免默认抽到手撕题。"""
     import random
 
-    rows = questions()
+    normalized_track = _norm(track)
+    normalized_project = _norm(project)
+    rows = [
+        question
+        for question in questions()
+        if (not normalized_track or track_of(question) == normalized_track)
+        and (not normalized_project or _norm(question.get("projectId")) == normalized_project)
+    ]
     return random.choice(rows) if rows else None
 
 
