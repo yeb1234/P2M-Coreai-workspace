@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Bot, Send, X, Trash2, Loader2, PlayCircle, Wrench, SlidersHorizontal, Plus, History, Check, HelpCircle, ArrowRight, Undo2, FileText, CalendarDays, ListTodo, Copy } from 'lucide-react';
 import { useAIStore } from '../../stores';
 import type { ChatHitl, ChatAction } from '../../stores/aiStore';
@@ -434,6 +434,10 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
   const [undoingActionId, setUndoingActionId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+  // 消息区是否「粘底」：只有用户本来就停在底部附近时，才跟着新内容往下滚。
+  // 用户在生成过程中往上翻看，滚动事件会把这里置为 false，
+  // 后续流式 token 只更新 DOM，不再挪动他的视口。
+  const stickToBottomRef = useRef(true);
   const [references, setReferences] = useState<ReferenceItem[]>([]);
   // 本轮没检索到片段时，保留上一轮的引用但标记出来 —— 直接清空的话
   // 用户会以为「推荐的东西没了」，而留着不标记又会让人误当成这轮的依据。
@@ -462,6 +466,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
   const [loadingSessions, setLoadingSessions] = useState(false);
 
   const startNewChat = () => {
+    stickToBottomRef.current = true;
     clearMessages();
     setReferences([]);
     setLastIntent(null);
@@ -569,6 +574,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
       }>;
     };
     setSessionId(id);
+    stickToBottomRef.current = true;
     const mapped = data.messages.map((m) => ({
         id: m.id || makeId(),
         role: m.role,
@@ -650,8 +656,13 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
   };
   const [pageContext, setPageContext] = useAssistantPageContext(chatOpen);
   const [runtimeModelLabel, setRuntimeModelLabel] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32;
+  };
 
   /**
    * 回答里的视频引用：先跳到视频，再收起手机上的整屏 AI。
@@ -695,19 +706,42 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
   // 都可能是 false；用同步 ref 先占位，避免同一 run 被 resume 两次。
   const hitlResumeInFlightRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
+  // 面板收起时 DOM 被卸载，重新打开时回到最新消息位置；同时恢复「粘底」。
+  useLayoutEffect(() => {
+    if (!chatOpen) return;
+    stickToBottomRef.current = true;
+    const el = messagesContainerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chatOpen]);
+
+  // 流式生成时只在用户原本就贴着底部的情况下跟随滚动。
+  // 直接改消息区自己的 scrollTop，不用 scrollIntoView：
+  // 后者会连带滚动所有可滚动祖先，而每帧新 token 触发的平滑滚动
+  // 会把已经往上翻看的用户反复拽回底部。
+  useLayoutEffect(() => {
+    if (!chatOpen || !stickToBottomRef.current) return;
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages, loading, chatOpen]);
 
   // HITL 卡可能落在消息流上方或刚好滚出视口，确认按钮必须让用户可见。
-  // 只在“新出现一个待确认卡”时滚一次，避免每个 token 都触发滚动。
+  // 只在“新出现一个待确认卡”时调整一次，并且只动消息区自己的 scrollTop，
+  // 不碰外层容器，避免把整个页面带偏。
   const pendingHitlMessageId = messages.find((message) => message.hitl?.status === 'pending')?.id;
   useEffect(() => {
     if (!pendingHitlMessageId) return undefined;
     const frame = window.requestAnimationFrame(() => {
-      document
-        .querySelector('[data-hitl-status="pending"]')
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const container = messagesContainerRef.current;
+      const card = container?.querySelector<HTMLElement>('[data-hitl-status="pending"]');
+      if (!container || !card) return;
+      const containerRect = container.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      if (cardRect.top < containerRect.top) {
+        container.scrollTop -= containerRect.top - cardRect.top + 8;
+      } else if (cardRect.bottom > containerRect.bottom) {
+        container.scrollTop += cardRect.bottom - containerRect.bottom + 8;
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [pendingHitlMessageId]);
@@ -798,6 +832,8 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
     // （按消息归属渲染的那部分不受影响：每条历史消息自己带 references。）
     setReferences([]);
 
+    // 用户主动发消息：重新贴底，让他看到自己的提问和新回复。
+    stickToBottomRef.current = true;
     addMessage({ id: makeId(), role: 'user', content: text });
     setLoading(true);
     playInteractionSound('start');
@@ -989,6 +1025,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
     setToolHint('');
 
     const choiceText = selected === 'custom' ? `其它：${text}` : `${selected}. ${label}`;
+    stickToBottomRef.current = true;
     updateMessage(assistantId, {
       hitl: {
         ...hitl,
@@ -1384,7 +1421,12 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+      {/* overscroll-contain：滚到消息区尽头也不再向下链式滚动外层页面 */}
+      <div
+        ref={messagesContainerRef}
+        onScroll={handleMessagesScroll}
+        className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-3"
+      >
         {messages.length === 0 && (
           <div className="space-y-2">
             <p className="text-xs text-[var(--text-muted)]">试试这样问：</p>
@@ -1524,7 +1566,6 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
           </div>
         )}
         {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
-        <div ref={messagesEndRef} />
         {/* 流式过程中的临时引用。
             消息生成完会把 references 写回 message，之后由每条回答自己渲染；
             这里只负责「回答还在流、但检索已经先回来了」这段空窗期。
