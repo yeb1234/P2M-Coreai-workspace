@@ -310,6 +310,8 @@ export interface InterviewPlanQuestion {
   why: string;
   assess: string[];
   followUps: string[];
+  /** 可直接照读的参考答案；旧缓存计划可能没有，用 answerOutline 兜底。 */
+  referenceAnswer?: string;
   answerOutline: string[];
   /** 复用了本应用个人题库里的题时，模型回填的题库 id；新题为空。 */
   bankQuestionId?: string;

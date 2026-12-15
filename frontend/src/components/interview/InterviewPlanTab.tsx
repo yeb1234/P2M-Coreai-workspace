@@ -702,6 +702,12 @@ export const InterviewPlanTab: React.FC = () => {
                   {q.why && (
                     <p className="ip-question-why"><strong>为什么问：</strong>{q.why}</p>
                   )}
+                  {(q.referenceAnswer || q.answerOutline.length > 0) && (
+                    <div className="ip-reference-answer">
+                      <h5>参考答案</h5>
+                      <p>{q.referenceAnswer || q.answerOutline.join('；')}</p>
+                    </div>
+                  )}
                   <div className="ip-question-detail-grid">
                     {q.assess.length > 0 && (
                       <div>

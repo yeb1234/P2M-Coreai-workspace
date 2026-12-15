@@ -139,6 +139,12 @@ export function buildInterviewPlanMarkdown(plan: InterviewPlan): string {
         lines.push(`  - ${point}`);
       }
     }
+    if (q.referenceAnswer) {
+      lines.push('- 参考答案：');
+      for (const paragraph of q.referenceAnswer.split(/\n+/).map((item) => item.trim()).filter(Boolean)) {
+        lines.push(`  ${paragraph}`);
+      }
+    }
     lines.push('');
   }
 
@@ -262,6 +268,9 @@ export function buildInterviewPlanHtml(plan: InterviewPlan): string {
       const outline = q.answerOutline.length
         ? `<div class="q-block"><h4>回答要点</h4>${listHtml(q.answerOutline, 'outline-list')}</div>`
         : '';
+      const reference = q.referenceAnswer
+        ? `<div class="reference-answer"><h4>参考答案</h4><p>${escapeHtml(q.referenceAnswer)}</p></div>`
+        : '';
       return `<article class="question-card">
         <div class="q-head">
           <span class="q-number">${q.order}</span>
@@ -274,7 +283,7 @@ export function buildInterviewPlanHtml(plan: InterviewPlan): string {
         </div>
         <h3>${escapeHtml(q.question)}</h3>
         ${q.why ? `<p class="why"><strong>为什么问：</strong>${escapeHtml(q.why)}</p>` : ''}
-        ${assess}${follow}${outline}
+        ${reference}${assess}${follow}${outline}
       </article>`;
     })
     .join('\n');
@@ -380,6 +389,9 @@ export function buildInterviewPlanHtml(plan: InterviewPlan): string {
   .q-block li { margin: 3px 0; }
   .inline-list { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-left: 18px !important; }
   .outline-list li { color: #274a66; }
+  .reference-answer { margin-top: 11px; padding: 11px 13px; border: 1px solid #cfe5fa; border-left: 3px solid var(--blue-600); border-radius: 9px; background: var(--blue-50); }
+  .reference-answer h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--blue-700); }
+  .reference-answer p { margin: 0; font-size: 13.5px; line-height: 1.8; color: #1c4263; white-space: pre-wrap; }
   .plain-list { margin: 0; padding-left: 20px; font-size: 13.5px; }
   .plain-list li { margin: 5px 0; }
   .source-list { margin: 0; padding-left: 20px; font-size: 13px; }

@@ -60,7 +60,7 @@ export async function generateInterviewPlan(input: {
       duration_minutes: input.durationMinutes,
       styles: input.styles,
     }),
-    timeoutMs: 260000,
+    timeoutMs: 285000,
   });
 }
 

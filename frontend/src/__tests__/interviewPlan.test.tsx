@@ -42,6 +42,7 @@ const samplePlan: InterviewPlan = {
       assess: ['工具白名单', '权限边界'],
       followUps: ['工具描述被篡改怎么办？'],
       answerOutline: ['注册表', '超时与审计'],
+      referenceAnswer: '先按租户注册工具白名单，调用前做 scope 校验；失败时结构化回灌并记录审计日志。',
       bankQuestionId: 'P2-01',
     },
     {
@@ -139,6 +140,8 @@ describe('面试计划导出', () => {
     expect(md).toContain('https://example.com/job');
     expect(md).toContain('阿里云百炼 WebSearch MCP');
     expect(md).toContain('个人题库 P2-01');
+    expect(md).toContain('参考答案：');
+    expect(md).toContain('先按租户注册工具白名单');
     expect(md).toContain('## 八、个人题库参考（命中 1 / 共 1 题）');
   });
 
@@ -154,6 +157,8 @@ describe('面试计划导出', () => {
     expect(html).toContain('@media print');
     expect(html).toContain('个人题库参考（命中 1 / 共 1 题）');
     expect(html).toContain('P2-01');
+    expect(html).toContain('class="reference-answer"');
+    expect(html).toContain('先按租户注册工具白名单');
   });
 
   it('文件名清理非法字符且保留扩展名', () => {

@@ -12,11 +12,11 @@
 |---|---|
 | 后端接口 | 新增 `POST /api/interview/plan/jd`（AI 生成 JD）与 `POST /api/interview/plan/generate`（AI 生成模拟面试计划）；带登录鉴权、限流、每日额度 consume/refund、502 可读错误 |
 | 联网检索 MCP | 新增 `backend/app/services/web_search_mcp.py`，用原始 httpx Streamable HTTP JSON-RPC 调用阿里云百炼 WebSearch MCP（不引入 `mcp` SDK，避免依赖冲突）；TWO-step 查询、15s 单次超时、600s TTL 缓存、来源透传；MCP registry 新增只读工具 `web_search` |
-| 计划生成 | 新增 `backend/app/services/interview_plan.py`：JD 生成 → 联网检索 → 个人题库匹配 → LLM 排题 → 结构化归一化；按面试时长与风格估算题数；禁止选择题；支持 5 种风格（基础概念/场景题/围绕项目/高级进阶/手写题）；未选「手写题」时禁止出现 `handwrite` 题 |
+| 计划生成 | 新增 `backend/app/services/interview_plan.py`：JD 生成 → 联网检索 → 个人题库匹配 → LLM 排题 → 结构化归一化；按面试时长与风格估算题数；禁止选择题；支持 5 种风格（基础概念/场景题/围绕项目/高级进阶/手写题）；未选「手写题」时禁止出现 `handwrite` 题；每题生成 `referenceAnswer`（可直接照读的参考答案，80–180 字）与 `answerOutline` 回答要点，旧计划无参考答案时用回答要点兜底 |
 | 个人题库联动 | `interview_library.select_plan_bank_references` 按 JD/简历/岗位/风格打分，默认取 6 题作为参考（题干/标签/答案摘要）；计划结果返回 `bankQuestionId`、`bankReferences`、`bankCitedCount`、`bankTotal`，并校验题目只能引用本次检索到的题库 ID |
 | 本地 LLM 适配 | 本地通道走紧凑模式：裁剪 JD/简历/来源/题库上下文、限制单段输出长度、`max_tokens=3400`、`timeout_s=220`；外网通道保持原提示与 5200 token 预算 |
-| 前端页面 | 新增 `InterviewPlanTab.tsx` / `.css`：公司/岗位/薪资（默认 10–20K Agent 开发）、AI 生成 JD + 手动 JD、简历编辑/载入默认简历、时长快捷/自定义、5 种风格多选、实时预估题数、分步 loading、错误/成功提示、淡蓝色结果面板、个人题库徽标与参考题列表、联网来源列表、方案持久化（`p2.interview.plan.v1`） |
-| 导出 | `interviewPlanExport.ts` 支持导出 Markdown、导出 HTML（自包含淡蓝样式、转义、打印样式、危险 URL 过滤）与文件名清理；新增应用内「预览 HTML」弹层（iframe），避免 blob 新标签页在部分浏览器变空白 |
+| 前端页面 | 新增 `InterviewPlanTab.tsx` / `.css`：公司/岗位/薪资（默认 10–20K Agent 开发）、AI 生成 JD + 手动 JD、简历编辑/载入默认简历、时长快捷/自定义、5 种风格多选、实时预估题数、分步 loading、错误/成功提示、淡蓝色结果面板、题目卡参考答案区块、个人题库徽标与参考题列表、联网来源列表、方案持久化（`p2.interview.plan.v1`） |
+| 导出 | `interviewPlanExport.ts` 支持导出 Markdown、导出 HTML（自包含淡蓝样式、转义、打印样式、危险 URL 过滤）与文件名清理，并同步导出每小题的参考答案；新增应用内「预览 HTML」弹层（iframe），避免 blob 新标签页在部分浏览器变空白 |
 | Docker 网络修复 | 修复 Docker Desktop 容器出站仍被旧静态代理 `127.0.0.1:7897` 阻断的问题；详见第三节 |
 | 配置透传 | `infra/docker-compose.yml` 两处 env 块透传 `BAILIAN_MCP_*`；`.env` 已配置百炼 MCP Key（不进 Git） |
 
@@ -44,6 +44,7 @@
 | 容器出站 | `baidu=200`；`dashscope=404`（网络可达） |
 | `/api/interview/plan/jd` 真实调用 | `provider=local`、`model=qwen4-35b-a3b-compact`、耗时 `25087ms`、`webSearch.used=true`、来源 `8` 条、JD 长度 `1139` 字、额度 `2/50` |
 | `/api/interview/plan/generate` 真实调用 | `provider=local`、`model=qwen4-35b-a3b-compact`、耗时 `71495ms`、`webSearch.used=true`、来源 `8` 条、题数 `9`、时间线合计 `60min`、手写题 `0`、个人题库参考 `6` 题、命中复用 `2` 题（`D-42`、`X-MINE-08`）、无选择题 |
+| 计划含参考答案复测（2026-12-16 04:13） | 本地模型耗时 `99388ms`，9 道题全部带 `referenceAnswer`，最短 `133` 字、平均 `159.8` 字；`webSearch.used=true`、来源 `8` 条、个人题库命中复用 `4` 题、手写题 `0` |
 | WebSearch 检索词 | 「某 AI 应用公司（深圳） AI Agent 开发工程师 10-20K 招聘 岗位职责 任职要求 技能要求」与「AI Agent 开发工程师 面试 常考 技术栈 能力模型 2026」 |
 | 页面实际生成（浏览器） | 结果面板正常渲染：淡蓝计划面板、9 道题、联网 MCP 8 条来源、个人题库参考 6 题/已命中 2 题；页面耗时约 `112.9s`（本地模型在页面并发环境下略慢，前端超时 260s 可覆盖） |
 
@@ -59,8 +60,8 @@
 
 | 检查 | 结果 |
 |---|---|
-| 后端定向测试 `pytest tests/test_interview_plan.py tests/test_interview_library.py -q` | `23 passed`（含风格/题数、计划归一化、WebSearch 解析、MCP 注册、个人题库校验、本地紧凑 prompt 测试） |
-| 前端定向测试 `npm test -- --run src/__tests__/interviewPlan.test.tsx` | `6 passed` |
+| 后端定向测试 `pytest tests/test_interview_plan.py tests/test_interview_library.py -q` | `23 passed`（含风格/题数、计划归一化、WebSearch 解析、MCP 注册、个人题库校验、本地紧凑 prompt、参考答案归一化测试） |
+| 前端定向测试 `npm test -- --run src/__tests__/interviewPlan.test.tsx` | `6 passed`（含参考答案的 MD/HTML 导出断言） |
 | 前端全量测试 `npm test -- --run` | `57 files / 437 tests passed` |
 | 前端生产构建 `npm run build` | 通过（`dist` 产出成功） |
 | 后端容器重建 | `docker compose --env-file ..\.env -f docker-compose.yml up -d --build backend` 通过 |

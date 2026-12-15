@@ -42,6 +42,7 @@ def test_normalize_plan_is_defensive_and_keeps_question_count():
                 "why": "简历里写了 MCP",
                 "assess": "工具白名单；权限；审计",
                 "followUps": ["如果工具描述被篡改怎么办？"],
+                "referenceAnswer": "先按租户注册工具白名单，调用前做 scope 校验；执行后记录审计日志，失败时结构化回灌让模型补槽位。",
                 "answerOutline": ["注册表", "超时", "审计"],
             },
             {
@@ -93,6 +94,8 @@ def test_normalize_plan_is_defensive_and_keeps_question_count():
     assert first["difficulty"] == "高级"
     assert first["minutes"] == 7
     assert first["assess"] == ["工具白名单", "权限", "审计"]
+    assert "scope 校验" in first["referenceAnswer"]
+    assert normalized["questions"][1]["referenceAnswer"] == ""
     assert normalized["questions"][1]["difficulty"] == "基础"
     # 权重归一化为 100
     assert sum(item["weight"] for item in normalized["competencyWeights"]) == 100
@@ -249,6 +252,7 @@ def test_compact_plan_prompt_trims_local_context_and_output():
     )
     assert "紧凑输出要求" in compact
     assert "禁止出现 handwrite" in compact
+    assert "referenceAnswer 80–140 字" in compact
     assert len(compact) < len(full) * 0.75
     assert compact.count("题干") >= 1 and "答案摘要：" not in compact
 

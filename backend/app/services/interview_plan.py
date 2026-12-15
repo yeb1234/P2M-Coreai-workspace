@@ -309,10 +309,17 @@ def normalize_plan(
         )
         follow_ups = _str_list(_pick(raw, "followUps", "follow_ups", "followUpsList"), 4, 140)
         outline = _str_list(
-            _pick(raw, "answerOutline", "answer_outline", "answerHints", "answer_hints", "referenceAnswer", "keyPoints"),
+            _pick(raw, "answerOutline", "answer_outline", "answerHints", "answer_hints", "keyPoints"),
             5,
             160,
         )
+        reference_raw = _pick(raw, "referenceAnswer", "reference_answer", "modelAnswer", "model_answer", "answer")
+        if isinstance(reference_raw, list):
+            reference_raw = "\n".join(str(item.get("text") if isinstance(item, dict) else item) for item in reference_raw if item)
+        reference_answer = _clean_str(reference_raw, 2000)
+        if not reference_answer and outline:
+            # 兼容旧计划/省略字段的模型输出：用回答要点兜底，保证每题至少有可读答案。
+            reference_answer = "；".join(outline)
         bank_qid = _clean_str(
             _pick(raw, "bankQuestionId", "bank_question_id", "sourceQuestionId", "source_question_id", "bankRef"),
             40,
@@ -333,6 +340,7 @@ def normalize_plan(
                 "assess": assess,
                 "followUps": follow_ups,
                 "answerOutline": outline,
+                "referenceAnswer": reference_answer,
                 "bankQuestionId": bank_qid,
             }
         )
@@ -528,7 +536,7 @@ def _plan_prompt(
         compact_rules = """
 紧凑输出要求（本次由本地模型执行，必须遵守）：
 - candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
-- 每道题：question 不超过 45 字，why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2 条（每条不超过 20 字），answerOutline 3 条（每条不超过 20 字）。
+- 每道题：question 不超过 45 字，why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2 条（每条不超过 20 字），answerOutline 3 条（每条不超过 20 字），referenceAnswer 80–140 字（结论+原理+结合本项目的可照读答案，不要只列关键词）。
 - competencyWeights 4 项，timeline 3–4 段，resumeRisks 3 条，tips 4 条，closingQuestions 3 条。
 - 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
 """
@@ -566,7 +574,7 @@ def _plan_prompt(
 1. 这是面试计划，不是选择题：questions 里全部是开放式问答、场景题、项目追问或手写编码题，禁止出现 A/B/C/D 选项或“判断题”。
 2. 题目要对齐 JD 和简历：至少 1–2 道结合候选人简历里的具体项目追问；不要出和简历/JD 无关的纯八股。
 2.1 优先使用 <question_bank> 里与 JD/简历匹配的个人题库题：复用或改写后，在 bankQuestionId 里填对应题库 id（如 "P2-..." / "B-..."）；如果题库里没有合适题或完全新写，bankQuestionId 留空，不要编造不存在的 id。尽量让至少一半题目来自个人题库。
-3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 个追问）、answerOutline（2–4 条回答要点）。
+3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 个追问）、referenceAnswer（可直接照读的完整参考答案，80–180 字，包含结论、原理和结合简历/项目的答法）、answerOutline（2–4 条回答要点）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
 4. timeline 的 phases 分钟数合计必须正好等于 {duration_minutes} 分钟；questions 数量必须正好是 {target_question_count} 道。
 5. 不要编造候选人没写过的经历；简历里没证据的点要放进 resumeRisks。
 6. type 只能用：{allowed_types}。
@@ -580,7 +588,7 @@ def _plan_prompt(
   "competencyWeights": [{{"name": "能力维度", "weight": 30, "reason": "为什么占这么多"}}],
   "timeline": [{{"phase": "阶段名", "minutes": 5, "goal": "阶段目标", "questionCount": 1}}],
   "questions": [
-    {{"question": "题目", "type": "project", "difficulty": "中档", "minutes": 6, "why": "为什么问", "bankQuestionId": "P2-xxx 或空字符串", "assess": ["考察点"], "followUps": ["追问"], "answerOutline": ["回答要点"]}}
+    {{"question": "题目", "type": "project", "difficulty": "中档", "minutes": 6, "why": "为什么问", "bankQuestionId": "P2-xxx 或空字符串", "assess": ["考察点"], "followUps": ["追问"], "referenceAnswer": "可直接照读的参考答案", "answerOutline": ["回答要点"]}}
   ],
   "resumeRisks": ["简历风险点/待核实点"],
   "tips": ["面试准备建议"],
@@ -666,8 +674,8 @@ def _invoke_plan(provider: str, prompt: str) -> tuple[dict[str, Any], str]:
     config = resolve_config(provider, 0.4)
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
-    timeout_s = 220 if provider == "local" else 120
-    max_tokens = 3400 if provider == "local" else 5200
+    timeout_s = 230 if provider == "local" else 120
+    max_tokens = 4600 if provider == "local" else 6400
     model = build_chat_model(provider, temperature=0.4, max_tokens=max_tokens, timeout_s=timeout_s)  # type: ignore[arg-type]
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
@@ -743,7 +751,7 @@ def generate_plan(
                 provider=provider,
                 model=f"interview-plan:{provider}",
                 max_attempts=1 if provider == "local" else None,
-                budget_s=230 if provider == "local" else None,
+                budget_s=240 if provider == "local" else None,
             )
             plan = normalize_plan(
                 raw_plan,
