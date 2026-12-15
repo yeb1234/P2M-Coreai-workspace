@@ -21,7 +21,7 @@ from app.services.interview_library import (
 
 
 def test_bank_and_knowledge_are_complete():
-    assert question_count() == 390
+    assert question_count() == 422
     assert knowledge_count() == 12
 
 
@@ -74,7 +74,7 @@ def test_formats_keep_rubric_and_sources():
 
 def test_library_meta_and_paginated_summaries():
     meta = library_meta()
-    assert meta["count"] == 390
+    assert meta["count"] == 422
     assert meta["knowledgeCount"] == 12
     assert meta["sourceCounts"]["书B"] > 0
     assert meta["version"]
@@ -83,7 +83,7 @@ def test_library_meta_and_paginated_summaries():
     assert meta["trackCounts"]["handwrite"] > 0
 
     page = list_question_summaries(limit=60)
-    assert page["total"] == 390
+    assert page["total"] == 422
     assert len(page["items"]) == 60
     # 列表只带轻字段，答案/评分点不能回到首屏 payload。
     assert "answer" not in page["items"][0]

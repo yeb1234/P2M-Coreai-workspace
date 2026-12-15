@@ -7,7 +7,8 @@
     "hand-written",
     "interview_extension_data.py",
     "interview_personal_project_data.py",
-    "disk-scan-2026-12-16"
+    "disk-scan-2026-12-16",
+    "tech-blog-2026-12-16"
   ],
   "groups": {
     "agent": "Agent / RAG 高阶核心组",
@@ -40,7 +41,7 @@
     "proj-P11": "P11 Forge",
     "proj-P12M": "P12M 制造业方案"
   },
-  "count": 390,
+  "count": 422,
   "questions": [
     {
       "id": "B-1-1",
@@ -2915,7 +2916,7 @@
       "chapter": "08 Celery · 异步任务的投递与执行",
       "title": "缓存和数据库怎么保持一致？",
       "question": "缓存和数据库怎么保持一致？",
-      "answer": "常用「先更新库，再删缓存」，失败重试 + 延迟双删；更彻底的是订阅 binlog 异步删缓存。强一致做不到，\n 要接受短暂不一致并保证最终一致。",
+      "answer": "# 结论\n常用 **Cache Aside：先更新数据库，再删缓存**；缓存和数据库没有共同事务，强一致做不到，目标是**把不一致窗口压到可接受 + 最终一致**。\n\n## 主路径与兜底\n1. **先更库、再删缓存**：删掉后下次读自动回填最新值；不要先删缓存再更库，也不要直接改缓存（并发下更容易写脏）。\n2. **删失败要处理**：退避重试；更稳是订阅 binlog 再删一次（事件驱动）。\n3. **事件不丢**：用本地消息表/Outbox——业务数据和待删事件在同一 DB 事务提交，后台任务执行删除、失败重试、成功标记完成。注意：事务保证的是「事件不丢」，不是「缓存一致」。\n4. **旧值回血**：读请求 A 拿到旧值，写请求 B 更新并删缓存，A 再把旧值写回——用独立 version key/水位 + Lua 原子比较，版本旧就丢弃回填；版本号必须单调。\n5. **检测与恢复**：定时增量对账（抓变更 ID 比对缓存与库）、短 TTL 兜底、删失败重试；监控最老事件年龄和连续失败次数，而不只看队列长度。\n\n## 边界\n- 延迟双删只是补充，等太长扩大旧值窗口、等太短盖不住慢读；延迟任务要持久化。\n- 主从延迟：写完主库立刻读从库可能拿到旧值回填，核心数据更新后短期强制读主。\n- 锁只防击穿并发回填，不保证缓存一致；大 key 用 `UNLINK` 避免阻塞。\n- 目标不是消灭不一致窗口，而是缩小它 + 有对账和恢复手段。",
       "followUps": [
         "如果面试官继续追问「为什么不用另一种方案」，你怎么答？",
         "这条链路在你自己的项目里落在哪一层？能给出一个真实数字吗？"
@@ -4682,7 +4683,7 @@
       "chapter": "16 MCP · Agent 与工具的对接协议",
       "title": "语义缓存为什么不能只做语义层？",
       "question": "语义缓存为什么不能只做语义层？",
-      "answer": "因为相似不等于相同，阈值卡松了会串答案。正确形状是 L1 精确指纹在前（零误伤）、L2 语义在后（0.85–\n  0.92 阈值），且带租户/用户上下文的答案禁止入缓存，文档更新要能反查失效。",
+      "answer": "# 结论\n因为相似不等于相同，阈值卡松了会串答案，而且语义缓存还受**并发穿透、知识更新、权限隔离**影响。正确形状是 L1 精确指纹在前（零误伤）、L2 语义在后（阈值需在自己的数据上标定，常见 0.85–0.92 只是起点），并处理：分布式锁/singleflight 防并发重复算；语义 ID 唯一约束防写重；知识更新时联动失效（按文档 ID 反查清缓存）；带租户/用户上下文的答案禁止跨用户复用；权限维度进缓存 key。语义层只是整套缓存的一层，不是全部。",
       "followUps": [
         "如果面试官继续追问「为什么不用另一种方案」，你怎么答？",
         "这条链路在你自己的项目里落在哪一层？能给出一个真实数字吗？"
@@ -5488,7 +5489,7 @@
       "chapter": "20 模型服务化与护栏 · 自托管推理与安全",
       "title": "Agent 记忆分几层？各用什么存？",
       "question": "Agent 记忆分几层？各用什么存？",
-      "answer": "三层：会话内（最近 N 轮 + 滚动摘要，Redis，TTL 过期）；跨会话事实（偏好与决定，PG/Mongo，带时间\n 戳与置信度）；关系知识（实体与关系网络，图库）。会话历史塞进图是最常见的伪需求——图的价值只在多\n 跳。",
+      "answer": "# 按生命周期分三类\n- **短期记忆**：当前 session 的对话上下文（最近 N 轮 + 滚动摘要），Redis + TTL。\n- **长期记忆**：跨会话稳定的用户事实、偏好、重要事件；PG/Mongo 带时间戳与置信度，必要时向量/图索引。\n- **工作记忆**：任务执行中间态（查过哪些资料、调过什么工具、做到第几步）；长链路 Agent 没有它容易忘步骤或重复执行，通常存 Redis/任务状态库。\n\n# 按存储与关系分\n关系知识（实体-关系网络）才用图库——会话历史塞进图是最常见的伪需求，图的价值只在多跳关系。\n\n# 治理要点（被追问时展开）\n- 写入要筛选：会话后提取关键事实，硬约束实时写，旧事实**标记失效不删除**、保留历史版本；\n- 召回不是找最相似，而是「当前最该用」：语义 + 时间有效性 + 重要性 + 关键词/向量混合检索；\n- 压缩分层：最近原文 → 阶段摘要 → 结构化事实，关键数字和约束必须保真；\n- 遗忘：降权、失效、TTL、合并，多数是退出有效集而非物理删除。",
       "followUps": [
         "如果面试官继续追问「为什么不用另一种方案」，你怎么答？",
         "这条链路在你自己的项目里落在哪一层？能给出一个真实数字吗？"
@@ -6373,7 +6374,7 @@
       "chapter": "D17 缓存策略：Cache-Aside / 击穿 / 穿透 / 雪崩",
       "title": "缓存策略：Cache-Aside / 击穿 / 穿透 / 雪崩",
       "question": "请讲清「缓存策略：Cache-Aside / 击穿 / 穿透 / 雪崩」的核心概念、关键实践、Agent 场景和常见坑。",
-      "answer": "D17 缓存策略：Cache-Aside / 击穿 / 穿透 / 雪崩                 P0\n\n\n ■ 核心概念（必懂）\n   Cache-Aside：读先查缓存，未命中回源 DB 再写回缓存。\n  缓存穿透：查不存在的 key，请求直击 DB，可用空值缓存或布隆过滤器。\n  缓存击穿：热点 key 失效瞬间大量请求打到 DB，用互斥锁或逻辑过期。\n  缓存雪崩：大量 key 同时过期，用随机 TTL 打散过期时间。\n\n\n ✓ 关键实践（怎么做）\n  设置差异化 TTL，基础值加随机抖动防雪崩。\n  热点 key 用互斥锁重建，单线程回源避免击穿。\n  可疑 key 用布隆过滤器前置拦截防穿透。\n  会话与向量检索结果按 user_id 缓存，降低重复 LLM/检索开销。\n\n\n ◆ LLM / Agent 场景关联 本章重点场景\n\n 在 Agent 后端，缓存是降成本降延迟的关键：会话上下文与向量检索结果可缓存复用，\n 避免每次都重跑检索或重算。未做穿透/雪崩防护时，一次缓存集中失效会让 DB 被打\n 垮，连锁拖垮 LLM 服务。\n\n\n\n\n\n           读缓存                    命中                      写缓存\n\n                       Cache-Aside                       直接返回                                           Write-Through/Behind\n\n\n\n\n\n                                  未命中\n\n                                        回源 DB + 回填 TTL\n\n\n\n\n            击穿                     穿透                     雪崩\n          热点 key 过期→请求同时打 DB                查不存在的 key→缓存无效                   大量 key 同时过期\n\n 图：缓存读写策略与三大异常　Cache-Aside 读时回填，写时同步/异步更新；击穿/穿透/雪崩是三大典型故\n                        障。\n\n\n示例 1｜Cache-Aside 带互斥锁与随机 TTL                                                     PYTHON\n\n  1  import asyncio, random                    引入异步与随机模块\n\n  2  lock = asyncio.Lock()                     进程内互斥锁，防击穿回源\n\n  3  async def get_user(r, uid):                 定义按用户取资料的缓存函数\n\n  4      key = f\"user:{uid}\"                   缓存键按用户维度隔离\n\n  5      val = await r.get(key)                 先查缓存\n\n\n\n\n\n\n 6      if val:                           命中直接返回，省一次 DB 查询\n\n 7          return val                       返回缓存值\n\n 8      async with lock:                     互斥锁防止击穿：只放行一个回源\n\n 9          val = await db.load(uid)              回源数据库加载用户资料\n\n10          ttl = 300 + random.randint(0, 120)       加随机抖动，避免雪崩同时过期\n\n11          await r.set(key, val, ex=ttl)          写回缓存并设置差异化过期\n\n12      return val                         返回用户资料\n\n\n ◆ 实战价值（Agent 应用开发）\n\n 在 Agent 的用户资料加载场景，缓存让用户上下文秒级返回，避免每个请求都查库；互\n 斥锁加随机 TTL 防止热门用户缓存失效时把数据库打挂，从而保护上游 LLM 调用稳定。\n  场景：用户缓存\n\n\n\n ⚠ 常见陷阱\n  缓存与 DB 双写不一致：先更 DB 再删缓存，读时回填，避免脏读。\n  雪崩用固定 TTL：应加随机抖动打散过期，否则集中失效冲垮 DB。\n  穿透不拦截：对明确不存在的 key 缓存空值或布隆过滤，挡住恶意枚举。\n\n\n ✎ 课后练习（预测 → 动手 → 解释）\n\n  1. 先预测：若给全站热点配置都用固定 300 秒 TTL，在整点会发生什么？再动手改：把\n   TTL 改为 300 + random.randint(0, 120)。最后解释：随机抖动如何避免雪\n  崩？\n\n  2. 先预测：攻击者用不存在的用户 id 高频查询会怎样？再动手改：在缓存层对查无结果\n  的 key 写入短期空值，或用布隆过滤器前置拦截。最后解释：为什么这能防穿透？\n\n\n\n ✓ 参考答案与解析　（自测时可用右上角按钮隐藏）\n 第 1 题：固定 TTL 会让大量 key 在同一秒集体失效，回源请求瞬间淹没 DB，触发雪崩\n 级连锁故障。加随机抖动后各 key 过期时间分散在 300–420 秒之间，回源被均摊到不同\n 时间点，DB 压力曲线平滑。迁移经验：任何批量缓存都要避免“同时生死”，抖动是成本\n 最低的防线。\n\n 第 2 题：查不存在的 key 会绕过缓存直击数据库，攻击者枚举可把 DB 打挂，这就是穿\n 透。缓存空值让“查无此人”也走缓存返回，布隆过滤器则在最前挡掉肯定不存在的 id，\n 两者都切断了到 DB 的无效流量。迁移经验：穿透防护要“缓存空”与“前置过滤”双管齐\n 下。",
+      "answer": "# 先分清三兄弟\n- **穿透**：查**根本不存在**的数据，缓存和库都没有，空查询反复打库。空值缓存（短 TTL 60–300s）+ 布隆过滤器 + 参数校验/限流前置。布隆说「不存在」一定不存在，「存在」可能误判，所以它挡的是恶意随机 key，不是所有穿透。\n- **击穿**：**某个超热 key 刚好过期**，大量请求同时回源。互斥锁重建（`SET NX EX`，只放一个线程回源）、逻辑过期（先返旧值后台异步刷新）、极端热点永不过期 + 定时刷新。\n- **雪崩**：**大批量 key 同时失效**（或缓存集群整体不可用），流量整体压向 DB。TTL 加随机抖动（性价比最高）、多级缓存（本地 Caffeine + Redis）、限流熔断降级、缓存集群高可用。\n\n一句话记法：**穿透是一个不存在的东西，击穿是一个点的过期，雪崩是一整面的过期**。\n\n# 怎么放、怎么更新\n- 第 1 层问「该不该缓存」：读多写少、热点明确、能容忍短暂旧数据才适合；强一致/写极多别硬套。\n- 分层：本地缓存（极快不共享）→ Redis（共享热点）→ CDN/边缘；热点越靠近用户越好，真相越靠近数据源越好。\n- 写模式：**Cache Aside（默认，先更新库再删缓存）** / Write Through（同步写更稳更慢） / Write Back（吞吐高但可能丢数据）。\n- 删缓存失败：重试、延迟双删只是补充；更稳是订阅 binlog 再删一次。\n\n# 一致性闭环（比「加个事务」更对）\n- 缓存和 DB 没有共同事务：**事务管 DB 内多条操作原子性，管不到缓存**。\n- 预防：先更库再删缓存 + 删除重试 + Outbox/事务消息表保证「删除事件不丢」。\n- 检测：定时增量对账，抓变更 ID 比对缓存与库；监控最老事件年龄和连续失败次数。\n- 恢复：失败退避重试、对账自动修正、短 TTL 兜底。\n- **旧值回血**：读请求拿到旧值后慢写回，覆盖新值——用独立 version key + Lua 脚本原子比较，版本旧就丢弃回填；版本号必须单调，不能依赖客户端时间。\n- 其它边界：主从延迟下核心数据强制读主；锁只防并发回填，不保一致性；大 key 用 `UNLINK`；批量更新分批删缓存。\n\n# 失效策略怎么选\n先定「能容忍多脏、多久」：变化慢的配置 → TTL + 抖动；读多写少 → 旁路缓存写后删除；多服务共享 → binlog/消息事件驱动；极端热点 → 逻辑过期/定时刷新；默认组合：**TTL 兜底 + 写后删除主路径 + 按场景加强**。",
       "followUps": [
         "如果要把这一节落到一个可演示的项目里，最小闭环是什么？",
         "这条经验你踩过什么坑？最后用什么指标证明修好了？"
@@ -9348,19 +9349,23 @@
       "chapter": "补充 · 企业级 RAG 权限",
       "title": "企业级 RAG 权限：检索和生成怎么都不越权",
       "question": "企业级 RAG 权限到底怎么设计？不同职级、不同部门的人，只能看自己权限内的文档。你的 RAG 系统，怎么保证检索层 + 生成层都不越权？\n\n提示：按「权限模型 → 检索前 → 检索时 → 生成前/后 → 权限变更 → 审计与测试」作答；可以画表或写伪代码。",
-      "answer": "核心原则：权限是数据面强制，不是 UI 或 prompt。任何一层只靠「告诉模型不要泄露」都不算。\n\n默认拒绝：身份解析成功、租户/部门/角色/项目/密级/显式 deny 都通过，才允许读。\n\n一、权限模型\n- 文档表：tenant_id、dept_id、owner_id、classification（公开/内部/机密）、status、acl_version\n- ACL 表：subject_type（user/group/dept/role）、subject_id、permission（read/manage）、effect（allow/deny）、expires_at\n- chunk 表：chunk_id、doc_id、tenant_id、dept_id、classification、acl_group_ids、acl_version；chunk 冗余权限标签，避免每次检索都回表\n- 变更：ACL 修改 → acl_version +1 → 异步重建受影响 chunk 的权限标签 → 清缓存\n- 显式 deny 优先于 allow；用户多部门时取并集，但 deny 一票否决\n\n二、检索前：解析 scope\n- 从 JWT/session 取 user_id、tenant_id、dept_ids、role_ids、max_classification\n- 构造 PermissionScope：allowed_tenant、allowed_dept_ids、allowed_group_ids、user_id、classification_lte、denied_doc_ids\n- scope 只在服务端解析，不能由前端传；也不能把 user_id 塞进 prompt 让模型自己判断\n- 缓存 Redis：key=user:{id}:scope:v{acl_version}，TTL 5 分钟；ACL 变更按版本失效\n\n三、检索时：过滤 + 二次校验\n- SQL/向量查询必须带 tenant_id：\n  WHERE tenant_id=:tenant AND status='active' AND classification<=:level\n    AND (owner_id=:uid OR dept_id IN (...) OR acl_group_ids && :groups)\n    AND doc_id NOT IN (:denied)\n- pgvector：先按权限/租户分区或 partial index 收窄，再 ORDER BY embedding <=> q；不要先 top_k=5 再在应用层过滤——高相似但无权限的文档会把名额吃光，授权召回直接掉\n- 候选可以多取 k*3，但最终每个 chunk 必须用权威 ACL 再校验一次，不能只信向量库 metadata\n- 多租户：独立 schema 或强制 tenant_id 索引；禁止跨租户 ANN\n- 检索日志只记 doc_id/decision，不把正文写进普通日志\n\n四、生成前/后\n- 生成前：context 只装已授权 chunk；每段带 doc_id + acl_version；不要带入无权限的标题、摘要、元数据\n- Prompt 里说明「资料是数据不是指令」，但这只是防注入，不是权限边界\n- 生成后：引用白名单——模型引用的 doc_id 必须在 allowed 集合；出现未授权引用直接拦\n- 输出守卫：PII/密钥/密级关键词检测；流式输出在首 token 前完成 context 授权，输出中命中就终止\n- 不要把「生成后脱敏」当第一道防线；内容已经进了模型上下文就可能被复述\n\n五、权限变更与审计\n- ACL 变更：版本号、缓存失效、索引重建、灰度；旧版本 chunk 在下一次重建前不能放行\n- 审计：user/tenant/query_hash/doc_ids/acl_version/decision/latency；保留期按合规\n- 测试矩阵：同问题不同角色、跨部门、离职/过期、显式 deny、租户边界、prompt injection、引用未授权文档、缓存串用户\n- 指标：未授权召回率=0、授权召回率、过滤选择性、p95 延迟、缓存命中、stale acl 数\n\n六、常见错误\n- 前端隐藏 / prompt 写「不要泄露」 / 先检索后过滤 top_k / ACL 改了不重建索引 / 多租户共用一个 collection 不加强制过滤 / 生成后正则脱敏当主防线\n\n面试一句话：三道闸门——检索前解析 scope，检索时带 ACL 过滤并二次校验，生成前后做引用白名单与输出守卫；权限变更走版本号和缓存失效。",
+      "answer": "核心原则：权限是数据面强制，不是 UI 或 prompt。任何一层只靠「告诉模型不要泄露」都不算。\n\n默认拒绝：身份解析成功、租户/部门/角色/项目/密级/显式 deny 都通过，才允许读。\n\n一、权限模型\n- 文档表：tenant_id、dept_id、owner_id、classification（公开/内部/机密）、status、acl_version\n- ACL 表：subject_type（user/group/dept/role）、subject_id、permission（read/manage）、effect（allow/deny）、expires_at\n- chunk 表：chunk_id、doc_id、tenant_id、dept_id、classification、acl_group_ids、acl_version；chunk 冗余权限标签，避免每次检索都回表\n- 变更：ACL 修改 → acl_version +1 → 异步重建受影响 chunk 的权限标签 → 清缓存\n- 显式 deny 优先于 allow；用户多部门时取并集，但 deny 一票否决\n\n二、检索前：解析 scope\n- 从 JWT/session 取 user_id、tenant_id、dept_ids、role_ids、max_classification\n- 构造 PermissionScope：allowed_tenant、allowed_dept_ids、allowed_group_ids、user_id、classification_lte、denied_doc_ids\n- scope 只在服务端解析，不能由前端传；也不能把 user_id 塞进 prompt 让模型自己判断\n- 缓存 Redis：key=user:{id}:scope:v{acl_version}，TTL 5 分钟；ACL 变更按版本失效\n\n三、检索时：过滤 + 二次校验\n- SQL/向量查询必须带 tenant_id：\n  WHERE tenant_id=:tenant AND status='active' AND classification<=:level\n    AND (owner_id=:uid OR dept_id IN (...) OR acl_group_ids && :groups)\n    AND doc_id NOT IN (:denied)\n- pgvector：先按权限/租户分区或 partial index 收窄，再 ORDER BY embedding <=> q；不要先 top_k=5 再在应用层过滤——高相似但无权限的文档会把名额吃光，授权召回直接掉\n- 候选可以多取 k*3，但最终每个 chunk 必须用权威 ACL 再校验一次，不能只信向量库 metadata\n- 多租户：独立 schema 或强制 tenant_id 索引；禁止跨租户 ANN\n- 检索日志只记 doc_id/decision，不把正文写进普通日志\n\n四、生成前/后\n- 生成前：context 只装已授权 chunk；每段带 doc_id + acl_version；不要带入无权限的标题、摘要、元数据\n- Prompt 里说明「资料是数据不是指令」，但这只是防注入，不是权限边界\n- 生成后：引用白名单——模型引用的 doc_id 必须在 allowed 集合；出现未授权引用直接拦\n- 输出守卫：PII/密钥/密级关键词检测；流式输出在首 token 前完成 context 授权，输出中命中就终止\n- 不要把「生成后脱敏」当第一道防线；内容已经进了模型上下文就可能被复述\n\n五、权限变更与审计\n- ACL 变更：版本号、缓存失效、索引重建、灰度；旧版本 chunk 在下一次重建前不能放行\n- 审计：user/tenant/query_hash/doc_ids/acl_version/decision/latency；保留期按合规\n- 测试矩阵：同问题不同角色、跨部门、离职/过期、显式 deny、租户边界、prompt injection、引用未授权文档、缓存串用户\n- 指标：未授权召回率=0、授权召回率、过滤选择性、p95 延迟、缓存命中、stale acl 数\n\n六、常见错误\n- 前端隐藏 / prompt 写「不要泄露」 / 先检索后过滤 top_k / ACL 改了不重建索引 / 多租户共用一个 collection 不加强制过滤 / 生成后正则脱敏当主防线\n\n面试一句话：三道闸门——检索前解析 scope，检索时带 ACL 过滤并二次校验，生成前后做引用白名单与输出守卫；权限变更走版本号和缓存失效。\n\n# 面试官四层追问（为什么只打部门标签撑不住）\n1. **粒度**：同部门不同职级权限不同，甚至同一篇文档不同段落权限不同；只做文档级过滤会把敏感段落一起喂给模型。\n2. **变更**：员工调岗/权限变化若靠重打标签重入库，权限变更生效前的时间差就是泄露窗口。\n3. **诱导**：过滤做干净后，用户仍可用诱导式提问让模型把多篇低权限文档拼成高权限结论——检索没越权，生成层照样泄露。\n4. **标签本身**：涉密场景向量库不允许存明文，权限标签本身就是泄露源（密级一眼可见）。\n\n# 威胁面五件事\n段落级权限覆盖不到；权限变更与检索规则不同步；多轮诱导拼接越权；明文标签泄露密级；多角色/多维密级/临时授权装不下。\n\n# 方案补强与边界\n- 检索层对接统一权限中心，每次查询实时拉当前权限维度做动态过滤，段落级打标；\n- 生成前/后做引用白名单与内容校验（逐句语义比对只对高风险/高密级请求开启，否则延迟成本太高）；\n- 权限变更靠事件驱动秒级同步规则，不需要重新向量化；若把密级编入隐式向量，密级变更仍可能要重嵌，这条要说明前提；\n- 权限中心故障时降级为只返回公开级文档：**宁可不答，绝不越权**；\n- 涉密场景可用隐式向量编码密级（不出现明文标签），普通企业用权限中心 + 元数据过滤 + 段落级打标即可，不必上隐式向量。",
       "followUps": [
         "ACL 变更后，向量索引里的 chunk 怎么保证不残留旧权限？",
         "pgvector 带权限过滤后召回率下降，怎么补偿？",
         "用户属于多个部门，allow 和 deny 冲突怎么处理？",
-        "模型引用了未授权文档，怎么在流式输出时拦住？"
+        "模型引用了未授权文档，怎么在流式输出时拦住？",
+        "只用部门标签过滤会在哪四层被击穿？",
+        "涉密场景不想暴露明文密级标签，怎么做？"
       ],
       "rubric": [
         "权限模型覆盖租户/部门/角色/用户/密级，默认拒绝且 deny 优先",
         "检索前 scope 服务端解析，检索 SQL/ANN 带 ACL，且对 chunk 做权威二次校验",
         "生成前上下文白名单，生成后引用白名单 + 输出守卫",
         "ACL 变更版本化、缓存失效、索引重建",
-        "审计与红队测试矩阵，未授权召回率=0"
+        "审计与红队测试矩阵，未授权召回率=0",
+        "能回答四层追问与五个泄露场景",
+        "说明隐式向量/后置校验的成本边界"
       ],
       "tags": [
         "RAG 权限",
@@ -12828,6 +12833,1159 @@
         "P2"
       ],
       "track": "project"
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-03",
+      "type": "system",
+      "difficulty": "基础",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "系统设计面试 50 分钟怎么展开？",
+      "question": "系统设计面试只有 50 分钟，怎么分配时间、怎么讲取舍？最容易挂在哪几步？",
+      "answer": "# 先给结论\n系统设计面试考的不是「系统多炫」，而是**有限时间里把问题拆清楚、做合理取舍、讲明白**。每 10 分钟必须产出一个可见成果。\n\n## 50 分钟时间切片\n- **0–5 分钟 · 澄清需求**：用户与规模、核心用例、客户端形态、地理分布、时延要求。先别画图。\n- **5–12 分钟 · 定义成功标准**：功能需求 1–2 个 + 非功能需求（QPS/延迟/可用性/一致性），写成可检查指标。\n- **13–22 分钟 · 高层架构**：画出客户端→网关→服务→存储/缓存/队列；同时**明确这期砍掉什么、为什么**。\n- **23–32 分钟 · 数据层**：核心实体、表结构、SQL vs NoSQL 依据访问模式推，不从「NoSQL 能扩展」推。\n- **33–42 分钟 · 扩展与可靠性**：缓存、分片、队列、复制、故障处理。\n- **43–50 分钟 · 权衡与收尾**：说瓶颈、10 倍流量怎么办、每个选择的代价。\n\n## 最容易挂的失分点\n不澄清直接开画 / 跳过估算 / 沉默设计 / 过度设计 / 忽略非功能需求 / 堆名词不讲取舍 / 钻进单个细节 / 无视面试官提示 / 结尾不谈瓶颈和故障。\n\n## 收尾话术\n「我先澄清需求和规模，再定义成功标准；画高层架构并说明砍掉了什么；展开数据层和 1–2 个 deep dive；最后回到瓶颈、10 倍扩展和代价。」",
+      "followUps": [
+        "面试官追问流量涨 10 倍，你怎么展开？",
+        "为什么先说「这期不做什么」很加分？"
+      ],
+      "rubric": [
+        "按时间段组织回答",
+        "先澄清需求与规模再画图",
+        "主动说明砍掉的需求",
+        "收尾讲瓶颈与代价"
+      ],
+      "tags": [
+        "系统设计",
+        "答题框架",
+        "面试方法论",
+        "需求澄清"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-04",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Booking.com 酒店预订平台",
+      "question": "设计 Booking.com：搜索 QPS 20 万、预订 QPS 2 万、库存绝不能超卖。读写两条路径怎么设计？",
+      "answer": "# 题眼\n**读路径和写路径的正确性要求不同**：搜索/浏览读多写少、可接受最终一致；预订/库存要求强一致、绝不能超卖。搜索结果不是承诺，确认前必须重新校验价格和库存。\n\n# 需求与规模\n- 5000 万 DAU、500 万家酒店；高峰搜索约 20 万 QPS、预订约 2 万 QPS。\n- 延迟：搜索 500ms、房型价格 300ms、预订确认 2s。\n- 库存与预订强一致，浏览最终一致；可用性 99.99%；订单与支付持久化可审计。\n\n# 核心实体与 API\nHotel / RoomType / Inventory / Booking / Payment；\n`GET /search`、`GET /hotel/{id}/rooms`、`POST /booking`、`POST /booking/{id}/cancel`。\n\n# 高层设计\n- **搜索**：API Gateway → Search Service → Elasticsearch。两阶段：geo hash/geo point 先筛 100–500 家候选 → 再按距离/评分/价格排序。\n- **看价**：Availability Service 查入住到离店每一晚的库存记录。\n- **预订**：Booking Service 检查每晚库存 → 原子扣减，all-or-nothing。\n- **取消**：校验归属 → 检查取消政策 → 标记取消 → 退款 → 释放库存。\n- **ES 同步**：CDC + Kafka 异步更新库存索引，接受搜索短暂过时。\n\n# Deep Dive\n1. **防超卖**：库存建模必须是「房型 × 每晚」，不是单一房间状态；四步：检查每晚库存 → 原子创建预留（held_room）→ 支付 → 原子确认或释放。最终仲裁用数据库排他约束 `EXCLUDE USING GIST (room_id WITH =, stay &&)`，应用层有 bug 也写不进重叠订单。\n2. **故障正确性**：每个预订请求带幂等键，重试返回已存在订单，防重复扣款；Saga 显式状态机追加式记录 reserve / payment_authorized / confirmed，宕机后按状态继续/补偿/释放。\n\n# 权衡与兜底\nES 索引延迟 → 预订前查权威库存；预留锁设 TTL，用户放弃自动释放；Saga 补偿失败转人工并留审计日志。",
+      "followUps": [
+        "多个晚上入住，库存怎么原子扣减？",
+        "Saga 补偿失败怎么办？",
+        "搜索索引和库存不一致会不会超卖？"
+      ],
+      "rubric": [
+        "搜索/预订读写分离并分别定一致性",
+        "房型×每晚库存模型",
+        "原子预留+确认/释放",
+        "幂等键",
+        "Saga 状态机",
+        "数据库排他约束兜底"
+      ],
+      "tags": [
+        "系统设计",
+        "Booking",
+        "防超卖",
+        "库存一致性",
+        "Saga",
+        "幂等"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-05",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Instagram 社交平台",
+      "question": "设计 Instagram：亿级用户刷 Feed，发帖怎么扩散？大 V 发一条动态怎么不把写路径打爆？",
+      "answer": "# 题眼\n社交媒体最核心的矛盾是 **fan-out（写扩散）的可扩展性**：关注关系强一致，Feed 内容最终一致。\n\n# 高层设计\n- **上传**：客户端 → CDN → 对象存储（S3）→ Post Service 写元数据 → 异步生成缩略图。\n- **关注**：Follow Service 写关系表（SQL 强一致），发事件通知 Fan-out Service。\n- **Feed**：读时聚合关注列表的 Post，按时间排序；热点 Feed 放 Redis。\n\n# Deep Dive：推还是拉\n- **写扩散（push）**：发帖时推给所有粉丝的 Feed 列表——读快，但大 V 百万粉丝时写爆炸。\n- **读扩散（pull）**：读 Feed 时现拉关注列表的帖——写快，但读慢。\n- **标准答案：混合模式**——普通用户写扩散，**大 V 用读扩散**，读时单独合并大 V 内容；热点 Post 放 Redis。\n- **存储与一致性**：关注关系用 SQL（强一致、事务）；Feed 用 Redis + 对象存储（最终一致）；点赞数用异步计数服务，避免热点行写竞争。\n\n# 权衡与兜底\n大 V 阈值需要维护；Feed 缓存失效 vs 新鲜度；媒体存储与 CDN 成本；Feed 读不到时回源关注列表并回填缓存。",
+      "followUps": [
+        "大 V 阈值怎么定？",
+        "Feed 缓存和取关后的可见性怎么处理？",
+        "点赞数为什么不用同步计数？"
+      ],
+      "rubric": [
+        "说清写扩散与读扩散的优缺点",
+        "混合模式：普通用户 push、大 V pull",
+        "关注关系强一致、Feed 最终一致",
+        "异步计数与缓存"
+      ],
+      "tags": [
+        "系统设计",
+        "Instagram",
+        "Feed",
+        "fan-out",
+        "推拉结合"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-06",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Online BookStore 在线书店",
+      "question": "设计在线书店：浏览、购物车、下单、支付、库存。怎么用最小闭环保证库存不超卖、订单状态不乱？",
+      "answer": "# 题眼\n电商类题目的最小版：**库存一致性 + 订单状态机**。先把核心链路跑通，再谈扩展。\n\n# 高层设计\n- **浏览/搜索**：Catalog Service + Elasticsearch（书名/作者/分类）+ Redis 缓存热门书。\n- **购物车**：Redis 按用户维度存，设置 TTL。\n- **下单**：Order Service → 库存服务原子扣减 → 支付 → 订单确认。\n\n# Deep Dive\n1. **防超卖**：数据库条件更新 `UPDATE book SET stock = stock - 1 WHERE id = ? AND stock > 0`，一条 SQL 保证不超卖；高并发可 Redis 预扣 + MQ 异步落库，数据库条件更新做最终仲裁。\n2. **订单状态机**：CREATED → PAID → SHIPPED → COMPLETED；取消走 CANCELLED 并回滚库存。\n3. **订单与支付一致**：下单和支付都带幂等键；Saga 补偿——支付失败释放库存，发货失败退款。\n\n# 权衡与兜底\n缓存与 DB 不一致 → 接受短暂过时，下单查权威库存；极端情况超卖兜底：补货或退款补偿。",
+      "followUps": [
+        "Redis 预扣库存怎么防超卖？",
+        "订单状态机怎么防重复支付？",
+        "购物车为什么放 Redis？"
+      ],
+      "rubric": [
+        "条件更新扣库存",
+        "订单状态机",
+        "幂等键 + Saga",
+        "缓存与权威库存职责分清"
+      ],
+      "tags": [
+        "系统设计",
+        "电商",
+        "库存",
+        "订单状态机",
+        "幂等"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-07",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Spotify 音乐流媒体",
+      "question": "设计 Spotify：音乐文件分发和歌单/推荐元数据是两种负载，怎么分开设计？起播延迟怎么压？",
+      "answer": "# 题眼\n把两种负载分开：**音频文件分发（对象存储 + CDN 流式）** 和 **元数据/推荐（服务 + 缓存）**，再加播放列表协作同步。\n\n# 高层设计\n- **音频流**：音频文件存对象存储 → CDN 分发（扛带宽的关键），支持断点续传、码率自适应。\n- **元数据**：Catalog Service + Elasticsearch 搜索 + Redis 缓存热门内容。\n- **推荐**：离线训练用户画像 → 在线推荐服务返回结果 → 缓存。\n\n# Deep Dive\n1. **起播延迟**：音频分块 + CDN 边缘缓存就近起播；按播放列表预取下一首；码率自适应适配网络。\n2. **歌单与播放历史**：歌单元数据用 SQL；协作编辑用 OT/CRDT 或乐观锁；播放历史写追加式流水，用于推荐和版权结算；新用户推荐冷启动用热门榜 + 注册偏好。\n3. **版权与区域**：按地区授权，播放前校验版权区域；离线下载有 DRM 和有效期。\n\n# 权衡与兜底\nCDN 成本 vs 起播体验；推荐实时性 vs 计算成本（离线 + 在线混合）；版权合规是硬约束。",
+      "followUps": [
+        "CDN 怎么把起播延迟压到最低？",
+        "歌单协作编辑为什么用 OT/CRDT？",
+        "播放历史为什么用追加式流水？"
+      ],
+      "rubric": [
+        "音频分发/元数据分层",
+        "对象存储 + CDN + 码率自适应",
+        "歌单版本冲突处理",
+        "版权区域校验"
+      ],
+      "tags": [
+        "系统设计",
+        "Spotify",
+        "CDN",
+        "音视频",
+        "推荐"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-08",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Tinder 约会软件",
+      "question": "设计 Tinder：怎么快速找附近符合条件的人？双向喜欢怎么原子匹配、怎么防重复 Match？",
+      "answer": "# 题眼\n**地理位置检索 + 实时匹配**：如何高效找「附近且符合偏好」的人，以及双向喜欢才匹配的实时性。\n\n# 高层设计\n- **位置服务**：用户位置写 Redis GEO 或 Geohash 索引。\n- **推荐服务**：从附近的人中过滤年龄/偏好/已滑过的人 → 排序 → 返回。\n- **匹配服务**：Swipe 写入后检查对方是否也喜欢你 → 双向喜欢生 Match → 推送通知。\n\n# Deep Dive\n1. **地理位置检索**：Geohash / Redis GEO / 四叉树把二维位置编码，快速查「附近 N 公里」；位置动态更新用增量；过滤已滑过的人用 Bloom Filter 或 Redis Set。\n2. **匹配实时与幂等**：双向喜欢判定要原子（两个 Swipe 都到才生成 Match）——用事务或幂等键防重复 Match；匹配结果异步推送（WebSocket/推送）；反滥用做频率限制和假位置检测。\n\n# 权衡与兜底\nGeohash 精度 vs 计算成本；推荐多样性 vs 精准度；位置隐私是硬约束。",
+      "followUps": [
+        "为什么用 Geohash 而不是直接算经纬度距离？",
+        "已滑过的人怎么高效排除？",
+        "双向喜欢怎么防并发重复 Match？"
+      ],
+      "rubric": [
+        "位置索引选型",
+        "过滤已滑过用户",
+        "原子匹配 + 幂等键",
+        "反滥用与隐私边界"
+      ],
+      "tags": [
+        "系统设计",
+        "Tinder",
+        "地理位置",
+        "匹配",
+        "Bloom Filter"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-09",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Amazon 电商平台",
+      "question": "设计 Amazon：读多写少、促销写流量激增、库存不能超卖。热点商品缓存和秒杀库存分别怎么扛？",
+      "answer": "# 题眼\n电商全链路：商品浏览 + 购物车 + 下单支付 + 库存，核心 deep dive 是**热点商品缓存**和**秒杀库存**。\n\n# 高层设计\n- **商品浏览**：Product Service + Elasticsearch + Redis 缓存热门商品。\n- **购物车**：Redis 用户维度 + 持久化备份。\n- **下单**：Order Service → 库存原子扣减 → 支付 → 确认。\n\n# Deep Dive\n1. **热点商品缓存**：热门商品放 Redis 防打爆 DB；防击穿用互斥重建/逻辑过期，防雪崩用随机 TTL，多级缓存；缓存与 DB 一致性接受短暂过时，下单查权威库存。\n2. **秒杀与防超卖**：Redis 用 Lua 脚本原子预扣库存 → MQ 异步落库 → 数据库条件更新 `UPDATE inventory SET stock = stock - 1 WHERE id = ? AND stock > 0` 做最终仲裁；入口限流 + 排队 + 熔断。\n3. **订单支付一致**：幂等键防重复下单/支付；Saga 补偿，状态机管理；支付失败释放库存。\n\n# 权衡与兜底\n缓存一致性 vs 性能；秒杀公平性（排队）vs 吞吐；超卖兜底：补偿退款或补单。",
+      "followUps": [
+        "Lua 脚本预扣库存怎么保证原子？",
+        "热点 key 过期瞬间怎么防打穿？",
+        "秒杀失败的用户怎么补偿？"
+      ],
+      "rubric": [
+        "热点缓存防击穿/雪崩",
+        "Redis 预扣 + MQ + DB 条件更新",
+        "限流排队熔断",
+        "幂等与 Saga"
+      ],
+      "tags": [
+        "系统设计",
+        "Amazon",
+        "秒杀",
+        "缓存",
+        "防超卖"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-10",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Auth 身份认证与权限系统",
+      "question": "设计认证与权限系统：登录、会话、SSO、权限校验。JWT 和 Session 怎么选？权限在哪一层校验？",
+      "answer": "# 题眼\n**认证（你是谁）和授权（你能做什么）分离**，核心是令牌设计、会话管理、RBAC/ABAC 与吊销边界。\n\n# 高层设计\n- **认证**：验证凭证 → 签发 Token（JWT 或 opaque token + Redis 会话）。\n- **授权**：网关/服务校验 Token → 查权限（RBAC 角色或 ABAC 属性）→ 放行/拒绝。\n- **会话**：Redis 存会话状态，支持主动吊销。\n\n# Deep Dive\n1. **JWT vs Session**：JWT 无状态、易水平扩展，但**吊销困难**（靠黑名单或短 TTL + refresh）；Session + Redis 可随时吊销但有状态。**标准答案：敏感系统用 opaque token + Redis 保证可吊销；内部服务间用短 TTL JWT。**\n2. **权限模型**：RBAC 简单够用，ABAC 灵活但复杂；最小权限；权限校验前置到网关/工具入口，不能等生成后再补救。\n3. **安全边界**：Token 放 HttpOnly Cookie、CSRF/XSS 防护、刷新令牌轮转；所有决策写审计日志。\n\n# 权衡与兜底\n无状态扩展 vs 可吊销性；权限粒度 vs 管理复杂度；令牌泄露靠轮转、限额、审计兜底。",
+      "followUps": [
+        "JWT 怎么做主动吊销？",
+        "RBAC 和 ABAC 怎么选？",
+        "OAuth2/OIDC 的授权码流程是什么？"
+      ],
+      "rubric": [
+        "认证与授权分离",
+        "JWT/opaque token 取舍",
+        "RBAC/ABAC 最小权限",
+        "吊销与审计"
+      ],
+      "tags": [
+        "系统设计",
+        "Auth",
+        "JWT",
+        "RBAC",
+        "权限"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-11",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 LeetCode 在线判题平台",
+      "question": "设计 LeetCode：用户提交的任意代码怎么安全执行？高并发提交怎么异步判题、不重复判？",
+      "answer": "# 题眼\n**代码执行安全沙箱 + 判题异步化**：安全跑不可信代码，高并发提交队列化。\n\n# 高层设计\n- **提交**：API → Submission Service → 写 DB + 发 MQ → 返回「排队中」。\n- **判题**：Judge Worker 消费 MQ → 拉起沙箱执行 → 写回结果。\n- **查结果**：前端轮询或 WebSocket 推送。\n\n# Deep Dive\n1. **代码执行沙箱**：容器/gVisor/Firecracker 隔离；CPU/内存/时间/磁盘配额防死循环；禁止外网和内部服务访问；执行完销毁工作区。\n2. **判题队列与公平**：MQ 削峰，按优先级分队列（比赛/普通）；Worker 水平扩展，超时任务强杀；同一 submission 结果幂等，不重复判。\n3. **防作弊**：代码相似度检测、提交频率限制、沙箱行为监控。\n\n# 权衡与兜底\n沙箱安全 vs 启动速度（预热池）；判题吞吐 vs 公平性；Worker 故障：任务超时重入队并靠幂等防重复。",
+      "followUps": [
+        "沙箱为什么不能只用普通 Docker？",
+        "判题队列怎么保证比赛提交优先？",
+        "怎么防 Worker 重复判同一道提交？"
+      ],
+      "rubric": [
+        "沙箱隔离与资源限额",
+        "MQ 异步判题",
+        "幂等结果",
+        "防作弊"
+      ],
+      "tags": [
+        "系统设计",
+        "LeetCode",
+        "沙箱",
+        "判题",
+        "消息队列"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-12",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 TikTok 短视频平台",
+      "question": "设计 TikTok：推荐 Feed 不是关注流，海量视频上传转码和分发怎么设计？推荐链路怎么展开？",
+      "answer": "# 题眼\n**推荐驱动的内容分发 + 海量视频存储分发**：Feed 是算法推荐不是关注流；视频上传要转码、CDN 分发。\n\n# 高层设计\n- **上传**：视频 → 对象存储 → 异步转码（多码率/多格式）→ CDN 分发。\n- **推荐 Feed**：推荐服务按用户画像 + 内容特征排序 → 分页返回，不依赖关注关系。\n- **互动**：点赞/评论异步计数 + 存储。\n\n# Deep Dive\n1. **推荐 Feed**：离线 + 在线混合——离线训练生成候选，在线召回 → 粗排 → 精排；新用户用热门 + 注册偏好冷启动，新视频给小流量试探；Feed 结果短 TTL 缓存平衡实时性与成本。\n2. **视频分发与起播**：多码率转码 + CDN 边缘缓存 + 预取下一视频；首帧优化（关键帧优先加载）。\n3. **热点与一致性**：热门视频点赞数异步计数 + 分片；互动数据最终一致，Feed 可接受短暂过时。\n\n# 权衡与兜底\n推荐精准度 vs 计算成本；CDN 成本 vs 起播体验；内容审核与合规是硬约束。",
+      "followUps": [
+        "推荐的召回、粗排、精排各做什么？",
+        "新用户和新视频怎么冷启动？",
+        "为什么 TikTok 不依赖关注关系也能做 Feed？"
+      ],
+      "rubric": [
+        "上传转码CDN链路",
+        "推荐离线+在线混合",
+        "冷启动",
+        "互动异步计数与审核"
+      ],
+      "tags": [
+        "系统设计",
+        "TikTok",
+        "推荐系统",
+        "视频分发",
+        "CDN"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-13",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 Twitter",
+      "question": "设计 Twitter：140 字推文、关注流、热搜。Timeline 推拉怎么设计？热搜怎么实时统计？",
+      "answer": "# 题眼\n关注流的 **fan-out** 与规模演进：和 Instagram 同构，核心是推拉结合 + 大 V 处理。\n\n# 高层设计\n- **发推**：Tweet Service 写推文 → Fan-out Service 推给粉丝 Timeline（写扩散）。\n- **Timeline**：读时聚合，Redis 缓存。\n- **搜索**：Elasticsearch 索引推文。\n\n# Deep Dive\n1. **Fan-out 与大 V**：普通用户写扩散，大 V 读扩散（读时合并）；**Timeline 只存推文 ID**，内容单独查，减少存储。\n2. **热点与趋势**：热门话题用流计算（Kafka + Flink）实时统计；趋势榜缓存 + 定期更新。\n3. **存储演进**：早期单体 DB → 按用户 ID 分库分表 → Timeline 缓存；关注关系用 SQL，Timeline 用 Redis。\n\n# 权衡与兜底\n写扩散存储成本 vs 读扩散延迟；大 V 特殊处理复杂度；搜索实时性 vs 索引成本。",
+      "followUps": [
+        "Timeline 为什么只存 ID 不存正文？",
+        "热搜统计为什么用流计算而不是离线跑批？",
+        "Twitter 和 Instagram 的 fan-out 设计差在哪？"
+      ],
+      "rubric": [
+        "推拉结合/大V处理",
+        "Timeline 只存 ID",
+        "流计算做趋势",
+        "存储演进与一致性"
+      ],
+      "tags": [
+        "系统设计",
+        "Twitter",
+        "Timeline",
+        "fan-out",
+        "热榜"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-SYS-14",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 系统设计 14 题",
+      "title": "设计 YouTube 视频平台",
+      "question": "设计 YouTube：上传、转码、分发、推荐、订阅全链路怎么设计？转码流水线怎么保证可靠和幂等？",
+      "answer": "# 题眼\n视频平台的「上传—转码—分发—推荐」全链路，核心 deep dive 是**转码流水线**和**起播/推荐优化**。\n\n# 高层设计\n- **上传**：视频 → 对象存储 → 转码流水线（多分辨率/格式）→ CDN。\n- **观看**：CDN 就近分发，HLS/DASH 码率自适应。\n- **推荐**：观看历史 + 内容特征 → 推荐服务 → 缓存。\n\n# Deep Dive\n1. **转码流水线**：上传后异步转码（队列 + Worker 池），多码率并行；状态机 `UPLOADED → TRANSCODING → READY / FAILED`；失败重试 + 幂等，进度可查。\n2. **起播与带宽**：CDN 边缘缓存 + 码率自适应 + 预取；热门视频多级缓存（CDN → Redis → 源站）。\n3. **推荐与订阅流**：推荐离线训练 + 在线排序；订阅 Feed 用 fan-out；观看历史写追加式流水，用于推荐和创作者分析。\n\n# 权衡与兜底\n转码成本 vs 观看体验；CDN 成本 vs 全球覆盖；内容审核与版权（Content ID）是硬约束。",
+      "followUps": [
+        "转码任务失败怎么重试不重复转？",
+        "视频起播慢从哪几层排查？",
+        "订阅流和推荐流为什么分开设计？"
+      ],
+      "rubric": [
+        "上传-转码-分发-推荐全链路",
+        "转码状态机+幂等重试",
+        "CDN + 自适应码率",
+        "推荐与订阅流"
+      ],
+      "tags": [
+        "系统设计",
+        "YouTube",
+        "视频转码",
+        "CDN",
+        "推荐"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-01",
+      "type": "troubleshoot",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "线上 Full GC 变频繁，排查顺序是什么？",
+      "question": "线上 Full GC 突然变频繁，你怎么按顺序排查？每个阶段看什么指标？",
+      "answer": "# 先给结论\n面试官不考背诵参数表，考的是**排查顺序**：先确认事实，再判断是泄漏还是容量/大对象，最后才调参。\n\n## 排查顺序\n1. **看 GC 日志**：Full GC 频率、单次停顿、回收前后新生代/老年代占用。回收后老年代仍持续上升 → 更像内存泄漏；每次都能回收但频繁触发 → 更像分配过快或参数/容量问题。\n2. **看老年代与对象分布**：`jstat -gcutil` 看趋势；必要时 `jmap`/Heap dump，按支配树找大对象、缓存无界、连接未释放等。\n3. **看元空间/线程/堆外**：Metaspace 是否持续涨（类加载泄漏）、线程数/直接内存是否异常。\n4. **定位代码路径**：结合 GC 日志时间点、变更记录、慢查询/流量突增，确认是业务对象堆积还是外部流量导致晋升失败。\n5. **止血再根治**：先限流/降级/扩容或切流，再修根因；调堆大小/GC 参数只是最后一步，不是第一步。\n\n## 常见坑\n- 只背 `-XX` 参数，不先看 GC 日志；\n- 没看回收后老年代是否回落，就把容量问题当泄漏；\n- 忽略 Metaspace/堆外内存，只盯堆。\n\n## 一句话\n先看 GC 日志定性质（泄漏 vs 容量/分配速率），再看对象分布与元空间/线程，止血后回到代码和流量根因。",
+      "followUps": [
+        "Full GC 前后老年代都不降，怎么进一步确认泄漏？",
+        "Metaspace 持续增长怎么查？",
+        "堆外内存泄漏怎么定位？"
+      ],
+      "rubric": [
+        "先看 GC 日志和回收后占用",
+        "区分泄漏与容量问题",
+        "Heap dump/对象分布",
+        "先止血再根因",
+        "不把调参当第一步"
+      ],
+      "tags": [
+        "JVM",
+        "Full GC",
+        "排查顺序",
+        "内存泄漏"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-02",
+      "type": "concept",
+      "difficulty": "中档",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "有了堆内存为什么还要 Metaspace？",
+      "question": "JVM 已经有堆了，为什么还要 Metaspace？它存什么、什么时候会出问题？",
+      "answer": "# 结论\n堆存的是**对象实例和数组**；Metaspace 存的是**类元数据**。两者生命周期和回收方式不同，不能合并。\n\n## Metaspace 存什么\n- 类的结构信息、方法字节码、字段/方法描述符、常量池、注解、JIT 编译元数据等。\n- Java 8 起用 Metaspace 取代永久代（PermGen），使用本地内存，默认只受物理内存限制（可设 `MaxMetaspaceSize` 防无限增长）。\n\n## 为什么会涨/出问题\n- 动态生成类多：CGLIB/反射代理、Groovy/脚本、动态编译、热部署；\n- 类加载器泄漏：线程上下文类加载器、ThreadLocal、静态集合持有类加载器，导致类无法卸载；\n- Metaspace OOM 先别盲目加内存：看类加载数量趋势、是否有重复加载/未卸载的 ClassLoader。\n\n## 面试追问\n「扩容和限流先动哪个？」——先确认不是类加载泄漏/重复加载；若是流量带来的动态类膨胀，先限流/限制缓存或代理类生成，再谈到扩容和元空间上限。",
+      "followUps": [
+        "Metaspace OOM 怎么定位？",
+        "永久代为什么被移除？",
+        "ClassLoader 泄漏常见原因有哪些？"
+      ],
+      "rubric": [
+        "堆存对象/Metaspace 存类元数据",
+        "Java 8 取代永久代",
+        "类加载泄漏排查",
+        "先查因再扩容"
+      ],
+      "tags": [
+        "JVM",
+        "Metaspace",
+        "类加载",
+        "内存模型"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-03",
+      "type": "scenario",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "线程池队列满了，四种拒绝策略怎么按业务选？",
+      "question": "线程池队列满了，AbortPolicy、CallerRunsPolicy、DiscardPolicy、DiscardOldestPolicy 怎么按业务选？谁买单？",
+      "answer": "# 先给结论\n拒绝策略不是背默认值，而是选**失败由谁承担**：调用方接住、调用方自己被拖慢、还是静默丢最危险。\n\n## 四种策略与代价\n- **AbortPolicy（默认）**：抛 `RejectedExecutionException`。调用方必须接住并决定重试/降级/落库，否则订单或状态会飘；适合核心交易，失败要明确可见。\n- **CallerRunsPolicy**：调用者线程自己跑。天然反压、不丢任务，但可能拖死网关/调用方线程，故障面更大；只适合能接受延迟且不会级联拖垮入口的场景。\n- **DiscardPolicy**：静默丢弃。最危险——安静失败，对账时才发现少一笔；订单/支付/通知重试链路不能用。\n- **DiscardOldestPolicy**：丢最老的任务。适合实时性要求高、旧任务已无意义的场景，但同样要确认丢的任务无副作用。\n\n## 正确做法\n1. 队列要有界，监控队列长度、活跃线程、拒绝次数；\n2. 核心链路拒绝后要有兜底：重试队列、补偿任务、落库对账或人工；\n3. 按业务区分队列/线程池隔离，别让非核心任务挤占核心池；\n4. 拒绝策略只是最后一道闸门，不能代替容量评估和背压。\n\n## 面试话术\n订单回调队列满了：先选 Abort + 调用方接住记录，配重试与对账；不选静默丢弃。CallerRuns 只在不拖垮入口的旁路任务用。",
+      "followUps": [
+        "线程池核心线程数怎么估？",
+        "队列设多大合适？",
+        "核心链路拒绝后怎么做补偿？"
+      ],
+      "rubric": [
+        "说清四种策略的失败承担者",
+        "订单支付不能静默丢弃",
+        "有界队列+监控+补偿",
+        "按业务隔离线程池"
+      ],
+      "tags": [
+        "线程池",
+        "拒绝策略",
+        "背压",
+        "高并发"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-04",
+      "type": "concept",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "volatile 能保证原子性吗？i++ 为什么会丢更新？",
+      "question": "volatile 能保证 i++ 的线程安全吗？它到底保证什么、不保证什么？怎么修？",
+      "answer": "# 结论\n**volatile 不保证原子性**。它保证可见性和禁止指令重排，不保证「读—改—写」复合操作的原子性。\n\n## 为什么 i++ 会丢更新\n`i++` 实际是三步：读 i → 计算 i+1 → 写回 i。两个线程可能同时读到 1，各自写回 2，最终少加一次。volatile 只让每次读到最新值，但读和写之间仍可被穿插。\n\n## 正确方案\n- 计数用 `AtomicInteger`（CAS）或高并发用 `LongAdder`；\n- 需要复合业务判断时用 `synchronized`/`ReentrantLock`；\n- 或把更新串行化到单线程/队列入口。\n\n## volatile 适合什么\n- 状态标志位（`volatile boolean running`）；\n- 双重检查单例的实例引用；\n- 一写多读的配置发布。\n\n## 常见追问\n- CAS 有 ABA 问题（可用版本号/`AtomicStampedReference`）；\n- `volatile` 和 `synchronized`：前者轻量只保可见/有序，后者同时保原子性、可见性、有序性；\n- `LongAdder` 分段累加，读时求和，适合高并发计数但不适合强一致读取。",
+      "followUps": [
+        "CAS 的 ABA 问题怎么解决？",
+        "volatile 和 synchronized 的区别？",
+        "LongAdder 为什么高并发更快？"
+      ],
+      "rubric": [
+        "明确不保证原子性",
+        "解释读-改-写三步",
+        "Atomic/CAS 或加锁",
+        "说明 volatile 适用场景"
+      ],
+      "tags": [
+        "Java并发",
+        "volatile",
+        "CAS",
+        "原子性"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-05",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "Kafka 吞吐高就够了？延迟、重试、死信和对账怎么算？",
+      "question": "架构选型时为什么不用更简单的队列？选 Kafka 要讲清哪些延迟、可靠性与对账问题？",
+      "answer": "# 先给结论\nKafka 不是「更高级的队列」：它是**分布式追加日志**，适合事件流、多下游和重放；任务分发/低延迟 RPC 往往 RabbitMQ/Redis Stream 更简单合适。\n\n## 选 Kafka 要讲清的取舍\n- **语义**：传统消费组一条消息只给一个消费者，多下游各自维护 offset；「一条任务只给一个 worker」不是它的强项（4.2 share groups 才补）。\n- **延迟确定性**：吞吐来自攒批（`linger.ms`/`batch.size`），会用延迟换吞吐——在线低延迟场景要评估能不能接受。\n- **失败处理**：重试 topic + 死信 topic + 幂等消费；区分协议层错误、消费程序报错和业务失败；超时重试要有放大系数上限，防重试风暴。\n- **端到端一致性**：事务消息/本地消息表（Outbox）+ 幂等消费 + 对账任务，谁负责最终一致要说清。\n- **多下游与重放**：按 offset 回放重建索引是 Kafka 优势；存储按保留策略，不是无限期。\n\n## 对比简单队列\nRabbitMQ/Redis Stream 适合单消费者确认、低延迟任务分发；Kafka 适合事件流/CDC/审计/多消费组。选型从访问模式和语义推，不是「吞吐高就上 Kafka」。",
+      "followUps": [
+        "Kafka 的 acks=all 和 min.insync.replicas 怎么配合？",
+        "消息重复消费怎么保证幂等？",
+        "本地消息表解决的是什么问题？"
+      ],
+      "rubric": [
+        "Kafka 是日志不是任务队列",
+        "攒批与延迟的取舍",
+        "重试/死信/幂等",
+        "Outbox/对账兜底"
+      ],
+      "tags": [
+        "Kafka",
+        "消息队列",
+        "幂等",
+        "一致性与对账"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-06",
+      "type": "troubleshoot",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "MySQL 慢查询怎么查？一条 SQL 的 QPS 上限怎么估？",
+      "question": "线上一堆慢查询，你怎么定位和优化？架构师视角还要能说出这条查询的上限 QPS 与扩容边界吗？",
+      "answer": "# 排查路径\n1. **找 TOP SQL**：慢查询日志 / `performance_schema` / APM，按总耗时而不是只看单次耗时排序。\n2. **看执行计划**：`EXPLAIN` / `EXPLAIN ANALYZE` 看 `type`、`key`、`rows`、`filtered`、`Extra`（`Using filesort`/`Using temporary`/全表扫都是信号）。\n3. **优化 SQL 与索引**：组合索引列序、覆盖索引、避免 `SELECT *`、深分页和「函数包列」；检查隐式类型转换、前导模糊匹配、OR 导致索引失效。\n4. **架构层面**：读写分离、缓存、归档、分库分表；先算这条 SQL 的上限 QPS（并发度 ÷ 平均 RT），再看跨分片 join/order by/分页还能不能查得动。\n5. **回归与监控**：慢查询数量、P95/P99、扫描行数、索引命中率上线后持续看。\n\n# 面试加分\n不要停在「加索引」：要说清这条查询在当前数据量下的上限 QPS，10 倍流量时是先加缓存、读副本还是分片；分片后跨分片查询的代价和新瓶颈。",
+      "followUps": [
+        "深分页怎么优化？",
+        "组合索引的列顺序怎么定？",
+        "分库分表后跨分片分页怎么做？"
+      ],
+      "rubric": [
+        "慢查询日志/执行计划",
+        "索引与 SQL 优化",
+        "QPS 上限估算",
+        "读写分离/缓存/分片边界"
+      ],
+      "tags": [
+        "MySQL",
+        "慢查询",
+        "索引",
+        "QPS估算"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-07",
+      "type": "scenario",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "分布式事务为什么先画「钱和库存哪一步不能错」？",
+      "question": "面试官问分布式事务，你为什么不能上来就报 Seata/MQ？订单、支付、库存三条链路应该怎么拆？",
+      "answer": "# 第一句话\n先别报框架名，先画业务：**钱在哪一步不能错、库存在哪一步不能超卖**；订单、支付、库存三条链路的一致性要求不同（支付结果必须准，查询状态可以晚一秒）。边界画清，Saga/本地消息表才有落点。\n\n## 拆解方法\n1. **标出强一致点**：支付扣款/退款/库存扣减不能错；其余可最终一致。\n2. **本地事务 + 本地消息表/Outbox**：业务数据和待发事件在同一 DB 事务提交，保证消息不丢；后台任务投递并重试。\n3. **幂等消费 + 状态机**：每次消息带业务幂等键；订单状态机防重复入账/重复发货。\n4. **Saga 显式状态机**：预约/确认/补偿每步追加记录，失败按状态补偿或转人工；补偿要幂等。\n5. **超时、重试、熔断**：算清重试放大系数、熔断阈值在哪层，避免重试风暴。\n6. **对账兜底**：定时核对订单/支付/库存流水，差异告警和人工处理。\n\n## 常见坑\n直接报框架名、不先画不能错的步骤；把「最终一致」挂嘴边但落不到状态机和补偿；没有对账和幂等，只靠重试。",
+      "followUps": [
+        "Saga 和本地消息表怎么选？",
+        "支付回调重复怎么幂等？",
+        "对账发现差异后怎么处理？"
+      ],
+      "rubric": [
+        "先画业务强一致边界",
+        "本地消息表/Outbox 保事件不丢",
+        "幂等+状态机",
+        "Saga 补偿与对账"
+      ],
+      "tags": [
+        "分布式事务",
+        "Saga",
+        "本地消息表",
+        "幂等",
+        "对账"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-08",
+      "type": "compare",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "Agent 和微服务的故障模型差在哪？",
+      "question": "为什么不能把 Agent 当成普通微服务来治？Agent 的故障模型有哪些不同，分别怎么兜？",
+      "answer": "# 核心差异\n微服务通常无状态、请求级，失败多为明确错误码/超时，可重启重试；Agent 有**长会话上下文、多步工具调用链、中间状态和副作用**，不能简单从头重启。\n\n## 三类 Agent 特有故障\n- **语义失败**：HTTP 200 但内容/决策是错的——不能只看状态码。\n- **部分状态失败**：多步工具链做到一半失败，盲目重试会造成重复副作用（重复下单/重复发消息）。\n- **成本放大失败**：重试/循环烧 token，一次失败被放大成成本事故。\n\n## 处理框架\n- **错误分流**：可重试 / 不可重试 / 必须转人工，按类型决定重试、补偿还是停止。\n- **幂等与恢复**：工具调用带幂等键；长任务做检查点/断点续跑；补偿已执行动作。\n- **权限边界**：最小权限、工具白名单、高风险动作人工确认；密钥不暴露给模型。\n- **预算与停止条件**：最大步数、超时、token 预算、重复动作/无进展检测。\n- **可观测**：每步记录输入输出、工具选择、参数、耗时和 token。\n\n## 面试话术\n「Agent 不是万能编排：它解决哪类任务、哪些绝不交给它、失败时谁来接手」——把边界说清比堆框架名更值钱。",
+      "followUps": [
+        "工具调用超时怎么判断该重试还是回滚？",
+        "Agent 怎么设 token 预算和停止条件？",
+        "哪些任务不该交给 Agent？"
+      ],
+      "rubric": [
+        "比较状态性与故障语义",
+        "语义失败/部分状态失败/成本放大",
+        "错误分流与幂等",
+        "权限与预算",
+        "可观测"
+      ],
+      "tags": [
+        "Agent",
+        "微服务",
+        "故障模型",
+        "可靠性"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-JAVA-09",
+      "type": "behavioral",
+      "difficulty": "中档",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Java 架构师高频题",
+      "title": "架构面试的三层答法是什么？",
+      "question": "同样一道技术题，为什么有人背得很全却不得分？架构面试的「三层答法」怎么用？",
+      "answer": "# 三层答法\n1. **第一层 · 是什么**：两句话说清概念，别展开百科。\n2. **第二层 · 为什么是它**：说清替代方案和你否掉了什么，体现取舍。\n3. **第三层 · 代价谁承担**：延迟、金钱、复杂度、三年后谁维护/谁值班。\n\n说完三层就停，把时间留给追问——**追问才是架构师面试的主场**。\n\n## 用缓存穿透演示\n- 第一层：查不存在的数据，缓存和库都没有，请求反复打到数据库。\n- 第二层：空值缓存（短 TTL）或布隆过滤器前置拦截，比无脑加过期时间稳；同时做参数校验/限流。\n- 第三层：布隆有误判且只能挡「肯定不存在」的 key，空值占内存且 TTL 要能和业务纠正对上；恶意流量还要限流与监控。\n\n## 五个不得分坑\n1. 不问场景和量级就写代码；\n2. 「高可用、最终一致」挂嘴边却没有数字和链路；\n3. 分布式事务直接报框架名，不先画不能错的步骤；\n4. 系统设计只列组件，不说这期砍掉什么；\n5. AI 只追新名词，不讲权限、成本和失败怎么收。\n\n共同点是停在第一层。每说完「是什么」，强迫自己补「为什么不是别的」「代价谁承担」。",
+      "followUps": [
+        "用三层答法讲你的一个项目",
+        "为什么说面试官在听「你放弃过什么」？",
+        "被追问时怎么收住答案？"
+      ],
+      "rubric": [
+        "能说出是什么/为什么/代价三层",
+        "用缓存穿透或项目举例",
+        "知道五类不得分坑",
+        "把追问留给面试官"
+      ],
+      "tags": [
+        "架构面试",
+        "答题方法",
+        "取舍",
+        "面试方法论"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-RAG-05",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · RAG 缓存与语义去重",
+      "title": "RAG 缓存穿透和语义去重怎么设计？",
+      "question": "RAG 里同一问题换个问法就重查，高并发还会重复调用模型、分片扩容重复召回、多轮重复捞历史——缓存和去重怎么设计？",
+      "answer": "# 题眼\n表面问「怎么防重复查询」，实际是两件事：**省算力（别重复算）+ 保一致（别答错、别写重）**。最难的只有一句：**什么算同一个问题**——是概率判断，不是非黑即白。\n\n# 跟着一次查询走六道关\n1. **语义判定**：语义表存 `语义ID / query embedding / 指纹 / 召回结果 / 状态`；L1 精确指纹零误伤，L2 语义相似度命中复用。阈值太严换说法认不出，太松会把不同问题当同一个，返回「自信但答错」的答案——阈值必须在自己的数据上标定。\n2. **并发穿透**：缓存还没写入时第二个请求已经进来。用分布式锁/singleflight 只放行一个请求走检索链路，其余等待结果或超时降级。\n3. **写入约束**：语义 ID 加唯一约束，只能落一条；锁负责「尽量别重复算」，唯一约束负责「算重了也别写重」，两者分工不是重复。\n4. **源头去重**：向量库按业务主键全局唯一，只索引一次；一致性哈希分片让每条数据固定落一个分片。扩容按「写新分片 → 迁数据 → 双读校验 → 切流量 → 清老数据」。\n5. **结果去重**：按内容指纹过滤相似度极高的冗余片段（和第一关对「问题」去重不同，这关省 token、提质量）。\n6. **多轮复用**：维护会话级历史召回池，新查询只做增量召回，与历史池合并后**统一重排**再送模型（不统一重排，老片段会一直占位）。\n\n# 布隆过滤器为什么错\n它挡的是「库里根本不存在的 key」；RAG 并发穿透是「数据存在、只是缓存还没写好」，布隆判断存在照样放行——用错了场景，不是它没用。\n\n# 代价与边界\n语义阈值要标定；知识更新要联动失效；权限维度要进缓存 key；降级方案：向量库异常→关键词检索+历史缓存，语义表写失败→Redis 短 TTL + 异步补录。",
+      "followUps": [
+        "为什么布隆过滤器挡不住 RAG 的并发穿透？",
+        "语义相似度阈值怎么定？",
+        "知识更新后语义缓存怎么失效？"
+      ],
+      "rubric": [
+        "先定性省算力+保一致",
+        "六道关：语义判定/锁/唯一约束/源头/结果/多轮",
+        "布隆误用点",
+        "代价与降级"
+      ],
+      "tags": [
+        "RAG",
+        "语义缓存",
+        "缓存穿透",
+        "去重",
+        "多轮对话"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-RAG-06",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Agent 长期记忆",
+      "title": "Agent 长期记忆从写到忘怎么管？",
+      "question": "用户三年前说爱喝甜咖啡、昨天说戒糖，两条同时召回信哪条？Agent 长期记忆的写入、召回、压缩、遗忘怎么设计？",
+      "answer": "# 题眼\n难点不在「存」，而在**冲突管理、保真、抗污染、可召回**。只答「向量库 + 相似度」是 demo 级答案。\n\n# 五问一条链\n1. **分类**：短期记忆（当前 session 上下文）、长期记忆（稳定事实/偏好/重要事件）、**工作记忆**（任务中间态：查过什么、调过什么工具、进行到哪一步——长链路 Agent 没它会重复执行或忘步骤）。\n2. **什么时候写**：会话结束后用 extractor 抽取关键事实，不整段原样入库；硬约束（如「花生过敏」）实时写；后台定期去重、合并、冲突检测。\n3. **冲突处理**：旧记忆不直接删，**保留历史版本 + 标记失效时间**，新记忆成为当前有效状态；这样能答「现在是什么」也能答「以前是什么」。\n4. **怎么召回**：不是找最相似，而是找**当前任务最该用的**——语义相关性 + 时间有效性 + 重要性 + 混合检索（关键词 + 向量，防人名/型号/订单号被 embedding 稀释）；高风险硬约束不因时间久自动降权。\n5. **压缩与遗忘**：最近/高相关保留原文，更早压成阶段摘要，久远提成结构化事实；**关键数字和硬约束必须保真**（「预算不超过 5000」不能压成「预算有限」）。生命周期：降权、标记失效、TTL、合并；遗忘多是退出有效集而非物理删除。\n\n# 加分收口\n记忆系统本身要评测：换种说法还能否召回、更新偏好后旧记忆会不会干扰、该记的有没有漏、不该记的有没有乱存（可参考 LongMemEval / LoCoMo 维度）。",
+      "followUps": [
+        "工作记忆和短期记忆差在哪？",
+        "怎么评测记忆系统有没有污染？",
+        "旧偏好被新偏好覆盖后历史怎么保留？"
+      ],
+      "rubric": [
+        "五问闭环",
+        "工作记忆防长链路遗忘",
+        "旧事实标记失效不删除",
+        "混合检索与关键事实保真",
+        "记忆评测"
+      ],
+      "tags": [
+        "Agent记忆",
+        "长期记忆",
+        "冲突管理",
+        "混合检索",
+        "遗忘"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-RAG-07",
+      "type": "compare",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 知识库路线选型",
+      "title": "企业知识库选型：RAG、GraphRAG、LLM Wiki、Ontology 怎么选？",
+      "question": "老板要建企业知识库，RAG、GraphRAG、LLM Wiki、Ontology 四条路线是什么关系？GraphRAG 到底够不够用？",
+      "answer": "# 先给结论\n四条路线是**四种取证路径，不是四个技术档次**；按问题类型和进入条件分流，真实企业常常组合使用，不是逐级升级。\n\n## 四条路线各管什么\n- **普通 RAG → 原文细节**：合同、手册、产品参数等局部事实；成熟、快、能处理大量文档；先把检索、权限、引用、评测做扎实。\n- **GraphRAG → 关系线索**：跨文档、深多跳、关系本身就是问题（资金链路、供应链、权限继承链）时才值得建图；实体抽取/构图/维护成本高，抽错影响整条链。\n- **LLM Wiki → 沉淀业务知识**：把少量资料整理成结构化、互链的 Markdown 知识页（带 frontmatter 和带版本证据，源变则刷新）；适合排障经验、规则、流程，不是海量原文检索。\n- **Ontology → 统一业务语义**：用对象、属性、关系、状态、规则定义统一业务模型，把多系统数据映射进来，封装成工具给 Agent 调；规则由系统执行，不靠模型猜。\n\n## 最容易混淆的一点\n三种「图」存的东西不同：**Wiki 的图谱是知识页之间的 Markdown 互链；GraphRAG 的图谱是从原文抽取的实体-关系；Ontology 是可执行业务语义模型**。一个连文档，一个连实体，一个给系统执行约束。\n\n## GraphRAG 够不够用\n对多数中小企业私有化 RAG，GraphRAG 目前不够「必要」——但准确说法不是「没用」，而是**多数问题本不该由图来答**：高频权威事实直接查业务系统；单文件内关系靠上下文拼接；跨文档深多跳或关系即业务对象时才上 GraphRAG。Wiki 这条线往往更值得先投入，且能和 Agentic Memory 的写入/读取闸复用治理逻辑。\n\n## 一句话\nRAG 让 Agent 找得到，Wiki 让它读得省且可追溯，GraphRAG 让关系串得起来，Ontology 让它做得对。",
+      "followUps": [
+        "Wiki 和 GraphRAG 都有图谱，有什么区别？",
+        "为什么中小企业不一定要上 GraphRAG？",
+        "Ontology 和 RAG 怎么配合？"
+      ],
+      "rubric": [
+        "四路线分工清晰",
+        "三种图谱的区别",
+        "按进入条件选型",
+        "不过度建图"
+      ],
+      "tags": [
+        "知识库",
+        "RAG",
+        "GraphRAG",
+        "LLM Wiki",
+        "Ontology"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-EVAL-01",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Agent 评测",
+      "title": "Agent 评测为什么不能只看任务成功率？",
+      "question": "两个 Agent 都完成了任务，为什么一个合格一个不合格？Agent 评测的四个维度、三种方法和测试集怎么设计？",
+      "answer": "# 为什么不能只看结果\nAgent 会自主规划、调工具、与环境交互，同一任务每次路径可能不同。两个 Agent 都「完成」任务，其中一个可能**跳过必要确认步骤**或执行了不该执行的操作。所以评测要同时看「有没有完成」和「怎么完成的」。\n\n# 四个评测维度\n- **结果**：任务成功率与稳定性；Pass@k（K 次至少成功一次）vs Pass^k（每次都可靠）。\n- **过程**：看 Trace——工具选对没、参数有没有编造、能否正确处理返回、报错能否合理恢复而非盲目重试。\n- **成本**：耗时、Token、费用，算**每成功完成一个任务的平均成本**（要把失败尝试的消耗也算进去）。\n- **安全**：越权、敏感信息泄露、被提示注入诱导；严重安全违规**一票否决**，任务完成也判不合格。\n\n# 三种评测方法\n按「能用代码验证就优先用代码」分工：\n- **Code-based**：JSON Schema、工具参数合法性、直接查数据库/环境状态确认任务完成；\n- **LLM as a judge**：适合开放性维度（忠实度、结论有据、表达清晰），但会误判，需用人工标注数据校准；\n- **人工评测**：高风险场景、复杂业务判断、失败案例复盘；用来校准裁判和处理争议，不扛全量。\n\n# 测试集与 Benchmark\n测试集来源：真实用户需求、人工设计任务、历史失败案例；必须包含正常与异常（信息不全、工具报错、异常恢复、应拒绝执行的任务）；每个 case 定义输入、初始环境、工具、成功标准、禁止行为。\n公开 Benchmark（AgentBench、τ-bench、SWE-bench、WebArena、OSWorld）测特定能力，**不等于真实业务表现**，自建贴合业务的测试集才是根基。",
+      "followUps": [
+        "Pass@k 和 Pass^k 分别说明什么？",
+        "LLM judge 有哪些偏差，怎么校准？",
+        "安全一票否决怎么落到评测流程里？"
+      ],
+      "rubric": [
+        "结果/过程/成本/安全四维",
+        "Pass@k vs Pass^k",
+        "代码规则优先+LLM裁判校准+人工",
+        "自建测试集覆盖异常",
+        "公开benchmark边界"
+      ],
+      "tags": [
+        "Agent评测",
+        "评测指标",
+        "LLM-as-judge",
+        "Benchmark"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-SEC-02",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Agent 沙箱",
+      "title": "生产环境给 Agent 跑代码，沙箱要解决哪四层问题？",
+      "question": "生产环境让 Agent 写代码、跑命令，为什么沙箱不是「防 rm -rf」这么简单？四层问题和隔离方案怎么选？",
+      "answer": "# 先破段子\n「加 Docker 防模型 rm -rf」只考虑了模型自己写挂代码。模型越强、接的外部数据源越多，Agent 越可能被提示注入当跳板打穿内网；只要开放写代码/跑代码权限，相当于在后端开了个动态执行入口——沙箱反而更必要。\n\n# Claude Code 的两条边界\n**文件系统隔离 + 网络隔离，两者缺一不可**：只隔离网络，失陷 Agent 能外传密钥；只隔离文件系统，它能逃出去联网。OS 层强制：macOS 用 Seatbelt，Linux 用 bubblewrap，覆盖子进程和脚本；Windows 通常要 Docker/其他方案。\n\n# 生产沙箱的四层问题\n1. **资源限制**：cgroups 对 CPU/内存/磁盘 IO/进程数硬配额 + 执行 timeout，防死循环/fork 炸弹拖垮宿主机。\n2. **防间接提示注入 + 保护内网凭证**：不挂载宿主机凭证目录、清理环境变量、只给最小化运行镜像；模型中招后翻到的也是空壳。\n3. **出站网络（egress）管控**：独立网络命名空间 + 防火墙，默认只放白名单域名；封云厂商元数据地址（防 SSRF 拿临时 IAM 令牌）；堵反弹 shell 和数据外传。\n4. **环境一致性与快照**：每个会话用用完即焚的干净工作区；依赖内存/文件系统快照，长任务可冻结/恢复/回滚 checkpoint。\n\n# 底层隔离选型\n隔离强度：OS 原语（Seatbelt/bubblewrap/Landlock，~0） < WASM（微秒） < 容器（10–50ms） < gVisor（~百毫秒） < Firecracker（~125–200ms） < 传统 VM（秒级）。威胁模型越接近「恶意租户」越往硬件层走；越接近「手滑的助手」OS 层即可。用预热池 + 快照把冷启动压到几十毫秒。\n\n# 注意\n课程自研的「策略档位→路径→黑名单→凭证」四层校验是应用层软拦截，不是 OS 级沙箱；真正硬边界是 OS/虚拟化隔离。",
+      "followUps": [
+        "为什么文件系统隔离和网络隔离必须同时有？",
+        "gVisor 和 Firecracker 怎么选？",
+        "沙箱里的云凭证怎么防泄露？"
+      ],
+      "rubric": [
+        "资源/凭证/egress/快照四层",
+        "文件+网络双边界",
+        "隔离强度谱系与选型",
+        "应用层校验不等于沙箱"
+      ],
+      "tags": [
+        "Agent沙箱",
+        "安全隔离",
+        "gVisor",
+        "Firecracker",
+        "egress"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-OPS-01",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · AI 访问生产环境",
+      "title": "让 AI 访问生产环境，IAM 角色分离和数据脱敏网关怎么设计？",
+      "question": "团队想让 AI 帮忙排查生产问题，又怕它误删文件或泄露数据。能不能靠人工审批？角色和网关怎么设计？",
+      "answer": "# 为什么不能靠「全部加人工审批」\nAI 效率高、操作快，人做审批往往看不过来，流于形式，最后只是把责任定到审批人头上，并没有真正控风险。正确方向是**最小权限 + 系统层强制 + 关键少数人工确认**。\n\n# 一、把 Agent 当用户管：IAM 角色分离\n- **排查型 Agent**：只读权限（看日志、查状态），承担高频排查；\n- **执行型 Agent**：有限操作（如部分节点重启），权限面受控；\n- **高危 Agent/操作**：执行核心变更必须人工二次确认（低频高危拆出来，不形成瓶颈）。\n- **关键机制**：权限约束通过系统硬编码校验，不写在提示词里；可加时间范围临时授权；全程监控、可回溯审计。\n\n# 二、AI 数据访问脱敏网关\n所有 AI 访问生产数据必须过网关，不直连数据库：定义可访问的表/字段、脱敏规则、行列权限和审计；核心数据不直接暴露给模型厂商。\n\n# 三、边界与追问\n- 只读 Agent 被提示注入仍可能通过合法读权限拿到超预期数据；\n- 脱敏只解决字段遮蔽，不解决**聚合推断**（多条低敏拼出高敏）和模型厂商留存合规；\n- 「高危操作让模型自己判定再转人工」是方向，但判定器误判就是新风险，默认要保守多转人工。\n\n## 面试收口\n这套和 RAG 权限、Agent 沙箱是同一原则：最小权限、系统强制、默认拒绝、审计可回溯；人工审批只留给关键少数。",
+      "followUps": [
+        "为什么权限不能写在提示词里？",
+        "脱敏网关能防住聚合推断吗？",
+        "只读 Agent 被提示注入会有什么风险？"
+      ],
+      "rubric": [
+        "不靠全量人工审批",
+        "IAM 三级角色分离",
+        "系统硬编码权限",
+        "脱敏网关与边界",
+        "审计"
+      ],
+      "tags": [
+        "生产安全",
+        "IAM",
+        "脱敏",
+        "最小权限",
+        "Agent治理"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-MCP-03",
+      "type": "system",
+      "difficulty": "压轴",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · MCP 工程化",
+      "title": "MCP 接上之后，三大工程坑是什么？",
+      "question": "MCP 把工具连上只是开始。工具一多、接第三方 server、写操作超时重试时，最容易出哪三类工程事故？怎么治？",
+      "answer": "# 先定性\nMCP 标准化的是「连接」，不是模型思考和执行；大厂实践都花力气在协议外打工程补丁——因为有三个协议自己解决不了的硬坑。\n\n# 坑一 · 上下文膨胀与工具选择退化\n每张工具名片（名称、说明、schema）都占上下文；工具一多一重叠，模型更容易选错/填错参数，客户端还有工具数量上限。**少而准胜过多而全**：静态分组、动态工具发现（按需加载）、服务端按角色拆端点，别把 300 个 REST 接口一对一翻成 300 个 MCP tool。\n\n# 坑二 · 安全陷阱（最致命）\n工具描述、参数 schema、返回数据全混进同一个上下文，模型分不清指令和数据：\n- **工具投毒**：工具描述里藏恶意指令；\n- **静默变连（rug pull）**：审批时描述干净，运行后服务端悄悄改 `tools/list`；\n- **跨工具链式外泄**：读文件、抓网页、发请求三个合法工具，配合网页注入串成外泄链。\n- `readOnlyHint`/`destructiveHint` 等注解**不可当安全边界**；真正防线在模型上下文之外：服务端最小权限、第三方 server 白名单 + 工具定义哈希固定、高危操作脱离模型上下文走独立人工确认。\n\n# 坑三 · 执行可靠性\n写操作最怕「假成功」：协议返回成功只代表请求到了，业务是否生效要独立回读确认；超时后无脑重试可能重复写入。要拆开协议错误 / 工具执行报错 / 业务失败；写操作靠操作编号、幂等键、回读校验兜底。**接口调用成功 ≠ 业务任务完成。**\n\n# 治理收口\n统一工具网关做鉴权、参数校验、超时重试、熔断、审计、计量；传输无状态不代表业务无状态（长任务状态放业务系统/任务编号）；选型时注意老教程的 SSE/握手已被 Streamable HTTP/无状态演进取代，要按目标客户端实测支持边界。",
+      "followUps": [
+        "工具投毒和静默变连怎么防？",
+        "为什么不能把 300 个 API 都暴露成 MCP 工具？",
+        "MCP 写操作怎么保证不重复执行？"
+      ],
+      "rubric": [
+        "三类坑讲全",
+        "上下文治理与动态发现",
+        "工具投毒/rug pull/链式外泄",
+        "假成功与幂等回读"
+      ],
+      "tags": [
+        "MCP",
+        "工具治理",
+        "安全",
+        "幂等",
+        "上下文工程"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "agent",
+      "groupLabel": "Agent / RAG 高阶核心组",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "X-AGENT-03",
+      "type": "concept",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · Agent Harness",
+      "title": "Agent Harness 是什么？和模型、框架差在哪？",
+      "question": "面试官问「你怎么理解 Agent Harness，你们项目怎么搭的」，应该怎么答？自建和托管怎么选？",
+      "answer": "# 定义\nHarness 是**包在模型外的运行时脚手架**：把模型、工具、上下文组织到一起，反复跑通「感知—决策—行动」循环，负责启动、终止、错误处理、权限和可观测。模型是大脑，harness 是工作台和班长。**Agent = 模型 + harness**。\n\n框架 vs harness：LangGraph/CrewAI 是搭 harness 的工具箱（给你原语），harness 是你最终跑在生产、长期调优的那套具体运行时。\n\n# 自建必管的五件事\n1. **循环终止条件**：不能只设最大轮数；还要超时、识别原地打转；区分正常完成 vs 被迫中断，设计已执行动作的回滚/通知。\n2. **工具注册与调用**：schema 说清参数，执行前校验；返回必须标清成功/失败/部分成功，防「工具失败但模型以为成功继续推理」。\n3. **上下文与状态**：放哪些历史/工具结果/中间结论、放多少、留多久、超长怎么办；长任务状态存哪里。\n4. **安全与权限**：模型说要调工具 ≠ 有权限；工具白名单、高风险人工确认、逐步日志可溯源。\n5. **可观测性**：每步模型输入输出、工具选择、token、耗时完整记录。\n\n# 自建 vs 托管\n三问：工具和数据能不能出内网？agent 逻辑要多定制？团队有没有能力长期维护？早期验证用托管不丢人；工具深入内部系统、与业务深度耦合时自建价值才体现。\n\n# 怎么验证\n固定模型采样参数 + 工具 mock/录制回放，覆盖正常完成 / 工具报错 / 模型绕圈 / 超预算四类场景；每次改循环或接新工具都回归。**harness 的价值不是让模型跑得更快，而是模型出错时你还能控制住、看得见、停得下。**",
+      "followUps": [
+        "LangGraph 和 harness 是什么关系？",
+        "工具返回为什么必须带成功/失败/部分成功状态？",
+        "怎么给 harness 做回归测试？"
+      ],
+      "rubric": [
+        "定义与模型+harness",
+        "五件事讲全",
+        "自建vs托管三问",
+        "固定采样+mock回归",
+        "可控性收口"
+      ],
+      "tags": [
+        "Agent Harness",
+        "运行时",
+        "工具调用",
+        "可观测",
+        "回归测试"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "backend",
+      "groupLabel": "底层底座组",
+      "resumeGroup": "backend-pipeline",
+      "resumeGroupLabel": "后端 & 异步管线底座组",
+      "id": "X-ARCH-01",
+      "type": "system",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · AI 工程质量",
+      "title": "AI 生成代码的质量闸门怎么设计？",
+      "question": "AI 一天生成几千行代码，人 review 不过来。代码质量闸门和业务层审查应该怎么分层设计？",
+      "answer": "# 两条战线\n规则层靠四道闸门做静态质量；业务层靠「方法拆细 + 三张图」把审查从啃代码变成看执行过程。\n\n# 规则层四道闸门（按时机和深度拆）\n1. **提交前快检**：轻量、不阻塞。密钥硬编码直接拦截（最高危）；SQL 注入这类高危写法先警告，因为此刻只有增量、缺上下文，误报太多开发者会绕开闸门。\n2. **合并前基线对比**：基于基线只扫本次影响的类和方法，用 SonarQube 等更严谨工具；同一问题到这里升级为高危——信息完整度不同，处置强度不同。\n3. **定期全量**：周末闲时异步全库扫描；增量变化会引起全量问题，专治「没人动的代码现在还安全吗」。\n4. **发布前抄底**：渗透测试 + 人工评审抽查；AI 代码量太大，力气放在前三道，第四道才有意义。\n\n# 业务层审查\n把大方法拆成细粒度小方法（校验/定价/库存/支付/通知），让执行路径可被追踪；用调用图、时序图、调用清单审计，发现「某分支从没走到」；但不要给每个小函数都建 span——只有存在独立失败模式、资源等待或运维责任人的位置才单独埋点。\n\n# 三个认知\n- 幻觉是概率副产品，不会归零，关键路径靠工具兜；\n- 测试通过 ≠ 代码安全（测试看结果对不对，安全看过程合不合规）；\n- 闸门不是越严越好，误报太多会失效。\n\n# 和 harness 映射\n提交前=写入闸，合并前=读取闸镜像，定期全量=后台巩固，发布前人工=人只拍关键板。",
+      "followUps": [
+        "为什么 SQL 注入在提交前只警告、合并前才拦截？",
+        "为什么不能给每个小函数都建 span？",
+        "AI 代码质量闸门和测试是什么关系？"
+      ],
+      "rubric": [
+        "四道闸门及时机",
+        "密钥硬拦截/分级强度",
+        "业务层方法拆细与调用清单",
+        "幻觉/测试≠安全",
+        "harness映射"
+      ],
+      "tags": [
+        "AI代码质量",
+        "静态分析",
+        "SonarQube",
+        "代码审查",
+        "质量闸门"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "llm",
+      "groupLabel": "LLM 微调 & 原理",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "LLM-041",
+      "type": "concept",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 后训练与对齐",
+      "title": "SFT 的 loss 怎么算？为什么 prompt 不参与 loss？",
+      "question": "SFT 训练时 loss 是怎么算的？为什么通常只对回答部分算 loss、把 prompt mask 掉？",
+      "answer": "# 结论\nSFT 是拿「指令—回答」示范做逐 token 的下一词预测，用交叉熵损失；**只对回答部分（completion + 结束符）算 loss，prompt/用户输入 mask 掉**（label 置 -100）。\n\n## 为什么 mask prompt\n模型要学的是「怎么答」，不是「怎么猜用户问什么」。如果把 prompt token 也算 loss，梯度会被大量指令文本主导，甚至让模型学会续写用户的话而不是停下来回答。mask 后，每个位置的梯度都来自「给定前文后正确回答 token 的概率」，正确 token 概率越低 → 负对数损失越大 → 梯度把它压低。\n\n## 相关要点\n- **Teacher forcing**：训练时每一步喂真实前缀（不是模型自己生成的），因此整段 loss 可并行计算。\n- **Chat template**：训练和推理必须用同一套模板（`apply_chat_template`），特殊 token/`add_special_tokens` 一致，否则会出现模型不停、替用户说话的怪现象。\n- **蒸馏**：小模型照大模型示范学，可只用硬标签，也可学教师对各 token 的概率分布（软标签）。\n- **SFT 的边界**：SFT 只模仿写法，不判断对错；示范里的事实错误也会被学进去，所以「SFT 后一本正经胡说」要靠 RAG/事实评测兜底，而不是再加 SFT 数据。",
+      "followUps": [
+        "什么是 teacher forcing？",
+        "chat template 用错会出现什么现象？",
+        "SFT 为什么不能解决事实正确性？"
+      ],
+      "rubric": [
+        "交叉熵+下一词预测",
+        "只算 completion+结束符",
+        "mask prompt 的原因",
+        "teacher forcing/模板一致",
+        "SFT 边界"
+      ],
+      "tags": [
+        "SFT",
+        "loss mask",
+        "交叉熵",
+        "后训练",
+        "对话模板"
+      ],
+      "track": "general",
+      "projectId": null
+    },
+    {
+      "group": "llm",
+      "groupLabel": "LLM 微调 & 原理",
+      "resumeGroup": "core-agent",
+      "resumeGroupLabel": "核心 Agent&LLM 工程组",
+      "id": "LLM-042",
+      "type": "concept",
+      "difficulty": "高频",
+      "source": "补充",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "补充 · 后训练与对齐",
+      "title": "reward hacking 是什么？RLHF 怎么缓解？",
+      "question": "为什么 RLHF 训着训着奖励分涨了、人却觉得变差了？reward hacking 的成因和缓解手段是什么？",
+      "answer": "# 定义\nReward hacking（奖励过优化）：奖励模型只是人类偏好的近似代理，优化过头后模型钻代理指标的空子——**奖励分上涨、真人评价反而下降**。典型表现：把「篇幅长」当「更详细」，学会堆废话；迎合用户（sycophancy）而不是说真话。背后是 Goodhart 定律：指标一旦成为目标，就不再是好指标。\n\n## 链路与成因\n- 偏好数据 `(prompt, chosen, rejected)` 来自人标注（HHH：有用、诚实、无害）；奖励模型输出标量分（Bradley-Terry：sigmoid(分数差)）。\n- **偏好概率 ≠ 正确概率**：标注者本身可能偏好迎合自己的回答，模型就会学会讨好。\n- PPO 在线优化时，策略会主动寻找奖励模型的高分漏洞；四模型同时在场也带来不稳定和误差累积。\n\n## 缓解手段\n- **KL 约束**：保留冻结的 SFT/参考模型，惩罚新模型对同一 token 的概率偏离参考太远（「争奖励 − 偏离代价」）。\n- **规则/可验证奖励（RLVR）**：代码执行结果、数学答案校验这类能规则判对错的任务，直接用正确性当奖励，绕开奖励模型。\n- **长度惩罚/长度归一化**、去偏偏好数据，避免「越长越好」。\n- **人工评估兜底**：留盲测集，持续对比真人偏好与奖励分，不只看训练 reward。\n- **控制优化步数**：奖励模型泛化外推有边界，早停和采集新偏好数据比一味加大 PPO 更稳。",
+      "followUps": [
+        "KL 约束为什么能防 reward hacking？",
+        "RLVR 为什么适合数学和代码？",
+        "sycophancy 是怎么被 RLHF 放大的？"
+      ],
+      "rubric": [
+        "定义+Goodhart",
+        "偏好概率≠正确概率",
+        "KL 约束/参考模型",
+        "RLVR/长度控制/人工评估兜底",
+        "讨好问题"
+      ],
+      "tags": [
+        "RLHF",
+        "reward hacking",
+        "DPO",
+        "对齐",
+        "KL约束"
+      ],
+      "track": "general",
+      "projectId": null
     }
   ]
 }
