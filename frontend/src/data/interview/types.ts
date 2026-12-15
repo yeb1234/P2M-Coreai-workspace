@@ -149,6 +149,7 @@ export interface InterviewAttempt {
 
 export type QuestionReportReason =
   | 'stem'
+  | 'ambiguous'
   | 'answer'
   | 'rubric'
   | 'classification'

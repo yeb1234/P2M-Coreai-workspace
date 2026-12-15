@@ -143,3 +143,10 @@ def test_knowledge_list_is_summaries_only():
     assert len(payload["items"]) == 12
     assert "body" not in payload["items"][0]
 
+
+def test_question_report_accepts_ambiguous_reason():
+    """「指代/上下文不清」是提问环境里的常见反馈类型，后端白名单要放行。"""
+    from app.routers.interview import _REPORT_REASONS
+
+    assert {"ambiguous", "stem", "answer", "other"} <= _REPORT_REASONS
+

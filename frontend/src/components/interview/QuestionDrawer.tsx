@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowUpRight,
   BookOpen,
   Check,
@@ -8,7 +7,6 @@ import {
   ChevronRight,
   Copy,
   Flag,
-  Loader2,
   Sparkles,
   Star,
   Target,
@@ -19,12 +17,9 @@ import { renderMarkdown } from '../../lib/markdown';
 import { IS_LITE } from '../../config/appProfile';
 import { useAIStore } from '../../stores';
 import { BOOK_TITLES, typeLabel } from '../../data/interview/labels';
-import { fetchInterviewQuestionReport, reportInterviewQuestion } from '../../lib/interviewApi';
-import type {
-  InterviewQuestion,
-  InterviewState,
-  QuestionReportReason,
-} from '../../data/interview/types';
+import { fetchInterviewQuestionReport } from '../../lib/interviewApi';
+import { QuestionReportDialog } from './QuestionReportDialog';
+import type { InterviewQuestion, InterviewState } from '../../data/interview/types';
 
 interface QuestionDrawerProps {
   question: InterviewQuestion;
@@ -37,19 +32,6 @@ interface QuestionDrawerProps {
   onOpenBook: (question: InterviewQuestion) => void;
   onAssistant: (question: InterviewQuestion) => void;
 }
-
-const REPORT_REASONS: Array<{
-  value: QuestionReportReason;
-  label: string;
-  hint: string;
-}> = [
-  { value: 'stem', label: '题目描述有误', hint: '题干、条件、题号或原书页码不对' },
-  { value: 'answer', label: '参考答案有误', hint: '答案逻辑、结论或代码有问题' },
-  { value: 'rubric', label: '评分点/追问有误', hint: '评分点缺失，或追问和题目对不上' },
-  { value: 'classification', label: '分类/标签有误', hint: '组别、题型、难度或来源标错' },
-  { value: 'typo', label: '错别字/排版', hint: '文字、标点或 Markdown 渲染有问题' },
-  { value: 'other', label: '其他问题', hint: '不属于上面几类，请在下面说明' },
-];
 
 export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
   question,
@@ -65,13 +47,8 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
   const [answerOpen, setAnswerOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState<QuestionReportReason>('stem');
-  const [reportDetail, setReportDetail] = useState('');
-  const [reportStatus, setReportStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
-  const [reportError, setReportError] = useState('');
   const [reported, setReported] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const reportCloseRef = useRef<HTMLButtonElement>(null);
   const reportTriggerRef = useRef<HTMLButtonElement>(null);
   const reportOpenRef = useRef(false);
   const answerHtml = useMemo(() => renderMarkdown(question.answer), [question.answer]);
@@ -83,7 +60,6 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
     setReported(false);
     setReportOpen(false);
     reportOpenRef.current = false;
-    setReportStatus('idle');
     fetchInterviewQuestionReport(question.id)
       .then((result) => {
         if (alive) setReported(result.reported);
@@ -97,7 +73,6 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
   }, [question.id]);
 
   useEffect(() => {
-    if (reportOpen) reportCloseRef.current?.focus();
     reportOpenRef.current = reportOpen;
   }, [reportOpen]);
 
@@ -133,10 +108,6 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
   };
 
   const openReport = () => {
-    setReportStatus('idle');
-    setReportError('');
-    setReportDetail('');
-    setReportReason('stem');
     setReportOpen(true);
   };
 
@@ -144,27 +115,6 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
     reportOpenRef.current = false;
     setReportOpen(false);
     window.setTimeout(() => reportTriggerRef.current?.focus(), 0);
-  };
-
-  const submitReport = async () => {
-    if (reportReason === 'other' && reportDetail.trim().length < 5) {
-      setReportError('选择「其他」时，请至少写 5 个字说明具体问题。');
-      return;
-    }
-    setReportStatus('submitting');
-    setReportError('');
-    try {
-      await reportInterviewQuestion({
-        questionId: question.id,
-        reason: reportReason,
-        detail: reportDetail.trim(),
-      });
-      setReportStatus('success');
-      setReported(true);
-    } catch (error) {
-      setReportStatus('error');
-      setReportError(error instanceof Error ? error.message : '提交失败，请稍后再试。');
-    }
   };
 
   const askAssistant = (mode: 'explain' | 'video') => {
@@ -337,134 +287,13 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
         </footer>
 
         {reportOpen && (
-          <div className="iv-report-layer">
-            <button
-              className="iv-report-backdrop"
-              aria-label="关闭报告题目错误"
-              onClick={closeReport}
-            />
-            <section
-              className="iv-report-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="iv-report-title"
-            >
-              <header className="iv-report-head">
-                <div>
-                  <span className="iv-section-mark">题目纠错</span>
-                  <h3 id="iv-report-title">报告这道题的问题</h3>
-                  <p>
-                    {question.id} · {question.title}
-                  </p>
-                </div>
-                <button
-                  ref={reportCloseRef}
-                  className="iv-icon-btn"
-                  onClick={closeReport}
-                  aria-label="关闭"
-                >
-                  <X size={18} />
-                </button>
-              </header>
-
-              {reportStatus === 'success' ? (
-                <div className="iv-report-success">
-                  <CheckCircle2 size={30} />
-                  <div>
-                    <h4>反馈已记录</h4>
-                    <p>已收到这道题的纠错，后续会按错误类型统一修题。</p>
-                  </div>
-                  <div className="iv-report-actions">
-                    <button
-                      className="iv-btn"
-                      onClick={() => {
-                        setReportStatus('idle');
-                        setReportDetail('');
-                        setReportReason('stem');
-                      }}
-                    >
-                      再报一处
-                    </button>
-                    <button className="iv-btn iv-btn-primary" onClick={closeReport}>
-                      关闭
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <form
-                  className="iv-report-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    submitReport();
-                  }}
-                >
-                  <div className="iv-report-field">
-                    <span className="iv-report-label">错误类型</span>
-                    <div className="iv-report-reasons">
-                      {REPORT_REASONS.map((option) => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className={`iv-report-reason ${
-                            reportReason === option.value ? 'is-on' : ''
-                          }`}
-                          onClick={() => setReportReason(option.value)}
-                          aria-pressed={reportReason === option.value}
-                        >
-                          <strong>{option.label}</strong>
-                          <small>{option.hint}</small>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="iv-report-field">
-                    <label className="iv-report-label" htmlFor="iv-report-detail">
-                      补充说明 <span>可选</span>
-                      <em>{reportDetail.length}/1200</em>
-                    </label>
-                    <textarea
-                      id="iv-report-detail"
-                      className="iv-report-textarea"
-                      value={reportDetail}
-                      maxLength={1200}
-                      onChange={(event) => setReportDetail(event.target.value)}
-                      placeholder="哪里不对？你预期的正确内容是什么？如果方便，贴出错的位置或正确写法。"
-                    />
-                  </div>
-
-                  {reportError && (
-                    <div className="iv-report-error" role="alert">
-                      <AlertTriangle size={15} />
-                      {reportError}
-                    </div>
-                  )}
-
-                  <div className="iv-report-actions">
-                    <button type="button" className="iv-btn" onClick={closeReport}>
-                      取消
-                    </button>
-                    <button
-                      type="submit"
-                      className="iv-btn iv-btn-primary"
-                      disabled={
-                        reportStatus === 'submitting' ||
-                        (reportReason === 'other' && reportDetail.trim().length < 5)
-                      }
-                    >
-                      {reportStatus === 'submitting' ? (
-                        <>
-                          <Loader2 size={15} className="iv-spin" /> 提交中
-                        </>
-                      ) : (
-                        '提交反馈'
-                      )}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </section>
-          </div>
+          <QuestionReportDialog
+            questionId={question.id}
+            questionTitle={question.title}
+            overlay="drawer"
+            onClose={closeReport}
+            onReported={() => setReported(true)}
+          />
         )}
       </aside>
     </div>

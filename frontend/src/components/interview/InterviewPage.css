@@ -949,6 +949,23 @@
 .iv-mock-question-card h3 { margin: 9px 0 6px; font-size: 13.5px; line-height: 1.45; }
 .iv-mock-question-card > p { color: var(--text-secondary); font-size: 11.5px; line-height: 1.68; }
 .iv-mock-question-meta { display: flex; flex-wrap: wrap; gap: 5px; margin: 9px 0 7px; color: var(--text-muted); font-size: 9.5px; }
+.iv-mock-question-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.iv-report-link {
+  color: var(--text-muted);
+}
+.iv-report-link:hover {
+  color: var(--danger);
+}
+.iv-report-link.is-reported,
+.iv-report-link.is-reported:hover {
+  color: var(--success);
+}
 .iv-mock-timer { padding: 10px 0 0; border-top: 1px solid var(--iv-line); }
 .iv-mock-timer-head { display: flex; align-items: center; justify-content: space-between; color: var(--text-secondary); font-size: 10.5px; }
 .iv-mock-timer-head span { display: inline-flex; align-items: center; gap: 4px; }
@@ -2195,6 +2212,11 @@
   justify-content: center;
   padding: 24px;
 }
+/* 模拟面试等整页场景：纠错弹层直接盖在整个页面上，而不是只盖住抽屉 */
+.iv-report-layer.is-page {
+  position: fixed;
+  z-index: 120;
+}
 .iv-report-backdrop {
   position: absolute;
   inset: 0;
@@ -2292,6 +2314,10 @@
 .iv-report-reason:hover {
   border-color: color-mix(in srgb, var(--accent) 34%, var(--iv-line));
   background: var(--accent-bg);
+}
+/* 原因有 7 项，最后一项「其他问题」独占一行 */
+.iv-report-reason.is-wide {
+  grid-column: 1 / -1;
 }
 .iv-report-reason.is-on {
   border-color: var(--accent);

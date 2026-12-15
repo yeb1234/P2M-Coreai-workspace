@@ -69,7 +69,8 @@ class QuestionReportIn(BaseModel):
     detail: str = Field(default="", max_length=1200)
 
 
-_REPORT_REASONS = {"stem", "answer", "rubric", "classification", "typo", "other"}
+# ambiguous：题干离开原书/项目背景后指代不清，放到模拟面试提问环境里看不懂在问什么。
+_REPORT_REASONS = {"stem", "ambiguous", "answer", "rubric", "classification", "typo", "other"}
 
 
 def _report_dict(row: InterviewQuestionReport) -> dict:

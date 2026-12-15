@@ -6,6 +6,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock3,
+  Flag,
   Loader2,
   Play,
   RefreshCw,
@@ -14,7 +15,8 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { evaluateInterviewAnswer, fetchInterviewQuestionDetail, fetchInterviewQuestionSummaries } from '../../lib/interviewApi';
+import { evaluateInterviewAnswer, fetchInterviewQuestionDetail, fetchInterviewQuestionReport, fetchInterviewQuestionSummaries } from '../../lib/interviewApi';
+import { QuestionReportDialog } from './QuestionReportDialog';
 import { GROUP_LABELS, GROUP_ORDER, typeLabel } from '../../data/interview/labels';
 import { profileForQuestion, projectProfilePrompt } from '../../data/interview/projectProfiles';
 import { renderMarkdown } from '../../lib/markdown';
@@ -139,6 +141,9 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
   const [roundIndex, setRoundIndex] = useState(0);
   const [roundFinished, setRoundFinished] = useState(false);
   const [roundScores, setRoundScores] = useState<Record<string, number>>({});
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reported, setReported] = useState(false);
+  const reportTriggerRef = React.useRef<HTMLButtonElement>(null);
   const answerCacheRef = React.useRef<Map<string, string>>(new Map());
 
   // 把模拟面试当前题回传给面试页，供灵境小助手构建页面上下文。
@@ -170,6 +175,24 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
       });
     return () => { alive = false; };
   }, [loadAttempt]);
+
+  // 当前题是否已反馈过：卡片上的入口显示「已反馈」，和题目详情抽屉保持一致。
+  const selectedId = selected?.id;
+  React.useEffect(() => {
+    if (!selectedId) return undefined;
+    let alive = true;
+    fetchInterviewQuestionReport(selectedId)
+      .then((result) => {
+        if (alive) setReported(result.reported);
+      })
+      .catch(() => {
+        // 反馈状态只是辅助提示，读不到不影响答题。
+        if (alive) setReported(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedId]);
 
   const capabilityScopes = useMemo(
     () => CAPABILITY_DEFS.map((item) => ({
@@ -257,6 +280,9 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
     setSecondsLeft(90);
     setTimerRunning(false);
     setEvaluatedWithProject(false);
+    // 换题时关掉纠错弹层；新的 reported 状态由 selectedId 变化后的接口查询补上。
+    setReportOpen(false);
+    setReported(false);
   };
 
   const clearRoundState = () => {
@@ -604,9 +630,21 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
               <span>·</span>
               <span>{selected.chapter}</span>
             </div>
-            <button className="iv-text-btn" onClick={() => onOpenDetail(selected)}>
-              <BookOpen size={13} /> 看评分点 / 追问
-            </button>
+            <div className="iv-mock-question-actions">
+              <button className="iv-text-btn" onClick={() => onOpenDetail(selected)}>
+                <BookOpen size={13} /> 看评分点 / 追问
+              </button>
+              <button
+                ref={reportTriggerRef}
+                type="button"
+                className={`iv-text-btn iv-report-link ${reported ? 'is-reported' : ''}`}
+                onClick={() => setReportOpen(true)}
+                title="题干指代不清、答案或评分点有误，都可以在这里反馈"
+              >
+                {reported ? <CheckCircle2 size={13} /> : <Flag size={13} />}
+                {reported ? '已反馈' : '题目/答案有误？反馈'}
+              </button>
+            </div>
           </div>
 
           {projectProfile && (
@@ -850,6 +888,19 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
           )}
         </section>
       </div>
+
+      {reportOpen && (
+        <QuestionReportDialog
+          questionId={selected.id}
+          questionTitle={selected.title}
+          overlay="page"
+          onClose={() => {
+            setReportOpen(false);
+            window.setTimeout(() => reportTriggerRef.current?.focus(), 0);
+          }}
+          onReported={() => setReported(true)}
+        />
+      )}
     </div>
   );
 };
