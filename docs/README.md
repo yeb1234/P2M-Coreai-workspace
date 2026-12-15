@@ -203,6 +203,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [2026-12-13-qwen4-local-offline-eval.md](2026-12-13-qwen4-local-offline-eval.md) | P2 切本机 Strata Qwen4 的离线评估：16K 稳定性、延迟、工具路由、RAG 退化与测试结果 | 现行 | 2026-12-13 |
 | [2026-12-13-lmstudio-qwen4-3070ti-report.md](2026-12-13-lmstudio-qwen4-3070ti-report.md) | P2 切 LM Studio Qwen4 + bge-m3 的 3070 Ti 8G / 48G 实测：GPU offload 6、内存压力、常见功能耗时 | 现行 | 2026-12-13 |
 | [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收结果 | 现行 | 2026-12-13 |
+| [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试（143 后端 / 431 前端）与双通道参数版本：字段隔离、密钥策略、验收与风险 | 现行 | 2026-12-16 |
 | [reports/](reports/) | 2026-11-17 专项报告 12 份：DB 索引清理、多用户架构复核、性能审计、字幕清洗 / 重转写、向量版本 | 历史参考 | 2026-11-17 |
 
 ### 变更与校对记录
