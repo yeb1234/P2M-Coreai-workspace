@@ -781,7 +781,7 @@ def humanize_job_error(exc: BaseException | str, job: AiJob | None = None) -> tu
     if "connection" in lowered and ("refused" in lowered or "error" in lowered):
         return (
             "连接模型服务失败",
-            "如果是本地模型，确认 LM Studio / Ollama 已启动；"
+            "如果是本地模型，确认本地推理服务（Strata / LM Studio / Ollama）已启动、模型已加载；"
             "如果是外部服务，检查网络与设置页的地址、API Key。",
         )
 

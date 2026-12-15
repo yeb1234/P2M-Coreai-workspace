@@ -3,7 +3,7 @@
 两条通道：
 - external: DeepSeek 官方 deepseek-flash（V4.1 Flash），通过 extra_body 显式关闭思考链，
   并发送 reasoning_effort=none；支持 tools 与 structured outputs
-- local: 本机 LM Studio 的 OpenAI 兼容端点，仅在策略允许时兜底
+- local: 本机本地推理服务（Strata / LM Studio / Ollama）的 OpenAI 兼容端点，仅在策略允许时兜底
 
 为什么用 extra_body 而不是 model_kwargs：后者会被当成顶层参数直接传给
 Completions.create，实测抛 TypeError。
@@ -32,6 +32,7 @@ key 错或路径错，重试一百次也是同一个结果，直接换 provider 
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import threading
@@ -182,6 +183,27 @@ def _host_of(base_url: str) -> str:
         return ""
 
 
+def is_local_host(host: str) -> bool:
+    """判断这个主机名是不是「本机/内网」。
+
+    本地推理服务的边界很模糊：容器里写 host.docker.internal，宿主机上写
+    127.0.0.1，局域网里写 192.168.x.x。这些地址报错时该给的建议完全不同，
+    所以先统一认出来。
+    """
+    value = (host or "").strip().lower()
+    if not value:
+        return False
+    if value in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "host.docker.internal"):
+        return True
+    if value.endswith(".local") or value.endswith(".internal"):
+        return True
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback or address.is_link_local
+
+
 def _describe_llm_error_base(
     exc: BaseException,
     *,
@@ -216,6 +238,15 @@ def _describe_llm_error_base(
         )
 
     if kind == ERR_AUTH:
+        # 本地服务返回 403 大多不是 key 错：Strata / LM Studio 这类框架的
+        # 控制端口只监听 127.0.0.1，容器从 host.docker.internal 过来会被当成
+        # 「外部来源」直接拒掉。真正对外提供 /v1 的通常是另一个端口。
+        if is_local_host(host):
+            return (
+                f"本地服务拒绝了这次请求（HTTP {status}）：该端口多半只监听 127.0.0.1，"
+                "只接受本机访问。请换成服务对外监听的端口，或在设置页点「自动探测本地服务」。"
+                "若服务确实要求密钥，再检查 API Key。"
+            )
         return (
             f"鉴权失败（HTTP {status}）：API Key 不正确、已过期或没有该模型的权限。"
             "请到服务商后台确认后重新填写。"
@@ -264,7 +295,7 @@ def describe_llm_error(
 ) -> str:
     """在通用错误文案后追加当前通道的自定义提示。
 
-    设置页允许本地 / 外部分别写「报错追加提示」，例如本地写「先确认 LM Studio
+    设置页允许本地 / 外部分别写「报错追加提示」，例如本地写「先确认本地推理服务
     已加载模型」，外部写「检查 DeepSeek 余额」。这里统一拼一次，所有调用方
     都能受益，不必各自复制文案。
     """

@@ -14,8 +14,13 @@ P2 现在同时保存两条 OpenAI 兼容通道，设置页可手动切换，运
 
 | 通道 | 地址 | 模型 | Key 状态 |
 | -- | -- | -- | -- |
-| 本地 | `http://host.docker.internal:1234/v1` | `qwen4-35b-a3b-gsq-rco` | 已配置（LM Studio） |
+| 本地 | `http://host.docker.internal:47832/v1` | `qwen4-35b-a3b-compact` | 已配置（Strata；不校验 Key） |
 | 外部 | `https://discovery-api.intern-ai.org.cn/v1` | `deepseek-v4.1-flash-1017` | 已配置（67 字符，页面掩码显示） |
+
+Strata 的端口要分清：桌面壳在 `47831`，只监听 `127.0.0.1`，容器从
+`host.docker.internal` 过来会被拒（HTTP 403）；真正对外提供 `/v1` 的推理引擎在
+`47832`。设置页本地卡片点「自动探测」会扫一遍常见端口，把能用的地址和已加载模型
+直接填好，不必记这两个端口。
 
 两条通道各自保存：
 

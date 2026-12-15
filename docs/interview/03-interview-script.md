@@ -126,7 +126,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
 **配置模型**
 
 - 两条 OpenAI 兼容通道同时保存在 `app_settings.assistant_runtime_settings`。
-- 本地：`host.docker.internal:1234/v1`，Qwen4；外部：`discovery-api.intern-ai.org.cn/v1`，DeepSeek V4.1 Flash。
+- 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，DeepSeek V4.1 Flash。
 - 每条通道独立保存：超时、最大尝试、首次退避/退避上限、no reasoning、系统提示追加、报错提示、降级提示（支持 `{from}` / `{to}`）。
 - 四种策略：`local_first`、`external_first`、`local_only`、`external_only`。主站默认 `external_first`；Lite 默认 `local_only`，但外部配置已写入。
 - 主站当前值：本地 180s / 2 次；外部 120s / 3 次；退避 1.0→8.0s；两通道 no reasoning=true。

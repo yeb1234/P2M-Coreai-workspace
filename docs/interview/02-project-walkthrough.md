@@ -175,7 +175,7 @@ flowchart TB
 
 **4.3 双 LLM：两条通道，策略存在数据库里**
 
-- 本地：`host.docker.internal:1234/v1`，Qwen4；外部：`discovery-api.intern-ai.org.cn/v1`，DeepSeek V4.1 Flash。
+- 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，DeepSeek V4.1 Flash。
 - 两条通道各自保存超时、最大尝试、退避、no reasoning、系统提示追加、报错提示、降级提示。
 - 四种模式：`local_first`、`external_first`、`local_only`、`external_only`；主站默认 `external_first`，Lite 默认 `local_only`。
 - 业务代码不写死模型；`ProviderRuntime` + `build_chat_model` + `fallback_order` 把“模型是谁”变成配置。详细错误分类与实测见第 6 节。

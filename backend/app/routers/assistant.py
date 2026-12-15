@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -41,12 +42,19 @@ from app.schemas import (
     AssistantChatOut,
     AssistantConnectionTestCreate,
     AssistantConnectionTestOut,
+    AssistantLocalProbeCreate,
+    AssistantLocalProbeItem,
+    AssistantLocalProbeOut,
     AssistantModelListCreate,
     AssistantModelListOut,
 )
 from app.agents.chat_agent import AgentContext, run_chat
 from app.services.admin_settings import load_assistant_runtime_settings
 from app.services.llm import (
+    ERR_AUTH,
+    ERR_BAD_RESPONSE,
+    ERR_NETWORK,
+    ERR_NOT_FOUND,
     ERR_UNKNOWN,
     call_with_retry,
     classify_llm_error,
@@ -585,6 +593,113 @@ def assistant_models(
             ),
         )
     return AssistantModelListOut(models=models)
+
+
+# 本地推理服务常用端口。Strata 的桌面壳默认 47831（只监听 127.0.0.1，
+# 容器过来会 403），真正对外提供 /v1 的引擎在 47832；LM Studio 是 1234，
+# Ollama 是 11434。探测只做「能不能拿到模型列表」，不做任何写操作。
+_PROBE_PORT_HINTS = (47832, 47831, 47833, 47834, 1234, 11434, 8080, 8000)
+_PROBE_MAX_PORTS = 6
+_PROBE_TIMEOUT_S = 1.2
+_PROBE_WORKERS = 8
+
+_PROBE_ERROR_LABELS = {
+    ERR_NETWORK: "连不上（端口没开或被防火墙挡住）",
+    ERR_AUTH: "该端口只监听本机，拒绝容器访问",
+    ERR_NOT_FOUND: "不是 OpenAI 兼容接口（没有 /v1/models）",
+    ERR_BAD_RESPONSE: "有响应，但不是模型列表",
+}
+
+
+def _probe_candidates(seed_base_url: str) -> list[str]:
+    """根据用户填的地址猜一组「可能真的能用」的 base_url。"""
+    seed = normalize_openai_base_url(seed_base_url or "")
+    seed_host = ""
+    seed_port: int | None = None
+    if seed:
+        try:
+            parsed = urlparse(seed if "://" in seed else f"http://{seed}")
+            seed_host = (parsed.hostname or "").strip()
+            seed_port = parsed.port
+        except ValueError:
+            seed_host, seed_port = "", None
+
+    # 容器里必须用 host.docker.internal；本机直接跑后端时 127.0.0.1 才对。
+    # 顺序上先试 host.docker.internal：生产后端跑在容器里，这才是能通的那个。
+    hosts: list[str] = []
+    for host in ("host.docker.internal", seed_host, "127.0.0.1"):
+        if host and host not in hosts:
+            hosts.append(host)
+
+    ports: list[int] = []
+    for port in (
+        ([seed_port, seed_port + 1, seed_port - 1] if seed_port else [])
+        + list(_PROBE_PORT_HINTS)
+    ):
+        if isinstance(port, int) and 1 <= port <= 65535 and port not in ports:
+            ports.append(port)
+    ports = ports[:_PROBE_MAX_PORTS]
+
+    candidates: list[str] = []
+    for host in hosts:
+        for port in ports:
+            url = f"http://{host}:{port}/v1"
+            if url not in candidates:
+                candidates.append(url)
+    return candidates
+
+
+@router.post("/local-probe", response_model=AssistantLocalProbeOut)
+def assistant_local_probe(
+    payload: AssistantLocalProbeCreate,
+    _admin: User = Depends(require_admin),
+):
+    """扫一遍本机常见端口，告诉前端「哪个地址现在真的能连上」。
+
+    这一步是为了省掉「知道 47831 和 47832 谁是对外端口」这种内部知识：
+    设置页点一下「自动探测」，能用的地址和被加载的模型会直接填好。
+    """
+    candidates = _probe_candidates(payload.base_url)
+    api_key = _resolve_api_key(payload.base_url, payload.api_key)
+
+    def probe(base_url: str) -> AssistantLocalProbeItem:
+        client = OpenAICompatibleClient(
+            base_url=base_url, api_key=api_key, timeout_s=_PROBE_TIMEOUT_S
+        )
+        try:
+            models = client.list_models()
+        except Exception as exc:  # noqa: BLE001
+            kind = classify_llm_error(exc)
+            return AssistantLocalProbeItem(
+                base_url=base_url,
+                ok=False,
+                error=_PROBE_ERROR_LABELS.get(kind, "没有响应或不是模型接口"),
+            )
+        if not models:
+            return AssistantLocalProbeItem(
+                base_url=base_url, ok=False, error="能连上，但还没有加载模型"
+            )
+        return AssistantLocalProbeItem(base_url=base_url, ok=True, models=models)
+
+    with ThreadPoolExecutor(max_workers=_PROBE_WORKERS) as pool:
+        items = list(pool.map(probe, candidates))
+
+    # 能用的排前面；同可用时优先 host.docker.internal（容器里唯一能通的写法），
+    # 再按候选顺序（用户填的端口优先）。
+    order = {url: index for index, url in enumerate(candidates)}
+
+    def rank(item: AssistantLocalProbeItem) -> tuple:
+        host = urlparse(item.base_url).hostname or ""
+        host_rank = 0 if host == "host.docker.internal" else (2 if host == "127.0.0.1" else 1)
+        return (not item.ok, host_rank, order.get(item.base_url, len(candidates)))
+
+    items.sort(key=rank)
+    best = next((item for item in items if item.ok), None)
+    return AssistantLocalProbeOut(
+        items=items,
+        best_base_url=best.base_url if best else "",
+        best_model=best.models[0] if best and best.models else "",
+    )
 
 
 @router.post("/connection-test", response_model=AssistantConnectionTestOut)

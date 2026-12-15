@@ -13,7 +13,7 @@ from app.services.llm_client import OllamaClient, OpenAICompatibleClient
 
 
 # 这三个 LLM 探测是互相独立的。以前串行跑，3 个 3 秒超时叠起来，
-# 再加上 LM Studio / Ollama 的 HTTP 探测，管理页点一次「检测后端状态」
+# 再加上 本地推理服务 / Ollama 的 HTTP 探测，管理页点一次「检测后端状态」
 # 就可能把 60 秒的前端超时耗尽。现在并行探测并给整体预算封顶。
 _LLM_PROBE_BUDGET_S = 4.0
 _LLM_PROBE_TIMEOUT_S = 3.0
@@ -87,7 +87,7 @@ def probe_llm_contexts(
         specs = [
             (
                 "local_openai",
-                "LM Studio / OpenAI 兼容接口",
+                "本地模型接口（OpenAI 兼容）",
                 lambda: OpenAICompatibleClient(
                     base_url=settings.openai_base_url,
                     api_key=settings.openai_api_key,
@@ -233,7 +233,7 @@ def backend_health() -> dict:
         {"path": str(whisper_cpp_model or "")},
     ))
 
-    checks.append(check_http_json("LM Studio / OpenAI 兼容接口", settings.openai_base_url.rstrip("/") + "/models"))
+    checks.append(check_http_json("本地模型接口（OpenAI 兼容）", settings.openai_base_url.rstrip("/") + "/models"))
     checks.append(check_http_json("Ollama", settings.ollama_base_url.rstrip("/") + "/api/tags"))
     context_probes = probe_llm_contexts()
     detected = [item["context_length"] for item in context_probes.values() if item.get("context_length")]
@@ -390,7 +390,7 @@ def backend_health() -> dict:
         },
     ))
 
-    ok = all(item["ok"] for item in checks if item["name"] not in ("LM Studio / OpenAI 兼容接口", "Ollama"))
+    ok = all(item["ok"] for item in checks if item["name"] not in ("本地模型接口（OpenAI 兼容）", "Ollama"))
     return {
         "ok": ok,
         "checks": checks,

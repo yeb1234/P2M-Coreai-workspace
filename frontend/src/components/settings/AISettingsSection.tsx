@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Save, Trash2, Plus, Pencil, X, RotateCcw } from 'lucide-react';
+import { RefreshCw, Save, Trash2, Plus, Pencil, X, RotateCcw, Radar, Check } from 'lucide-react';
 import { useAIStore } from '../../stores';
 import {
   buildAIRequestSystemPrompt,
@@ -13,9 +13,11 @@ import {
   fetchAssistantLlmHealth,
   fetchAssistantModels,
   fetchAssistantRuntimeSettings,
+  probeAssistantLocalServices,
   saveAssistantRuntimeSettings,
   testAssistantConnection,
   type AssistantLlmHealth,
+  type AssistantLocalProbeItem,
   type AssistantRuntimeSettingsDto,
   type LlmUsagePolicy,
 } from '../../lib/videoApi';
@@ -88,7 +90,7 @@ function localHostWarning(baseUrl: string): string {
   try {
     const host = new URL(trimmed.includes('://') ? trimmed : `http://${trimmed}`).hostname;
     if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0') {
-      return '后端在容器里，容器内的 localhost 是容器自己而不是你的电脑。本地模型请改成 host.docker.internal 加端口（例如 http://host.docker.internal:1234/v1）。';
+      return '后端在容器里，容器内的 localhost 是容器自己而不是你的电脑。本地模型请改成 host.docker.internal 加端口（例如 http://host.docker.internal:47832/v1）。';
     }
   } catch {
     return '';
@@ -138,6 +140,9 @@ export function AISettings() {
   const [modelError, setModelError] = useState<Record<Target, string>>({ local: '', external: '' });
   const [modelErrorRequestId, setModelErrorRequestId] = useState<Record<Target, string>>({ local: '', external: '' });
   const [modelHint, setModelHint] = useState<Record<Target, string>>({ local: '', external: '' });
+  // 本地服务探测：省掉「哪个端口对外」这种内部知识
+  const [probeLoading, setProbeLoading] = useState(false);
+  const [probeItems, setProbeItems] = useState<AssistantLocalProbeItem[]>([]);
   // 后端 GET 返回的是掩码占位而不是明文。输入框留空 + placeholder 提示「已保存」，
   // 保存时把占位原样回传表示「不修改」；用户重新输入才覆盖。
   const [storedKeys, setStoredKeys] = useState<Record<Target, boolean>>({ local: false, external: false });
@@ -185,6 +190,7 @@ export function AISettings() {
       setModelError({ local: '', external: '' });
       setModelErrorRequestId({ local: '', external: '' });
       setModelHint({ local: '', external: '' });
+      setProbeItems([]);
       // 顺手读一次「实际生效」配置，让用户能确认保存有没有被吃到
       void refreshActiveConfig();
     } catch (err) {
@@ -203,6 +209,42 @@ export function AISettings() {
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
+
+  const probeLocal = async () => {
+    if (probeLoading) return;
+    setProbeLoading(true);
+    setProbeItems([]);
+    setModelError((current) => ({ ...current, local: '' }));
+    setModelErrorRequestId((current) => ({ ...current, local: '' }));
+    setModelHint((current) => ({ ...current, local: '' }));
+    try {
+      const result = await probeAssistantLocalServices(form.local_base_url);
+      setProbeItems(result.items);
+      if (result.best_base_url) {
+        const best = result.items.find((item) => item.base_url === result.best_base_url);
+        updateForm({
+          local_base_url: result.best_base_url,
+          ...(result.best_model ? { local_model: result.best_model } : {}),
+        });
+        if (best) setModelOptions((current) => ({ ...current, local: best.models }));
+        setModelHint((current) => ({
+          ...current,
+          local: `已填入可用地址 ${result.best_base_url}${result.best_model ? `，模型 ${result.best_model}` : ''}。确认后点保存。`,
+        }));
+      } else {
+        setModelError((current) => ({
+          ...current,
+          local: '没扫到能用的本地服务。先确认 Strata / LM Studio 已启动并加载模型，再手动填地址。',
+        }));
+      }
+    } catch (err) {
+      const info = describeError(err, '自动探测失败。');
+      setModelError((current) => ({ ...current, local: info.text }));
+      setModelErrorRequestId((current) => ({ ...current, local: info.requestId ?? '' }));
+    } finally {
+      setProbeLoading(false);
+    }
+  };
 
   const scanModels = async (target: Target) => {
     const baseUrl = target === 'local' ? form.local_base_url : form.external_base_url;
@@ -332,13 +374,16 @@ export function AISettings() {
     const modelKey = isLocal ? 'local_model' : 'external_model';
     const options = modelOptions[target];
     const hostWarning = localHostWarning(form[baseKey]);
+    // 探测结果只铺能用的地址；失败的端口收成一行，避免整屏红叉
+    const probeOk = probeItems.filter((item) => item.ok);
+    const probeFailed = probeItems.length - probeOk.length;
 
     return (
       <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] p-3">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div>
             <p className="text-sm font-semibold text-[var(--text-primary)]">{title}</p>
-            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{isLocal ? 'LM Studio / 本地 OpenAI 兼容服务。' : '网络 OpenAI 兼容服务，用于兜底或优先处理。'}</p>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{isLocal ? '本地 OpenAI 兼容服务（Strata / LM Studio / Ollama）。' : '网络 OpenAI 兼容服务，用于兜底或优先处理。'}</p>
           </div>
           {!isLocal && (
             <button type="button" onClick={clearExternal} aria-label="清空外部 LLM 设置" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-bg)]" title="清空外部 LLM 设置">
@@ -353,7 +398,7 @@ export function AISettings() {
               value={form[baseKey]}
               onChange={(e) => updateForm({ [baseKey]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
               className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
-              placeholder={isLocal ? 'http://host.docker.internal:1234/v1' : 'https://example.com/v1'}
+              placeholder={isLocal ? 'http://host.docker.internal:47832/v1' : 'https://example.com/v1'}
             />
             {hostWarning && (
               <div className="mt-1 space-y-1">
@@ -378,7 +423,7 @@ export function AISettings() {
                 updateForm({ [apiKey]: e.target.value } as Partial<AssistantRuntimeSettingsDto>);
               }}
               className="w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
-              placeholder={storedKeys[target] ? '已保存，留空表示不修改' : isLocal ? 'lm-studio（可不填）' : '外部服务 API Key'}
+              placeholder={storedKeys[target] ? '已保存，留空表示不修改' : isLocal ? '本地服务通常不校验，可留空' : '外部服务 API Key'}
             />
             {storedKeys[target] && !keyTouched[target] && (
               <p className="mt-1 text-xs text-[var(--text-muted)]">已保存密钥（出于安全不回显），要替换请直接输入新的。</p>
@@ -387,16 +432,30 @@ export function AISettings() {
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label className="block text-xs font-medium text-[var(--text-secondary)]">模型名</label>
-              <button
-                type="button"
-                onClick={() => void scanModels(target)}
-                disabled={modelLoading !== null || !form[baseKey].trim()}
-                className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-50"
-                title={modelListUrl(form[baseKey]) || '先填接口地址'}
-              >
-                <RefreshCw size={12} className={modelLoading === target ? 'animate-spin' : ''} />
-                {modelLoading === target ? '扫描中…' : '扫描模型'}
-              </button>
+              <div className="flex items-center gap-3">
+                {isLocal && (
+                  <button
+                    type="button"
+                    onClick={() => void probeLocal()}
+                    disabled={probeLoading || modelLoading !== null}
+                    className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-50"
+                    title="扫一遍本机常见端口，自动填入容器能连上的地址和已加载模型"
+                  >
+                    <Radar size={12} className={probeLoading ? 'animate-pulse' : ''} />
+                    {probeLoading ? '探测中…' : '自动探测'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void scanModels(target)}
+                  disabled={modelLoading !== null || !form[baseKey].trim()}
+                  className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-50"
+                  title={modelListUrl(form[baseKey]) || '先填接口地址'}
+                >
+                  <RefreshCw size={12} className={modelLoading === target ? 'animate-spin' : ''} />
+                  {modelLoading === target ? '扫描中…' : '扫描模型'}
+                </button>
+              </div>
             </div>
             <select
               value={form[modelKey]}
@@ -408,8 +467,54 @@ export function AISettings() {
               {options.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
             {modelListUrl(form[baseKey]) && <p className="mt-1 text-xs text-[var(--text-muted)]">模型列表：<code>{modelListUrl(form[baseKey])}</code></p>}
+            {options.length > 0 && form[modelKey] && !options.includes(form[modelKey]) && (
+              <p className="mt-1 text-xs leading-5 text-[var(--warn)]">
+                现在填的模型不在列表里，服务加载的是 {options[0]}。
+                <button
+                  type="button"
+                  onClick={() => updateForm({ [modelKey]: options[0] } as Partial<AssistantRuntimeSettingsDto>)}
+                  className="ml-1 text-[var(--accent)] hover:underline"
+                >
+                  改用 {options[0]}
+                </button>
+              </p>
+            )}
             {modelHint[target] && <p className="mt-1 text-xs text-[var(--success)]">{modelHint[target]}</p>}
             {modelError[target] && <p className="mt-1 text-xs leading-5 text-[var(--danger)]">{modelError[target]}</p>}
+            {isLocal && probeItems.length > 0 && (
+              <div className="mt-2 space-y-1 rounded-lg border border-[var(--border-light)] bg-[var(--bg-base)] p-2">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">探测结果</p>
+                {probeOk.length === 0 && (
+                  <p className="text-xs text-[var(--text-muted)]">这轮没扫到可用地址。</p>
+                )}
+                {probeOk.map((item) => (
+                  <div key={item.base_url} className="flex items-start gap-2 text-xs leading-5">
+                    <Check size={12} className="mt-1 shrink-0 text-[var(--success)]" />
+                    <span className="min-w-0 flex-1">
+                      <span className="text-[var(--text-primary)]">{item.base_url}</span>
+                      <span className="text-[var(--text-secondary)]"> · {item.models.join('、')}</span>
+                    </span>
+                    {item.base_url !== form[baseKey] && (
+                      <button
+                        type="button"
+                        onClick={() => updateForm({
+                          [baseKey]: item.base_url,
+                          ...(item.models[0] ? { [modelKey]: item.models[0] } : {}),
+                        } as Partial<AssistantRuntimeSettingsDto>)}
+                        className="shrink-0 text-[var(--accent)] hover:underline"
+                      >
+                        用这个
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {probeFailed > 0 && (
+                  <p className="text-[11px] leading-4 text-[var(--text-muted)]">
+                    其余 {probeFailed} 个端口不可用（只监听本机或没开）。
+                  </p>
+                )}
+              </div>
+            )}
             {modelErrorRequestId[target] && (
               <p className="mt-0.5 text-[10px] text-[var(--text-muted)]" title="反馈问题时附上这个 ID，可在后端日志里查到完整堆栈">
                 请求 ID：{modelErrorRequestId[target]}
@@ -497,7 +602,7 @@ export function AISettings() {
                   value={form[`${prefix}_error_hint` as keyof AssistantRuntimeSettingsDto] as string}
                   onChange={(e) => updateForm({ [`${prefix}_error_hint`]: e.target.value } as Partial<AssistantRuntimeSettingsDto>)}
                   className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"
-                  placeholder={isLocal ? '例如：先确认 LM Studio 已加载模型。' : '例如：检查 DeepSeek 余额与 API Key。'}
+                  placeholder={isLocal ? '例如：先确认本地推理服务已加载模型。' : '例如：检查 DeepSeek 余额与 API Key。'}
                 />
               </label>
               <label className="text-xs text-[var(--text-secondary)] sm:col-span-2">

@@ -430,6 +430,26 @@ class AssistantModelListOut(BaseModel):
     models: list[str] = Field(default_factory=list)
 
 
+class AssistantLocalProbeCreate(BaseModel):
+    """本地服务探测：base_url 只用来猜端口，可以不填。"""
+
+    base_url: str = ""
+    api_key: str = ""
+
+
+class AssistantLocalProbeItem(BaseModel):
+    base_url: str
+    ok: bool = False
+    models: list[str] = Field(default_factory=list)
+    error: str = ""
+
+
+class AssistantLocalProbeOut(BaseModel):
+    items: list[AssistantLocalProbeItem] = Field(default_factory=list)
+    best_base_url: str = ""
+    best_model: str = ""
+
+
 class AssistantConnectionTestCreate(BaseModel):
     base_url: str
     model: str

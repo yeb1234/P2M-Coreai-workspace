@@ -729,6 +729,32 @@ export async function fetchAssistantModels(baseUrl: string, apiKey = ''): Promis
   return data.models;
 }
 
+/** 本地服务探测结果：哪个地址真的能连上、加载了什么模型。 */
+export interface AssistantLocalProbeItem {
+  base_url: string;
+  ok: boolean;
+  models: string[];
+  error: string;
+}
+
+export interface AssistantLocalProbeResult {
+  items: AssistantLocalProbeItem[];
+  best_base_url: string;
+  best_model: string;
+}
+
+/**
+ * 扫一遍本机常见端口，找出容器真能访问的 OpenAI 兼容服务。
+ * 作用是不用背「Strata 壳 47831、引擎 47832」这种端口知识。
+ */
+export async function probeAssistantLocalServices(baseUrl = ''): Promise<AssistantLocalProbeResult> {
+  return apiFetch<AssistantLocalProbeResult>('/api/assistant/local-probe', {
+    method: 'POST',
+    body: JSON.stringify({ base_url: baseUrl }),
+    timeoutMs: 30000,
+  });
+}
+
 /** 当前实际生效的 LLM 配置（不含密钥），用于保存后自检。 */
 export interface AssistantLlmHealthItem {
   provider?: string;
