@@ -10,14 +10,20 @@ import { IS_LITE } from '../../config/appProfile';
 import {
   ApiError,
   MASKED_SECRET,
+  applyAssistantPreset,
+  createAssistantPreset,
+  deleteAssistantPreset,
   fetchAssistantLlmHealth,
   fetchAssistantModels,
+  fetchAssistantPresets,
   fetchAssistantRuntimeSettings,
   probeAssistantLocalServices,
   saveAssistantRuntimeSettings,
   testAssistantConnection,
   type AssistantLlmHealth,
   type AssistantLocalProbeItem,
+  type AssistantPresetDto,
+  type AssistantPresetScope,
   type AssistantRuntimeSettingsDto,
   type LlmUsagePolicy,
 } from '../../lib/videoApi';
@@ -38,6 +44,28 @@ const POLICY_HINTS: Record<LlmUsagePolicy, string> = {
   local_only: '外部完全关闭，只走本地；适合断网演示。',
   external_only: '只走 DeepSeek，本地不参与；适合云端或本地未加载时。',
 };
+
+const PRESET_SCOPE_LABELS: Record<AssistantPresetScope, string> = {
+  local: '本地通道',
+  external: '外部通道',
+  all: '两条通道',
+};
+
+/** 版本卡片第二行：运行模式 + 该版本覆盖到的模型，够判断要不要应用。 */
+function presetSummary(preset: AssistantPresetDto): string {
+  const values = preset.values;
+  const policy = values.llm_usage_policy
+    ? POLICY_OPTIONS.find((item) => item.value === values.llm_usage_policy)?.label ?? values.llm_usage_policy
+    : '运行模式不变';
+  const parts = [`运行模式：${policy}`];
+  if (preset.scope !== 'external' && values.local_model) parts.push(`本地 ${values.local_model}`);
+  if (preset.scope !== 'local' && values.external_model) parts.push(`外部 ${values.external_model}`);
+  return parts.join(' · ');
+}
+
+function formatPresetTime(value: string): string {
+  return (value || '').replace('T', ' ').slice(0, 16);
+}
 
 function emptySettings(): AssistantRuntimeSettingsDto {
   return {
@@ -143,6 +171,12 @@ export function AISettings() {
   // 本地服务探测：省掉「哪个端口对外」这种内部知识
   const [probeLoading, setProbeLoading] = useState(false);
   const [probeItems, setProbeItems] = useState<AssistantLocalProbeItem[]>([]);
+  // 参数版本：按通道存快照，应用时只覆盖对应通道，避免改本地顺手动到外部
+  const [presets, setPresets] = useState<AssistantPresetDto[]>([]);
+  const [presetName, setPresetName] = useState('');
+  const [presetScope, setPresetScope] = useState<AssistantPresetScope>('local');
+  const [presetBusy, setPresetBusy] = useState(false);
+  const [presetMessage, setPresetMessage] = useState('');
   // 后端 GET 返回的是掩码占位而不是明文。输入框留空 + placeholder 提示「已保存」，
   // 保存时把占位原样回传表示「不修改」；用户重新输入才覆盖。
   const [storedKeys, setStoredKeys] = useState<Record<Target, boolean>>({ local: false, external: false });
@@ -209,6 +243,70 @@ export function AISettings() {
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
+
+  const loadPresets = useCallback(async () => {
+    try {
+      setPresets(await fetchAssistantPresets());
+    } catch {
+      // 版本列表读失败不影响主表单，页面上少一块而已
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPresets();
+  }, [loadPresets]);
+
+  const handleCreatePreset = async () => {
+    const name = presetName.trim();
+    if (!name || presetBusy) return;
+    setPresetBusy(true);
+    setPresetMessage('');
+    try {
+      const created = await createAssistantPreset({ name, scope: presetScope });
+      setPresetName('');
+      await loadPresets();
+      setPresetMessage(`已保存「${created.name}」。版本记录的是已保存的参数，页面上还没保存的修改不会进这一版。`);
+    } catch (err) {
+      const info = describeError(err, '保存参数版本失败。');
+      setPresetMessage(`保存失败：${info.text}`);
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleApplyPreset = async (preset: AssistantPresetDto) => {
+    if (presetBusy) return;
+    setPresetBusy(true);
+    setPresetMessage('');
+    try {
+      await applyAssistantPreset(preset.id);
+      await loadSettings();
+      setPresetMessage(
+        `已应用「${preset.name}」。${preset.scope === 'local' ? '外部通道地址与密钥没有改动。' : preset.scope === 'external' ? '本地通道没有改动。' : '两条通道都按版本覆盖。'}`,
+      );
+    } catch (err) {
+      const info = describeError(err, '应用参数版本失败。');
+      setPresetMessage(`应用失败：${info.text}`);
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleDeletePreset = async (preset: AssistantPresetDto) => {
+    if (presetBusy) return;
+    setPresetBusy(true);
+    setPresetMessage('');
+    try {
+      await deleteAssistantPreset(preset.id);
+      await loadPresets();
+      setPresetMessage(`已删除「${preset.name}」。`);
+    } catch (err) {
+      const info = describeError(err, '删除参数版本失败。');
+      setPresetMessage(`删除失败：${info.text}`);
+    } finally {
+      setPresetBusy(false);
+    }
+  };
 
   const probeLocal = async () => {
     if (probeLoading) return;
@@ -649,6 +747,80 @@ export function AISettings() {
           {IS_LITE ? ' 影响灵境小助手对话与面试题讲解。' : ' 影响灵境小助手对话、视频总结和字幕校对。'}
           保存后新请求生效。
         </p>
+      </div>
+
+      <div className="rounded-xl border border-[var(--border-light)] bg-[var(--bg-elevated)] p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm font-medium text-[var(--text-primary)]">参数版本</p>
+          <p className="text-[11px] text-[var(--text-muted)]">存的是已保存的参数，页面未保存的修改不会进版本</p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+          本地版本只记录本地通道和运行模式，应用时不会覆盖外部通道的地址、模型和密钥；外部版本同理。密钥不进版本。
+        </p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <input
+            value={presetName}
+            onChange={(e) => setPresetName(e.target.value)}
+            placeholder="版本名，例如 本地 Strata 全量测试"
+            maxLength={40}
+            className="min-w-[200px] flex-1 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
+          />
+          <select
+            value={presetScope}
+            onChange={(e) => setPresetScope(e.target.value as AssistantPresetScope)}
+            className="rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-3 py-2 text-sm"
+          >
+            <option value="local">只存本地通道</option>
+            <option value="external">只存外部通道</option>
+            <option value="all">两条通道都存</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => void handleCreatePreset()}
+            disabled={presetBusy || !presetName.trim()}
+            className="rounded-lg border border-[var(--border-light)] px-3 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+          >
+            存为版本
+          </button>
+        </div>
+        {presetMessage && <p className="mt-2 text-xs text-[var(--accent)]">{presetMessage}</p>}
+        {presets.length > 0 && (
+          <ul className="mt-2 divide-y divide-[var(--border-light)]">
+            {presets.map((preset) => (
+              <li key={preset.id} className="flex flex-wrap items-center justify-between gap-2 py-2 pr-12">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm text-[var(--text-primary)]">
+                    <span className="font-medium">{preset.name}</span>
+                    <span className="rounded bg-[var(--bg-base)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                      {PRESET_SCOPE_LABELS[preset.scope]}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    {formatPresetTime(preset.created_at)} · {presetSummary(preset)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyPreset(preset)}
+                    disabled={presetBusy}
+                    className="rounded-lg border border-[var(--border-light)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                  >
+                    应用
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeletePreset(preset)}
+                    disabled={presetBusy}
+                    className="rounded-lg px-2 py-1 text-xs text-[var(--danger)] transition-colors hover:bg-[var(--danger-bg)] disabled:opacity-50"
+                  >
+                    删除
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div>

@@ -30,6 +30,9 @@ from app.schemas import (
     AdminPasswordReset,
     AdminUserOut,
     AdminUserUpdate,
+    AssistantPresetCreate,
+    AssistantPresetListOut,
+    AssistantPresetOut,
     AssistantRuntimeSettingsIn,
     AssistantRuntimeSettingsOut,
     RescanOut,
@@ -53,6 +56,14 @@ from app.services.admin_settings import (
     load_transcription_settings,
     save_assistant_runtime_settings as persist_assistant_runtime_settings,
     save_transcription_settings as persist_transcription_settings,
+)
+from app.services.assistant_presets import (
+    PresetError,
+    create_preset as create_runtime_preset,
+    delete_preset as delete_runtime_preset,
+    find_preset as find_runtime_preset,
+    list_presets as list_runtime_presets,
+    merge_values as merge_preset_values,
 )
 from app.services.api_cache import invalidate_api_cache
 from app.services.user_data_cleanup import delete_user_files
@@ -359,6 +370,54 @@ def save_assistant_runtime_settings(payload: AssistantRuntimeSettingsIn):
     response["local_api_key"] = _mask(response.get("local_api_key") or "")
     response["external_api_key"] = _mask(response.get("external_api_key") or "")
     return AssistantRuntimeSettingsOut(**response)
+
+
+def _masked_runtime_response(data: dict) -> AssistantRuntimeSettingsOut:
+    response = dict(data)
+    response["local_api_key"] = _mask(response.get("local_api_key") or "")
+    response["external_api_key"] = _mask(response.get("external_api_key") or "")
+    return AssistantRuntimeSettingsOut(**response)
+
+
+@router.get("/assistant-settings/presets", response_model=AssistantPresetListOut)
+def get_assistant_presets():
+    """参数版本列表。只回非密钥字段，前端可以放心展示。"""
+    return AssistantPresetListOut(items=list_runtime_presets())
+
+
+@router.post("/assistant-settings/presets", response_model=AssistantPresetOut)
+def create_assistant_preset(payload: AssistantPresetCreate):
+    """把当前参数按通道存成一版；本地版本不含 external_*，不会动到外网配置。"""
+    current = load_assistant_runtime_settings()
+    try:
+        item = create_runtime_preset(current, payload.name, payload.scope, payload.note)
+    except PresetError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return AssistantPresetOut(**item)
+
+
+@router.post("/assistant-settings/presets/{preset_id}/apply", response_model=AssistantRuntimeSettingsOut)
+def apply_assistant_preset(preset_id: str):
+    """应用某一版参数；只覆盖该版本记录的字段，密钥保持库里现有值。"""
+    try:
+        item = find_runtime_preset(preset_id)
+    except PresetError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    current = load_assistant_runtime_settings()
+    next_settings = persist_assistant_runtime_settings(merge_preset_values(current, item.get("values") or {}))
+    if next_settings.get("llm_usage_policy") != current.get("llm_usage_policy"):
+        transcription = load_transcription_settings()
+        persist_transcription_settings({**transcription, "llm_usage_policy": next_settings["llm_usage_policy"]})
+    return _masked_runtime_response(next_settings)
+
+
+@router.delete("/assistant-settings/presets/{preset_id}")
+def remove_assistant_preset(preset_id: str):
+    try:
+        delete_runtime_preset(preset_id)
+    except PresetError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return {"ok": True}
 
 
 @router.get("/cache/stats")

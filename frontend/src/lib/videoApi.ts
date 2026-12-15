@@ -460,6 +460,18 @@ export interface AssistantRuntimeSettingsDto {
   external_degraded_notice: string;
 }
 
+export interface AssistantPresetDto {
+  id: string;
+  name: string;
+  scope: AssistantPresetScope;
+  note: string;
+  created_at: string;
+  // 只含非密钥字段：local_* / external_* 按 scope 截取
+  values: Partial<AssistantRuntimeSettingsDto>;
+}
+
+export type AssistantPresetScope = 'local' | 'external' | 'all';
+
 export interface PlaylistItem {
   id: number;
   title: string;
@@ -1066,6 +1078,36 @@ export async function saveAssistantRuntimeSettings(settings: AssistantRuntimeSet
   return apiFetch<AssistantRuntimeSettingsDto>('/api/admin/assistant-settings', {
     method: 'PUT',
     body: JSON.stringify(settings),
+  });
+}
+
+/** 参数版本：按通道保存当前配置，应用时只覆盖该通道。 */
+export async function fetchAssistantPresets(): Promise<AssistantPresetDto[]> {
+  const data = await apiFetch<{ items: AssistantPresetDto[] }>('/api/admin/assistant-settings/presets');
+  return data.items;
+}
+
+export async function createAssistantPreset(payload: {
+  name: string;
+  scope: AssistantPresetScope;
+  note?: string;
+}): Promise<AssistantPresetDto> {
+  return apiFetch<AssistantPresetDto>('/api/admin/assistant-settings/presets', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function applyAssistantPreset(presetId: string): Promise<AssistantRuntimeSettingsDto> {
+  return apiFetch<AssistantRuntimeSettingsDto>(`/api/admin/assistant-settings/presets/${encodeURIComponent(presetId)}/apply`, {
+    method: 'POST',
+    timeoutMs: 30000,
+  });
+}
+
+export async function deleteAssistantPreset(presetId: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`/api/admin/assistant-settings/presets/${encodeURIComponent(presetId)}`, {
+    method: 'DELETE',
   });
 }
 

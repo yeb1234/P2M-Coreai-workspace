@@ -304,6 +304,28 @@ class AssistantRuntimeSettingsIn(BaseModel):
     external_degraded_notice: Optional[str] = None
 
 
+class AssistantPresetCreate(BaseModel):
+    """保存一版运行参数：scope 决定只碰哪条通道。"""
+
+    name: str = Field(min_length=1, max_length=40)
+    scope: Literal["local", "external", "all"] = "local"
+    note: str = Field(default="", max_length=200)
+
+
+class AssistantPresetOut(BaseModel):
+    id: str
+    name: str
+    scope: Literal["local", "external", "all"]
+    note: str = ""
+    created_at: str
+    # 只含非密钥字段；local_* / external_* 按 scope 截取
+    values: dict
+
+
+class AssistantPresetListOut(BaseModel):
+    items: list[AssistantPresetOut] = []
+
+
 class NoteOut(BaseModel):
     id: int
     video_id: Optional[int] = None

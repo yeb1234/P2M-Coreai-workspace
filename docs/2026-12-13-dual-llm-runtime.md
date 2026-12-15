@@ -186,3 +186,47 @@ SSE `done` 事件实际返回：
 - 已用 fast-forward 合并到 `main`；合并后补了报告状态提交（本文件）
 - 双 LLM 相关 17 个文件已提交；工作区仍有切分支前就存在的其它未提交变更，没有混进这次提交
 - 未推送远端；需要时再 `git push origin main`
+
+## 10. 运行参数版本（2026-12-16 追加）
+
+本地模型换成 Strata 之后，改本地地址/模型时很容易把外部通道一起覆盖。这轮补了「参数版本」：
+
+- 存储：`app_settings.assistant_runtime_presets`，JSON 列表，最多 20 版；
+- 服务：`backend/app/services/assistant_presets.py`，按 `scope` 截取字段：
+  - `local`：`local_*` + `llm_usage_policy`
+  - `external`：`external_*` + `llm_usage_policy`
+  - `all`：两条通道 + `llm_usage_policy`
+- **API Key 永远不进版本**；应用版本时也不会写密钥，库里原有密钥保持不变；
+- 应用版本只合并该版本记录的字段，另一条通道原样保留；
+- 设置页 → 灵境小助手 → 「参数版本」：填名字、选通道、存为版本；列表里可应用/删除。
+
+接口：
+
+| 方法 | 路径 | 作用 |
+| -- | -- | -- |
+| GET | `/api/admin/assistant-settings/presets` | 版本列表（不含密钥） |
+| POST | `/api/admin/assistant-settings/presets` | 把当前已保存参数存成一版 |
+| POST | `/api/admin/assistant-settings/presets/{id}/apply` | 应用某一版 |
+| DELETE | `/api/admin/assistant-settings/presets/{id}` | 删除某一版 |
+
+本轮保存并应用了「本地 Strata 全量测试」（`local` 范围，`local_only`，`host.docker.internal:47832/v1` + `qwen4-35b-a3b-compact`）。应用前后外部三项完全一致：
+
+```
+https://discovery-api.intern-ai.org.cn/v1 | deepseek-v4.1-flash-1017 | timeout 120
+```
+
+### 10.1 本地 LLM 下的全量测试
+
+Windows 宿主连不到 compose 里的 Postgres（5432 未映射），在宿主跑测试会在 `backend_health()` 的 DB 探测处挂住。改为在 `p2-siteyeb-backend-1` 里跑：容器内 DB/Redis 网络可达，`OPENAI_BASE_URL` 已是 `host.docker.internal:47832/v1`。
+
+容器没有 pytest，临时把宿主 venv 的 `pytest/_pytest/pluggy/iniconfig/packaging/pygments/py` 打包进 `/tmp/pytestdeps`（`PYTHONPATH` 指向它），跑完即删。
+
+| 项目 | 结果 |
+| -- | -- |
+| 后端 pytest（容器内，local_only） | **143 passed**，4.32s |
+| 前端 Vitest | **56 文件 / 431 用例通过** |
+| 前端 `tsc -b && vite build` | 通过 |
+| 真实本地对话 | `POST /api/assistant/chat` 200，3.03s，答「在线」 |
+| 参数版本 UI 冒烟 | 区块/新建/应用/删除均通过，应用提示「外部通道地址与密钥没有改动」 |
+
+注意：`test_lite_profile.py::test_lite_health_uses_lite_boundary` 在容器内可正常跑过；宿主复现时的挂起来自 DB 不可达，不是代码失败。
