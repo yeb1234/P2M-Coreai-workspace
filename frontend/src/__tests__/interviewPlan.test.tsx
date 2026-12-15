@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { InterviewPlanTab } from '../components/interview/InterviewPlanTab';
+import {
+  buildInterviewPlanHtml,
+  buildInterviewPlanMarkdown,
+  buildPlanFilename,
+  estimatePlanQuestionCount,
+  normalizePlanStyles,
+} from '../lib/interviewPlanExport';
+import type { InterviewPlan } from '../data/interview/types';
+
+const samplePlan: InterviewPlan = {
+  title: '示例公司 · AI Agent 开发工程师 模拟面试计划',
+  generatedAt: '2026-12-16T10:20:30+08:00',
+  company: '示例<公司>',
+  role: 'AI Agent 开发工程师',
+  salary: '10-20K',
+  durationMinutes: 45,
+  targetQuestionCount: 2,
+  styleLabels: ['场景题', '项目追问'],
+  candidateSummary: '候选人画像',
+  jobSummary: '岗位画像',
+  strategy: '面试策略说明',
+  competencyWeights: [
+    { name: '工程能力', weight: 60, reason: '核心' },
+    { name: '表达', weight: 40, reason: '沟通' },
+  ],
+  timeline: [
+    { phase: '开场', minutes: 5, goal: '破冰', questionCount: 1 },
+    { phase: '核心追问', minutes: 40, goal: '项目与场景', questionCount: 1 },
+  ],
+  questions: [
+    {
+      order: 1,
+      type: 'project',
+      typeLabel: '项目追问',
+      difficulty: '高级',
+      minutes: 8,
+      question: '讲讲你在 P2 里怎么做 MCP 工具治理？',
+      why: '简历里写了 MCP',
+      assess: ['工具白名单', '权限边界'],
+      followUps: ['工具描述被篡改怎么办？'],
+      answerOutline: ['注册表', '超时与审计'],
+      bankQuestionId: 'P2-01',
+    },
+    {
+      order: 2,
+      type: 'scenario',
+      typeLabel: '场景题',
+      difficulty: '中档',
+      minutes: 6,
+      question: '设计一个带权限过滤的 RAG 检索方案',
+      why: 'JD 要求 RAG',
+      assess: ['检索前置过滤'],
+      followUps: [],
+      answerOutline: ['权限前置', '引用溯源'],
+    },
+  ],
+  resumeRisks: ['指标不够量化'],
+  tips: ['准备项目数据'],
+  closingQuestions: ['团队技术栈是什么？'],
+  sources: [
+    {
+      title: 'Agent JD <script>alert(1)</script>',
+      url: 'https://example.com/job',
+      hostname: 'example.com',
+      snippet: '岗位职责',
+    },
+    {
+      title: '恶意链接',
+      url: 'javascript:alert(1)',
+      hostname: 'evil.example',
+      snippet: '',
+    },
+  ],
+  webSearch: {
+    used: true,
+    provider: '阿里云百炼 WebSearch MCP',
+    queries: ['AI Agent 开发工程师 招聘'],
+    sourceCount: 2,
+    error: '',
+  },
+  bankReferences: [
+    {
+      id: 'P2-01',
+      title: 'P2 MCP 工具治理',
+      question: 'P2 里 MCP 工具怎么做权限治理？',
+      track: 'project',
+      trackLabel: '我的项目追问',
+      type: 'project',
+      typeLabel: '项目深挖',
+      difficulty: '高级',
+      projectId: 'P2',
+      tags: ['MCP'],
+    },
+  ],
+  bankCitedCount: 1,
+  bankTotal: 1,
+  provider: 'local',
+  model: 'qwen4-35b',
+  latencyMs: 12345,
+};
+
+describe('面试计划题数估算与后端保持一致', () => {
+  it('按面试时长和风格估算题数', () => {
+    expect(estimatePlanQuestionCount(60, ['scenario', 'project', 'advanced'])).toBe(9);
+    expect(estimatePlanQuestionCount(60, ['basic'])).toBe(15);
+    expect(estimatePlanQuestionCount(60, ['handwrite'])).toBe(6);
+    expect(estimatePlanQuestionCount(30, ['handwrite'])).toBe(3);
+    expect(estimatePlanQuestionCount(90, ['scenario'])).toBe(13);
+  });
+
+  it('未知或空风格回落默认风格', () => {
+    expect(normalizePlanStyles([])).toEqual(['scenario', 'project', 'advanced']);
+    expect(normalizePlanStyles(['handwrite', 'unknown' as never, 'project', 'handwrite'])).toEqual([
+      'handwrite',
+      'project',
+    ]);
+  });
+
+  it('组件默认载入 60 分钟 / 9 题，切换时长后题数更新', () => {
+    render(<InterviewPlanTab />);
+    expect(screen.getByText('AI MOCK INTERVIEW PLANNER')).toBeTruthy();
+    expect(screen.getByText('预计题数')).toBeTruthy();
+    expect(screen.getAllByText('9').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '90 分钟' }));
+    expect(screen.getAllByText('14').length).toBeGreaterThan(0);
+  });
+});
+
+describe('面试计划导出', () => {
+  it('Markdown 包含岗位、题目、追问、来源与通道信息', () => {
+    const md = buildInterviewPlanMarkdown(samplePlan);
+    expect(md).toContain('# 示例公司 · AI Agent 开发工程师 模拟面试计划');
+    expect(md).toContain('## 四、面试题（2 道）');
+    expect(md).toContain('讲讲你在 P2 里怎么做 MCP 工具治理？');
+    expect(md).toContain('工具描述被篡改怎么办？');
+    expect(md).toContain('https://example.com/job');
+    expect(md).toContain('阿里云百炼 WebSearch MCP');
+    expect(md).toContain('个人题库 P2-01');
+    expect(md).toContain('## 八、个人题库参考（命中 1 / 共 1 题）');
+  });
+
+  it('HTML 自包含、淡蓝样式并转义用户内容与危险链接', () => {
+    const html = buildInterviewPlanHtml(samplePlan);
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain('#f3f9ff');
+    expect(html).toContain('示例&lt;公司&gt;');
+    expect(html).toContain('Agent JD &lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('href="javascript:alert(1)"');
+    expect(html).toContain('href="https://example.com/job"');
+    expect(html).toContain('@media print');
+    expect(html).toContain('个人题库参考（命中 1 / 共 1 题）');
+    expect(html).toContain('P2-01');
+  });
+
+  it('文件名清理非法字符且保留扩展名', () => {
+    expect(buildPlanFilename(samplePlan, 'md')).toMatch(/^面试计划-示例-公司-.*\.md$/);
+    expect(buildPlanFilename(samplePlan, 'html').endsWith('.html')).toBe(true);
+  });
+});

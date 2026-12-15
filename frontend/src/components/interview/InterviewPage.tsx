@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Play,
   RefreshCw,
+  Sparkles,
   Target,
   Telescope,
 } from 'lucide-react';
@@ -47,7 +48,11 @@ const MockInterviewTab = React.lazy(() =>
   import('./MockInterviewTab').then((module) => ({ default: module.MockInterviewTab }))
 );
 
-type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'books' | 'knowledge';
+const InterviewPlanTab = React.lazy(() =>
+  import('./InterviewPlanTab').then((module) => ({ default: module.InterviewPlanTab }))
+);
+
+type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'plan' | 'books' | 'knowledge';
 
 const STORAGE_KEY = 'p2.interview.progress.v1';
 
@@ -396,6 +401,7 @@ export const InterviewPage: React.FC = () => {
     { key: 'all', label: '常规题', count: questionCount - projectCount - handwriteCount, icon: <Layers size={15} />, hint: '八股 / 场景 / 排障 / 系统设计' },
     { key: 'project', label: '我的项目追问', count: projectCount, icon: <Telescope size={15} />, hint: '按真实项目归组，追实现细节' },
     { key: 'mock', label: '模拟面试', icon: <MessageSquare size={15} />, hint: '作答 → 评分 → 追问' },
+    { key: 'plan', label: 'AI 面试计划', icon: <Sparkles size={15} />, hint: 'JD + 简历 + 联网 → 计划' },
     { key: 'books', label: '三本书', count: 603, icon: <BookOpen size={15} />, hint: '304 + 172 + 127 页' },
     { key: 'knowledge', label: '知识库', count: knowledgeCount, icon: <BookMarked size={15} />, hint: 'DeepSeek / 微调 / 个人项目' },
   ];
@@ -404,7 +410,7 @@ export const InterviewPage: React.FC = () => {
     <div className="iv-page">
       <PageTitle
         title="面试 Agent"
-        subtitle="常规题、我的项目追问、手撕代码三条线分开练：先把项目和排障讲清楚，手撕放最后。"
+        subtitle="常规题、我的项目追问、手撕代码三条线分开练；新增 AI 面试计划：按岗位 JD、简历和面试时长联网排题。"
         icon={<Brain size={22} />}
         action={(
           <div className="iv-title-actions">
@@ -417,6 +423,9 @@ export const InterviewPage: React.FC = () => {
                 setTab('knowledge');
               }}
             />
+            <button className="iv-btn iv-btn-ai" onClick={() => setTab('plan')}>
+              <Sparkles size={14} /> AI 面试计划
+            </button>
             <button className="iv-btn iv-btn-ghost" onClick={() => setTab('knowledge')}>
               <BookMarked size={14} /> 知识库
             </button>
@@ -442,6 +451,7 @@ export const InterviewPage: React.FC = () => {
             <span>常规题 · 八股 / 场景 / 排障</span>
             <span>我的项目 · 实现细节追问</span>
             <span>手撕代码 · 低频</span>
+            <span>AI 面试计划 · 联网 JD</span>
             <span>Agent / RAG</span>
             <span>微调 / DeepSeek 原理</span>
             <span>异步 / 连接池 / 限流</span>
@@ -565,6 +575,18 @@ export const InterviewPage: React.FC = () => {
             onMastered={setMastered}
             onOpenP5Compare={openP5Compare}
           />
+        </Suspense>
+      )}
+      {tab === 'plan' && (
+        <Suspense fallback={(
+          <div className="iv-bank">
+            <div className="iv-empty">
+              <RefreshCw size={26} />
+              <p>AI 面试计划模块加载中…</p>
+            </div>
+          </div>
+        )}>
+          <InterviewPlanTab />
         </Suspense>
       )}
       {tab === 'books' && (

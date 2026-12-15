@@ -11,11 +11,58 @@ import type {
   InterviewSearchPayload,
   InterviewState,
   InterviewStats,
+  GeneratedInterviewJD,
+  InterviewPlan,
+  InterviewPlanStyle,
   KbBaseline,
   KbCompareResult,
   KnowledgeArticle,
   KnowledgeSummary,
 } from '../data/interview/types';
+
+/** 生成 JD：后端先走百炼 WebSearch MCP，再交给当前 LLM。 */
+export async function generateInterviewJD(input: {
+  company: string;
+  role: string;
+  salary: string;
+  extra?: string;
+}): Promise<GeneratedInterviewJD> {
+  return apiFetch<GeneratedInterviewJD>('/api/interview/plan/jd', {
+    method: 'POST',
+    body: JSON.stringify({
+      company: input.company,
+      role: input.role,
+      salary: input.salary,
+      extra: input.extra ?? '',
+    }),
+    timeoutMs: 240000,
+  });
+}
+
+/** 生成模拟面试计划：第一阶段固定调用联网搜索 MCP。 */
+export async function generateInterviewPlan(input: {
+  company: string;
+  role: string;
+  salary: string;
+  jd: string;
+  resume: string;
+  durationMinutes: number;
+  styles: InterviewPlanStyle[];
+}): Promise<InterviewPlan> {
+  return apiFetch<InterviewPlan>('/api/interview/plan/generate', {
+    method: 'POST',
+    body: JSON.stringify({
+      company: input.company,
+      role: input.role,
+      salary: input.salary,
+      jd: input.jd,
+      resume: input.resume,
+      duration_minutes: input.durationMinutes,
+      styles: input.styles,
+    }),
+    timeoutMs: 260000,
+  });
+}
 
 export async function evaluateInterviewAnswer(input: {
   questionId: string;

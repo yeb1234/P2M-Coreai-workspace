@@ -27,6 +27,7 @@ from app.models import InterviewAttempt, InterviewCardState, InterviewQuestionRe
 from app.services import interview_library
 from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
+from app.services.interview_plan import InterviewPlanError, generate_jd, generate_plan
 from app.services.interview_kb_compare import (
     KBCompareError,
     baseline_payload,
@@ -54,6 +55,23 @@ class EvaluateIn(BaseModel):
 
 class KBCompareIn(BaseModel):
     profile: str = Field(min_length=20, max_length=12_000)
+
+
+class GenerateJDIn(BaseModel):
+    company: str = Field(default="", max_length=80)
+    role: str = Field(min_length=2, max_length=80)
+    salary: str = Field(default="", max_length=40)
+    extra: str = Field(default="", max_length=500)
+
+
+class GeneratePlanIn(BaseModel):
+    company: str = Field(default="", max_length=80)
+    role: str = Field(min_length=2, max_length=80)
+    salary: str = Field(default="", max_length=40)
+    jd: str = Field(min_length=20, max_length=8_000)
+    resume: str = Field(min_length=20, max_length=12_000)
+    duration_minutes: int = Field(default=60, ge=20, le=180)
+    styles: list[str] = Field(default_factory=list)
 
 
 class ProgressIn(BaseModel):
@@ -283,6 +301,71 @@ def evaluate(
         "state": _state_dict(state),
         "quota": {"used": used, "limit": limit},
     }
+
+
+@router.post("/plan/jd")
+def generate_interview_jd(
+    payload: GenerateJDIn,
+    user: User = Depends(get_current_user),
+):
+    """根据公司/岗位/薪资生成 JD：第一步先调用百炼 WebSearch MCP 检索资料。"""
+    allowed, _ = ai_daily_limiter.hit(f"user:{user.id}")
+    if not allowed:
+        raise HTTPException(status_code=429, detail="请求太频繁，缓一分钟再试")
+    quota = ai_daily_quota_for(user.role)
+    ok, used, limit = quota.consume(user.id)
+    if not ok:
+        raise HTTPException(status_code=429, detail=quota_exceeded_detail(used, limit, "面试 JD 生成"))
+    try:
+        result = generate_jd(
+            company=payload.company,
+            role=payload.role,
+            salary=payload.salary,
+            extra=payload.extra,
+        )
+    except InterviewPlanError as exc:
+        quota.refund(user.id)
+        logger.warning("JD 生成失败 user=%s: %s", user.id, exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        quota.refund(user.id)
+        logger.exception("JD 生成异常 user=%s", user.id)
+        raise HTTPException(status_code=502, detail="JD 生成服务异常，请稍后重试") from exc
+    return {**result, "quota": {"used": used, "limit": limit}}
+
+
+@router.post("/plan/generate")
+def generate_interview_plan_endpoint(
+    payload: GeneratePlanIn,
+    user: User = Depends(get_current_user),
+):
+    """生成模拟面试计划：必须先联网检索岗位资料，再由 LLM 输出结构化计划。"""
+    allowed, _ = ai_daily_limiter.hit(f"user:{user.id}")
+    if not allowed:
+        raise HTTPException(status_code=429, detail="请求太频繁，缓一分钟再试")
+    quota = ai_daily_quota_for(user.role)
+    ok, used, limit = quota.consume(user.id)
+    if not ok:
+        raise HTTPException(status_code=429, detail=quota_exceeded_detail(used, limit, "模拟面试计划"))
+    try:
+        result = generate_plan(
+            company=payload.company,
+            role=payload.role,
+            salary=payload.salary,
+            jd=payload.jd,
+            resume=payload.resume,
+            duration_minutes=payload.duration_minutes,
+            styles=payload.styles,
+        )
+    except InterviewPlanError as exc:
+        quota.refund(user.id)
+        logger.warning("面试计划生成失败 user=%s: %s", user.id, exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        quota.refund(user.id)
+        logger.exception("面试计划生成异常 user=%s", user.id)
+        raise HTTPException(status_code=502, detail="面试计划生成服务异常，请稍后重试") from exc
+    return {**result, "quota": {"used": used, "limit": limit}}
 
 
 @router.get("/kb-baseline")

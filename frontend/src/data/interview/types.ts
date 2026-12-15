@@ -270,3 +270,103 @@ export interface KnowledgeBase {
   count: number;
   articles: KnowledgeArticle[];
 }
+
+/* ── AI 模拟面试计划（JD 生成 + 联网检索 + 结构化计划） ── */
+
+export type InterviewPlanStyle = 'scenario' | 'handwrite' | 'basic' | 'advanced' | 'project';
+
+export interface InterviewPlanSource {
+  title: string;
+  url: string;
+  hostname: string;
+  snippet: string;
+}
+
+export interface InterviewPlanWebSearchInfo {
+  used: boolean;
+  provider: string;
+  queries: string[];
+  sourceCount: number;
+  error: string;
+}
+
+export interface GeneratedInterviewJD {
+  jd: string;
+  sources: InterviewPlanSource[];
+  webSearch: InterviewPlanWebSearchInfo;
+  provider?: string;
+  model?: string;
+  latencyMs?: number;
+  quota?: { used: number; limit: number };
+}
+
+export interface InterviewPlanQuestion {
+  order: number;
+  type: string;
+  typeLabel: string;
+  difficulty: '基础' | '中档' | '高级' | string;
+  minutes: number;
+  question: string;
+  why: string;
+  assess: string[];
+  followUps: string[];
+  answerOutline: string[];
+  /** 复用了本应用个人题库里的题时，模型回填的题库 id；新题为空。 */
+  bankQuestionId?: string;
+}
+
+export interface InterviewPlanBankReference {
+  id: string;
+  title: string;
+  question: string;
+  track: string;
+  trackLabel: string;
+  type: string;
+  typeLabel: string;
+  difficulty: string;
+  projectId?: string | null;
+  tags: string[];
+}
+
+export interface InterviewPlanTimelineItem {
+  phase: string;
+  minutes: number;
+  goal: string;
+  questionCount: number;
+}
+
+export interface InterviewPlanWeight {
+  name: string;
+  weight: number;
+  reason: string;
+}
+
+export interface InterviewPlan {
+  title: string;
+  generatedAt: string;
+  company: string;
+  role: string;
+  salary: string;
+  durationMinutes: number;
+  targetQuestionCount: number;
+  styleLabels: string[];
+  candidateSummary: string;
+  jobSummary: string;
+  strategy: string;
+  competencyWeights: InterviewPlanWeight[];
+  timeline: InterviewPlanTimelineItem[];
+  questions: InterviewPlanQuestion[];
+  resumeRisks: string[];
+  tips: string[];
+  closingQuestions: string[];
+  sources: InterviewPlanSource[];
+  webSearch: InterviewPlanWebSearchInfo;
+  /** 同一应用个人题库里检索出的参考题（plan 生成时自动带入 prompt）。 */
+  bankReferences?: InterviewPlanBankReference[];
+  bankCitedCount?: number;
+  bankTotal?: number;
+  provider?: string;
+  model?: string;
+  latencyMs?: number;
+  quota?: { used: number; limit: number };
+}

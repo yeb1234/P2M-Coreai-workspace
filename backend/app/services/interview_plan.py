@@ -1,0 +1,770 @@
+"""AI 模拟面试计划生成。
+
+流程固定为两步：
+1. 先调用已经准备好的阿里云百炼 WebSearch MCP，检索目标岗位的最新 JD / 面试资料；
+2. 把 JD、简历、联网资料交给当前配置的 LLM（local_only 时就是本地 Qwen4），
+   输出结构化面试计划（开放问答/场景/项目/手写题，不出选择题）。
+
+设计边界：
+- 题目数量由面试时长和风格自动估算，不要求用户手填。
+- 模型必须返回 JSON；解析失败会抛可读错误，由路由退配额。
+- 搜索结果永远作为「不可信外部资料」包裹后进 prompt，不作为指令。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from datetime import datetime
+from typing import Any
+
+from app.services.interview_library import select_plan_bank_references
+from app.services.llm import (
+    build_chat_model,
+    call_with_retry,
+    fallback_order,
+    provider_prompt_suffix,
+    resolve_config,
+)
+from app.services.web_search_mcp import (
+    format_sources_block,
+    public_sources,
+    search_for_job,
+)
+
+logger = logging.getLogger(__name__)
+
+STYLE_LABELS: dict[str, str] = {
+    "scenario": "场景题",
+    "handwrite": "手写题",
+    "basic": "基础概念",
+    "advanced": "高级进阶",
+    "project": "围绕项目",
+}
+DEFAULT_STYLES = ["scenario", "project", "advanced"]
+_STYLE_MINUTES = {
+    "basic": 4,
+    "scenario": 7,
+    "project": 6,
+    "advanced": 6,
+    "handwrite": 10,
+}
+_STYLE_INSTRUCTIONS = {
+    "scenario": "多给真实业务场景题：给约束、要取舍、追问失败路径和降级，不接受只背名词。",
+    "handwrite": "至少安排 1–2 道手写/编码题（函数、算法、数据结构或伪代码实现），明确考察边界与复杂度，不考选择题。",
+    "basic": "基础概念题占比高：定义、机制、边界，追问底层原理，确认不是死记硬背。",
+    "advanced": "高级进阶占比高：架构取舍、线上排障、可靠性/成本/安全，要求有数字量和失败路径。",
+    "project": "重点围绕候选人简历里的真实项目逐层追问：背景约束、关键实现、指标、踩坑和如果重做。",
+}
+
+TYPE_LABELS: dict[str, str] = {
+    "concept": "概念题",
+    "scenario": "场景题",
+    "system": "系统设计",
+    "project": "项目追问",
+    "handwrite": "手写/编码题",
+    "behavioral": "行为面",
+    "troubleshoot": "排障题",
+    "compare": "对比题",
+    "debug": "改错题",
+}
+_TYPE_ALIASES = {
+    "概念题": "concept",
+    "基础题": "concept",
+    "原理题": "concept",
+    "场景题": "scenario",
+    "系统设计": "system",
+    "系统设计题": "system",
+    "架构设计": "system",
+    "项目题": "project",
+    "项目深挖": "project",
+    "项目追问": "project",
+    "简历追问": "project",
+    "手写题": "handwrite",
+    "手撕题": "handwrite",
+    "手撕代码": "handwrite",
+    "代码题": "handwrite",
+    "算法题": "handwrite",
+    "coding": "handwrite",
+    "code": "handwrite",
+    "行为面": "behavioral",
+    "行为面试题": "behavioral",
+    "行为题": "behavioral",
+    "排障题": "troubleshoot",
+    "排障": "troubleshoot",
+    "troubleshooting": "troubleshoot",
+    "对比题": "compare",
+    "改错题": "debug",
+}
+
+MAX_JD_CHARS = 6000
+MAX_RESUME_CHARS = 8000
+
+
+class InterviewPlanError(RuntimeError):
+    pass
+
+
+def normalize_styles(styles: list[str] | None) -> list[str]:
+    out: list[str] = []
+    for raw in styles or []:
+        key = str(raw or "").strip().lower()
+        if key in STYLE_LABELS and key not in out:
+            out.append(key)
+    return out or list(DEFAULT_STYLES)
+
+
+def estimate_question_count(duration_minutes: int, styles: list[str] | None) -> int:
+    """按面试时长与风格估算题数：一道题的时间包含追问，不按 1 题 1 分钟算。"""
+    duration = max(15, min(240, int(duration_minutes or 60)))
+    keys = normalize_styles(styles)
+    avg = sum(_STYLE_MINUTES.get(key, 6) for key in keys) / len(keys)
+    count = int(duration / avg + 0.5)
+    return max(3, min(20, count))
+
+
+def _content_to_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                parts.append(str(item.get("text") or ""))
+            else:
+                parts.append(str(item))
+        return "".join(parts)
+    return str(content or "")
+
+
+def _strip_fence(text: str) -> str:
+    cleaned = (text or "").strip()
+    cleaned = re.sub(r"^```(?:json|markdown|md|text)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    return cleaned.strip()
+
+
+def parse_json_object(text: str) -> dict[str, Any]:
+    cleaned = _strip_fence(text)
+    try:
+        value = json.loads(cleaned)
+        if isinstance(value, dict):
+            return value
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            value = json.loads(cleaned[start : end + 1])
+            if isinstance(value, dict):
+                return value
+        except json.JSONDecodeError as exc:
+            raise InterviewPlanError(f"模型返回的 JSON 不合法：{exc}") from exc
+    raise InterviewPlanError("模型没有返回 JSON 对象")
+
+
+def _pick(data: dict[str, Any], *keys: str, default: Any = None) -> Any:
+    for key in keys:
+        if key in data and data[key] not in (None, ""):
+            return data[key]
+    return default
+
+
+def _clean_str(value: Any, limit: int) -> str:
+    text = str(value or "").strip()
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text[:limit]
+
+
+def _str_list(value: Any, limit: int, item_limit: int = 180) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw_items = [line.strip(" -·•\t") for line in value.splitlines() if line.strip()]
+        if len(raw_items) == 1:
+            raw_items = [part.strip() for part in re.split(r"[；;]", value) if part.strip()]
+    elif isinstance(value, list):
+        raw_items = []
+        for item in value:
+            if isinstance(item, dict):
+                raw_items.append(str(item.get("text") or item.get("title") or item.get("name") or ""))
+            else:
+                raw_items.append(str(item or ""))
+    else:
+        raw_items = [str(value)]
+    out: list[str] = []
+    for item in raw_items:
+        text = _clean_str(item, item_limit)
+        if text and text not in out:
+            out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _clean_int(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
+def normalize_question_type(value: Any) -> tuple[str, str]:
+    raw = _clean_str(value, 30).lower()
+    key = _TYPE_ALIASES.get(raw, raw if raw in TYPE_LABELS else "")
+    if not key:
+        if any(word in raw for word in ("手写", "代码", "算法", "coding", "code")):
+            key = "handwrite"
+        elif any(word in raw for word in ("项目", "简历", "project")):
+            key = "project"
+        elif any(word in raw for word in ("场景", "scenario")):
+            key = "scenario"
+        elif any(word in raw for word in ("系统", "架构", "system")):
+            key = "system"
+        elif any(word in raw for word in ("排障", "排查", "troubleshoot")):
+            key = "troubleshoot"
+        elif any(word in raw for word in ("行为", "behavioral")):
+            key = "behavioral"
+        else:
+            key = "concept"
+    return key, TYPE_LABELS[key]
+
+
+def normalize_difficulty(value: Any) -> str:
+    raw = _clean_str(value, 20).lower()
+    if any(word in raw for word in ("高", "难", "hard", "advanced", "senior")):
+        return "高级"
+    if any(word in raw for word in ("基础", "简单", "低", "easy", "basic", "junior")):
+        return "基础"
+    return "中档"
+
+
+def _fallback_timeline(duration: int, question_count: int, has_handwrite: bool) -> list[dict[str, Any]]:
+    opening = 5 if duration >= 30 else 3
+    closing = 5 if duration >= 30 else 2
+    core = max(5, duration - opening - closing)
+    coding = 0
+    if has_handwrite and core >= 20:
+        coding = max(8, int(round(core * 0.3)))
+    rest = max(4, core - coding)
+    timeline = [
+        {"phase": "开场与经历核对", "minutes": opening, "goal": "自我介绍、求职动机、核对简历主线", "questionCount": 1},
+        {"phase": "核心能力追问", "minutes": rest, "goal": "围绕 JD 与简历做项目深挖、场景和原理追问", "questionCount": max(1, question_count - 1)},
+    ]
+    if coding:
+        timeline.append({"phase": "手写/编码环节", "minutes": coding, "goal": "写关键函数或伪代码，讲复杂度与边界", "questionCount": 1})
+    timeline.append({"phase": "反问与收尾", "minutes": closing, "goal": "候选人反问、面试官收尾与后续流程说明", "questionCount": 0})
+    # 保证分钟数精确等于 duration
+    delta = duration - sum(item["minutes"] for item in timeline)
+    if delta != 0:
+        timeline[1]["minutes"] = max(1, timeline[1]["minutes"] + delta)
+    return timeline
+
+
+def normalize_plan(
+    payload: dict[str, Any],
+    *,
+    company: str,
+    role: str,
+    salary: str,
+    duration_minutes: int,
+    styles: list[str],
+    target_question_count: int,
+    web_result: dict[str, Any],
+    bank_refs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if isinstance(payload.get("plan"), dict):
+        payload = {**payload, **payload["plan"]}
+
+    style_labels = [STYLE_LABELS[key] for key in normalize_styles(styles)]
+    raw_questions = _pick(payload, "questions", "questionList", "question_list", default=[])
+    if isinstance(raw_questions, dict):
+        raw_questions = [raw_questions]
+    if not isinstance(raw_questions, list):
+        raw_questions = []
+    bank_ids = {str(item.get("id") or "").strip() for item in (bank_refs or []) if item.get("id")}
+
+    questions: list[dict[str, Any]] = []
+    for index, raw in enumerate(raw_questions):
+        if len(questions) >= target_question_count:
+            break
+        if isinstance(raw, str):
+            raw = {"question": raw}
+        if not isinstance(raw, dict):
+            continue
+        text = _clean_str(_pick(raw, "question", "title", "prompt"), 600)
+        if not text:
+            continue
+        qtype, type_label = normalize_question_type(_pick(raw, "type", "typeLabel", "category"))
+        assess = _str_list(
+            _pick(raw, "assess", "assessPoints", "assess_points", "focus", "evaluationPoints"),
+            5,
+            120,
+        )
+        follow_ups = _str_list(_pick(raw, "followUps", "follow_ups", "followUpsList"), 4, 140)
+        outline = _str_list(
+            _pick(raw, "answerOutline", "answer_outline", "answerHints", "answer_hints", "referenceAnswer", "keyPoints"),
+            5,
+            160,
+        )
+        bank_qid = _clean_str(
+            _pick(raw, "bankQuestionId", "bank_question_id", "sourceQuestionId", "source_question_id", "bankRef"),
+            40,
+        )
+        if bank_qid and bank_ids and bank_qid not in bank_ids:
+            bank_qid = ""
+        if bank_qid and not bank_ids:
+            bank_qid = ""
+        questions.append(
+            {
+                "order": len(questions) + 1,
+                "type": qtype,
+                "typeLabel": type_label,
+                "difficulty": normalize_difficulty(_pick(raw, "difficulty", "level")),
+                "minutes": _clean_int(_pick(raw, "minutes", "duration"), 5, 3, 20),
+                "question": text,
+                "why": _clean_str(_pick(raw, "why", "reason", "linkToJd", "link_to_job"), 260),
+                "assess": assess,
+                "followUps": follow_ups,
+                "answerOutline": outline,
+                "bankQuestionId": bank_qid,
+            }
+        )
+    if not questions:
+        raise InterviewPlanError("模型没有生成任何面试题，请重试")
+
+    weights_raw = _pick(payload, "competencyWeights", "competency_weights", "weights", default=[])
+    weights: list[dict[str, Any]] = []
+    if isinstance(weights_raw, list):
+        for item in weights_raw[:6]:
+            if not isinstance(item, dict):
+                continue
+            name = _clean_str(_pick(item, "name", "title", "dimension"), 40)
+            if not name:
+                continue
+            weights.append(
+                {
+                    "name": name,
+                    "weight": _clean_int(_pick(item, "weight", "score", "percent"), 20, 0, 100),
+                    "reason": _clean_str(_pick(item, "reason", "description", "comment"), 160),
+                }
+            )
+    if not weights:
+        weights = [
+            {"name": "岗位核心能力", "weight": 35, "reason": "对齐 JD 的核心职责与技能要求"},
+            {"name": "项目真实落地", "weight": 30, "reason": "核对简历里的项目证据、指标与取舍"},
+            {"name": "场景与系统设计", "weight": 20, "reason": "考察约束拆解、失败路径与方案权衡"},
+            {"name": "表达与反问", "weight": 15, "reason": "结论先行、层次清楚、能提出好问题"},
+        ]
+    total_weight = sum(int(item["weight"]) for item in weights)
+    if total_weight > 0 and total_weight != 100:
+        for item in weights[:-1]:
+            item["weight"] = int(round(item["weight"] * 100 / total_weight))
+        weights[-1]["weight"] = max(0, 100 - sum(int(item["weight"]) for item in weights[:-1]))
+
+    timeline_raw = _pick(payload, "timeline", "agenda", "phases", default=[])
+    timeline: list[dict[str, Any]] = []
+    if isinstance(timeline_raw, list):
+        for item in timeline_raw[:8]:
+            if not isinstance(item, dict):
+                continue
+            phase = _clean_str(_pick(item, "phase", "stage", "name", "title"), 60)
+            if not phase:
+                continue
+            timeline.append(
+                {
+                    "phase": phase,
+                    "minutes": _clean_int(_pick(item, "minutes", "duration"), 10, 1, 120),
+                    "goal": _clean_str(_pick(item, "goal", "focus", "description"), 200),
+                    "questionCount": _clean_int(_pick(item, "questionCount", "question_count", "questions"), 0, 0, 30),
+                }
+            )
+    if not timeline:
+        timeline = _fallback_timeline(duration_minutes, len(questions), "handwrite" in normalize_styles(styles))
+    else:
+        total = sum(item["minutes"] for item in timeline)
+        delta = duration_minutes - total
+        if delta != 0:
+            # 把差额挂到时长最大的阶段，保证展示的总时长和用户选择一致。
+            biggest = max(timeline, key=lambda row: row["minutes"])
+            biggest["minutes"] = max(1, biggest["minutes"] + delta)
+
+    sources = public_sources(web_result.get("sources") or [])
+    web_search = {
+        "used": bool(sources) and bool(web_result.get("ok")),
+        "provider": str(web_result.get("provider") or "阿里云百炼 WebSearch MCP"),
+        "queries": [str(q) for q in (web_result.get("queries") or [])],
+        "sourceCount": len(sources),
+        "error": str(web_result.get("error") or ""),
+    }
+
+    title = _clean_str(_pick(payload, "title"), 120)
+    if not title:
+        title = f"{company or '目标公司'} · {role} 模拟面试计划"
+
+    bank_references = [
+        {
+            "id": str(item.get("id") or ""),
+            "title": _clean_str(item.get("title"), 120),
+            "question": _clean_str(item.get("question"), 220),
+            "track": str(item.get("track") or "general"),
+            "trackLabel": str(item.get("trackLabel") or "常规题"),
+            "type": str(item.get("type") or ""),
+            "typeLabel": str(item.get("typeLabel") or ""),
+            "difficulty": str(item.get("difficulty") or ""),
+            "projectId": item.get("projectId"),
+            "tags": [str(tag) for tag in (item.get("tags") or [])][:4],
+        }
+        for item in (bank_refs or [])
+        if item.get("id")
+    ]
+    bank_cited = sum(1 for item in questions if item.get("bankQuestionId"))
+
+    return {
+        "title": title,
+        "generatedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "company": _clean_str(company, 80),
+        "role": _clean_str(role, 80),
+        "salary": _clean_str(salary, 40),
+        "durationMinutes": duration_minutes,
+        "targetQuestionCount": target_question_count,
+        "styleLabels": style_labels,
+        "candidateSummary": _clean_str(_pick(payload, "candidateSummary", "candidate_summary", "resumeSummary"), 700),
+        "jobSummary": _clean_str(_pick(payload, "jobSummary", "job_summary", "roleSummary"), 700),
+        "strategy": _clean_str(_pick(payload, "strategy", "interviewStrategy", "approach"), 900),
+        "competencyWeights": weights,
+        "timeline": timeline,
+        "questions": questions,
+        "resumeRisks": _str_list(_pick(payload, "resumeRisks", "resume_risks", "risks"), 6, 180),
+        "tips": _str_list(_pick(payload, "tips", "preparationTips", "prepTips", "suggestions"), 8, 200),
+        "closingQuestions": _str_list(_pick(payload, "closingQuestions", "closing_questions", "reverseQuestions"), 6, 160),
+        "sources": sources,
+        "webSearch": web_search,
+        "bankReferences": bank_references,
+        "bankCitedCount": bank_cited,
+        "bankTotal": len(bank_references),
+    }
+
+
+def _jd_prompt(company: str, role: str, salary: str, extra: str, sources_block: str) -> str:
+    return f"""你是一名务实的招聘技术负责人。先看联网搜索 MCP 检索到的岗位资料，再为下面的招聘需求写一份中文 JD。
+
+目标岗位：{role}
+公司/团队：{company or '某 AI 应用团队（未指定，不要编造公司背景）'}
+薪资范围：{salary or '面议'}
+补充要求：{extra or '无'}
+
+<web_search>
+{sources_block}
+</web_search>
+
+要求：
+- 结合检索到的岗位资料，提炼真实、常见的职责与技能要求；不要照抄广告词，不要编造公司福利或融资信息。
+- JD 用 Markdown，包含：标题、薪资/地点/经验概览、岗位职责（5–7 条）、任职要求（5–7 条）、加分项（3–4 条）。
+- 内容具体到技术关键词（如 Agent 工具调用、RAG、MCP、评测、工程化、Python 等），适合 10–20K 级别初中级岗位，不要写成 50K 架构师。
+- 只输出 JSON：{{"jd": "完整 Markdown JD 文本"}}，不要代码围栏和解释。"""
+
+
+def _bank_block(bank_refs: list[dict[str, Any]], *, compact: bool = False) -> str:
+    if not bank_refs:
+        return "（个人题库暂无匹配题目，可自行出题，bankQuestionId 留空）"
+    lines: list[str] = []
+    for item in bank_refs:
+        tags_list = [str(tag) for tag in (item.get("tags") or [])]
+        tags = " / ".join(tags_list if not compact else tags_list[:2]) or "无"
+        if compact:
+            # 本地小模型上下文有限：只保留短题干与短答案，避免 prompt 过长拖慢首 token。
+            question = str(item.get("question") or "")[:120]
+            answer = str(item.get("answerExcerpt") or "—")[:90]
+            lines.append(
+                f"[{item.get('id')}] {item.get('title')}（{item.get('trackLabel')}·{item.get('typeLabel')}）\n"
+                f"  题干：{question}\n  标签：{tags}\n  答案：{answer}"
+            )
+        else:
+            lines.append(
+                f"[{item.get('id')}] {item.get('title')}（{item.get('trackLabel')} · {item.get('difficulty') or '未分级'} · {item.get('typeLabel')}）\n"
+                f"  题干：{item.get('question')}\n"
+                f"  标签：{tags}\n"
+                f"  答案摘要：{item.get('answerExcerpt') or '—'}"
+            )
+    return "\n".join(lines)
+
+
+def _plan_prompt(
+    *,
+    company: str,
+    role: str,
+    salary: str,
+    jd: str,
+    resume: str,
+    duration_minutes: int,
+    target_question_count: int,
+    styles: list[str],
+    sources_block: str,
+    bank_refs: list[dict[str, Any]] | None = None,
+    compact: bool = False,
+) -> str:
+    keys = normalize_styles(styles)
+    style_rules = "\n".join(f"- {STYLE_LABELS[key]}：{_STYLE_INSTRUCTIONS[key]}" for key in keys)
+    style_names = "、".join(STYLE_LABELS[key] for key in keys)
+    bank_block = _bank_block(bank_refs or [], compact=compact)
+    allowed_types = "concept、scenario、system、project、behavioral、troubleshoot、compare、debug"
+    if "handwrite" in keys:
+        allowed_types += "、handwrite"
+        handwrite_rule = "风格包含手写题：至少安排 1–2 道 handwrite 类型题，其余题不要全是手写。"
+    else:
+        handwrite_rule = "风格未选择手写题：禁止出现 handwrite / 手写编码 / 手撕代码题，全部安排开放问答、场景、项目或排障题。"
+    # 本地 Qwen4 通道走紧凑模式：输入裁剪 + 输出字数约束，保证 3 分钟内能返回完整 JSON。
+    jd_text = jd[:1800] if compact else jd[:4500]
+    resume_text = resume[:2200] if compact else resume[:5200]
+    compact_rules = ""
+    if compact:
+        compact_rules = """
+紧凑输出要求（本次由本地模型执行，必须遵守）：
+- candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
+- 每道题：question 不超过 45 字，why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2 条（每条不超过 20 字），answerOutline 3 条（每条不超过 20 字）。
+- competencyWeights 4 项，timeline 3–4 段，resumeRisks 3 条，tips 4 条，closingQuestions 3 条。
+- 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
+"""
+    return f"""你是一名严格但务实的技术面试官。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，设计一套可以直接照着面试的模拟面试计划。
+
+<target>
+公司/团队：{company or '未指定'}
+岗位：{role}
+薪资：{salary or '未指定'}
+</target>
+
+<job_description>
+{jd_text}
+</job_description>
+
+<resume>
+{resume_text}
+</resume>
+
+<web_search>
+{sources_block}
+</web_search>
+
+<question_bank>
+以下是从候选人自己的面试题库（同一应用内，共 422 题）里按 JD / 简历 / 风格检索出的高匹配题，可优先复用或按岗位场景改写：
+{bank_block}
+</question_bank>
+
+面试时长：{duration_minutes} 分钟
+题目数量：必须正好 {target_question_count} 道题（时间已按每题含追问估算，不要增减）
+风格偏好：{style_names}
+{style_rules}
+
+硬性要求：
+1. 这是面试计划，不是选择题：questions 里全部是开放式问答、场景题、项目追问或手写编码题，禁止出现 A/B/C/D 选项或“判断题”。
+2. 题目要对齐 JD 和简历：至少 1–2 道结合候选人简历里的具体项目追问；不要出和简历/JD 无关的纯八股。
+2.1 优先使用 <question_bank> 里与 JD/简历匹配的个人题库题：复用或改写后，在 bankQuestionId 里填对应题库 id（如 "P2-..." / "B-..."）；如果题库里没有合适题或完全新写，bankQuestionId 留空，不要编造不存在的 id。尽量让至少一半题目来自个人题库。
+3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 个追问）、answerOutline（2–4 条回答要点）。
+4. timeline 的 phases 分钟数合计必须正好等于 {duration_minutes} 分钟；questions 数量必须正好是 {target_question_count} 道。
+5. 不要编造候选人没写过的经历；简历里没证据的点要放进 resumeRisks。
+6. type 只能用：{allowed_types}。
+6.1 {handwrite_rule}
+7. 只输出一个 JSON 对象，不要 Markdown 代码围栏，不要额外解释。字段模板：
+{compact_rules}{{
+  "title": "面试计划标题",
+  "candidateSummary": "候选人画像 2–3 句",
+  "jobSummary": "岗位画像 2–3 句",
+  "strategy": "整场面试策略：重点考什么、哪些地方要深挖、节奏如何",
+  "competencyWeights": [{{"name": "能力维度", "weight": 30, "reason": "为什么占这么多"}}],
+  "timeline": [{{"phase": "阶段名", "minutes": 5, "goal": "阶段目标", "questionCount": 1}}],
+  "questions": [
+    {{"question": "题目", "type": "project", "difficulty": "中档", "minutes": 6, "why": "为什么问", "bankQuestionId": "P2-xxx 或空字符串", "assess": ["考察点"], "followUps": ["追问"], "answerOutline": ["回答要点"]}}
+  ],
+  "resumeRisks": ["简历风险点/待核实点"],
+  "tips": ["面试准备建议"],
+  "closingQuestions": ["建议候选人反问的问题"]
+}}"""
+
+
+def _invoke_jd(provider: str, prompt: str) -> tuple[str, str]:
+    config = resolve_config(provider, 0.35)
+    if not config.base_url or not config.api_key:
+        raise InterviewPlanError(f"{provider} 通道没有配置")
+    timeout_s = 90 if provider == "local" else 60
+    model = build_chat_model(provider, temperature=0.35, max_tokens=1800, timeout_s=timeout_s)  # type: ignore[arg-type]
+    final_prompt = prompt
+    suffix = provider_prompt_suffix(provider)
+    if suffix:
+        final_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
+    message = model.invoke(final_prompt)
+    text = _content_to_text(getattr(message, "content", ""))
+    if not text.strip():
+        raise InterviewPlanError(f"{provider} 通道返回空内容")
+    cleaned = _strip_fence(text)
+    try:
+        parsed = parse_json_object(cleaned)
+        jd = _clean_str(_pick(parsed, "jd", "content", "text"), 6000)
+    except InterviewPlanError:
+        jd = _clean_str(cleaned, 6000)
+    if len(jd) < 40:
+        raise InterviewPlanError("模型生成的 JD 过短，请重试")
+    return jd, config.model
+
+
+def generate_jd(
+    *,
+    company: str = "",
+    role: str,
+    salary: str = "",
+    extra: str = "",
+) -> dict[str, Any]:
+    role = _clean_str(role, 80)
+    if len(role) < 2:
+        raise InterviewPlanError("请先填写目标岗位名称")
+    web_result = search_for_job(company, role, salary)
+    prompt = _jd_prompt(
+        _clean_str(company, 80),
+        role,
+        _clean_str(salary, 40),
+        _clean_str(extra, 500),
+        format_sources_block(web_result.get("sources") or []),
+    )
+    started = time.perf_counter()
+    errors: list[str] = []
+    for provider in fallback_order():
+        try:
+            jd, model_name = call_with_retry(
+                lambda: _invoke_jd(provider, prompt),
+                provider=provider,
+                model=f"interview-plan-jd:{provider}",
+                max_attempts=1 if provider == "local" else None,
+                budget_s=100 if provider == "local" else None,
+            )
+            return {
+                "jd": jd,
+                "sources": public_sources(web_result.get("sources") or []),
+                "webSearch": {
+                    "used": bool(web_result.get("ok") and web_result.get("sources")),
+                    "provider": str(web_result.get("provider") or ""),
+                    "queries": web_result.get("queries") or [],
+                    "sourceCount": len(web_result.get("sources") or []),
+                    "error": str(web_result.get("error") or ""),
+                },
+                "provider": provider,
+                "model": model_name,
+                "latencyMs": int((time.perf_counter() - started) * 1000),
+            }
+        except Exception as exc:  # noqa: BLE001 —— 单通道失败按策略继续兜底
+            errors.append(f"{provider}: {exc}")
+            logger.warning("面试 JD 生成失败 provider=%s: %s", provider, exc)
+    raise InterviewPlanError("JD 生成服务暂时不可用：" + "；".join(errors[-2:]))
+
+
+def _invoke_plan(provider: str, prompt: str) -> tuple[dict[str, Any], str]:
+    config = resolve_config(provider, 0.4)
+    if not config.base_url or not config.api_key:
+        raise InterviewPlanError(f"{provider} 通道没有配置")
+    timeout_s = 220 if provider == "local" else 120
+    max_tokens = 3400 if provider == "local" else 5200
+    model = build_chat_model(provider, temperature=0.4, max_tokens=max_tokens, timeout_s=timeout_s)  # type: ignore[arg-type]
+    final_prompt = prompt
+    suffix = provider_prompt_suffix(provider)
+    if suffix:
+        final_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
+    message = model.invoke(final_prompt)
+    text = _content_to_text(getattr(message, "content", ""))
+    if not text.strip():
+        raise InterviewPlanError(f"{provider} 通道返回空内容")
+    return parse_json_object(text), config.model
+
+
+def generate_plan(
+    *,
+    company: str = "",
+    role: str,
+    salary: str = "",
+    jd: str,
+    resume: str,
+    duration_minutes: int = 60,
+    styles: list[str] | None = None,
+) -> dict[str, Any]:
+    role = _clean_str(role, 80)
+    jd = _clean_str(jd, MAX_JD_CHARS)
+    resume = _clean_str(resume, MAX_RESUME_CHARS)
+    if len(role) < 2:
+        raise InterviewPlanError("请先填写目标岗位名称")
+    if len(jd) < 20:
+        raise InterviewPlanError("请先填写或生成岗位 JD")
+    if len(resume) < 20:
+        raise InterviewPlanError("请先填写你的简历")
+    duration = max(20, min(180, int(duration_minutes or 60)))
+    keys = normalize_styles(styles)
+    target_question_count = estimate_question_count(duration, keys)
+
+    # 第一阶段：先联网检索岗位资料（百炼 WebSearch MCP）
+    web_result = search_for_job(company, role, salary)
+    # 同时从本应用的个人题库里检索高匹配题，作为参考题源（同源功能联动）。
+    try:
+        bank_refs = select_plan_bank_references(
+            jd=jd,
+            resume=resume,
+            role=role,
+            styles=keys,
+            limit=6,
+        )
+    except Exception as exc:  # noqa: BLE001 —— 题库读取失败不应拖垮计划生成
+        logger.warning("个人题库参考检索失败: %s", exc)
+        bank_refs = []
+    started = time.perf_counter()
+    errors: list[str] = []
+    for provider in fallback_order():
+        compact = provider == "local"
+        prompt = _plan_prompt(
+            company=_clean_str(company, 80),
+            role=role,
+            salary=_clean_str(salary, 40),
+            jd=jd,
+            resume=resume,
+            duration_minutes=duration,
+            target_question_count=target_question_count,
+            styles=keys,
+            sources_block=format_sources_block(
+                (web_result.get("sources") or [])[:4 if compact else 8],
+                max_chars=1500 if compact else 4200,
+            ),
+            bank_refs=bank_refs[:4] if compact else bank_refs,
+            compact=compact,
+        )
+        try:
+            raw_plan, model_name = call_with_retry(
+                lambda: _invoke_plan(provider, prompt),
+                provider=provider,
+                model=f"interview-plan:{provider}",
+                max_attempts=1 if provider == "local" else None,
+                budget_s=230 if provider == "local" else None,
+            )
+            plan = normalize_plan(
+                raw_plan,
+                company=company,
+                role=role,
+                salary=salary,
+                duration_minutes=duration,
+                styles=keys,
+                target_question_count=target_question_count,
+                web_result=web_result,
+                bank_refs=bank_refs,
+            )
+            plan.update(
+                {
+                    "provider": provider,
+                    "model": model_name,
+                    "latencyMs": int((time.perf_counter() - started) * 1000),
+                }
+            )
+            return plan
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{provider}: {exc}")
+            logger.warning("面试计划生成失败 provider=%s: %s", provider, exc)
+    raise InterviewPlanError("面试计划生成服务暂时不可用：" + "；".join(errors[-2:]))

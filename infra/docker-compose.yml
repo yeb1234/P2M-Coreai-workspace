@@ -180,6 +180,13 @@ services:
       EXTERNAL_LLM_THINKING: ${EXTERNAL_LLM_THINKING:-false}
       LLM_USAGE_POLICY: ${LLM_USAGE_POLICY:-external_only}
       LLM_CONTEXT_TOKEN_LIMIT: ${LLM_CONTEXT_TOKEN_LIMIT:-16000}
+      # ---- 联网搜索 MCP（面试 JD / 面试计划的第一阶段检索）----
+      BAILIAN_MCP_API_KEY: ${BAILIAN_MCP_API_KEY:-}
+      BAILIAN_MCP_SEARCH_URL: ${BAILIAN_MCP_SEARCH_URL:-https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/mcp}
+      BAILIAN_MCP_SEARCH_TOOL: ${BAILIAN_MCP_SEARCH_TOOL:-bailian_web_search}
+      BAILIAN_MCP_SEARCH_COUNT: ${BAILIAN_MCP_SEARCH_COUNT:-5}
+      BAILIAN_MCP_SEARCH_TIMEOUT_SECONDS: ${BAILIAN_MCP_SEARCH_TIMEOUT_SECONDS:-15}
+      BAILIAN_MCP_SEARCH_CACHE_TTL: ${BAILIAN_MCP_SEARCH_CACHE_TTL:-600}
       # ---- 转写 ----
       # 这组变量之前完全没透传，容器一直在用代码默认值（faster-whisper + small + int8），
       # .env 里配的 whisper.cpp / large-v3 从来没生效过 —— 而且 Linux 容器也跑不了 Windows exe。
@@ -397,6 +404,13 @@ services:
       EXTERNAL_LLM_THINKING: ${EXTERNAL_LLM_THINKING:-false}
       LLM_USAGE_POLICY: ${LLM_USAGE_POLICY:-external_only}
       LLM_CONTEXT_TOKEN_LIMIT: ${LLM_CONTEXT_TOKEN_LIMIT:-16000}
+      # ---- 联网搜索 MCP（面试 JD / 面试计划的第一阶段检索）----
+      BAILIAN_MCP_API_KEY: ${BAILIAN_MCP_API_KEY:-}
+      BAILIAN_MCP_SEARCH_URL: ${BAILIAN_MCP_SEARCH_URL:-https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/mcp}
+      BAILIAN_MCP_SEARCH_TOOL: ${BAILIAN_MCP_SEARCH_TOOL:-bailian_web_search}
+      BAILIAN_MCP_SEARCH_COUNT: ${BAILIAN_MCP_SEARCH_COUNT:-5}
+      BAILIAN_MCP_SEARCH_TIMEOUT_SECONDS: ${BAILIAN_MCP_SEARCH_TIMEOUT_SECONDS:-15}
+      BAILIAN_MCP_SEARCH_CACHE_TTL: ${BAILIAN_MCP_SEARCH_CACHE_TTL:-600}
       # ---- 转写 ----
       # 这组变量之前完全没透传，容器一直在用代码默认值（faster-whisper + small + int8），
       # .env 里配的 whisper.cpp / large-v3 从来没生效过 —— 而且 Linux 容器也跑不了 Windows exe。

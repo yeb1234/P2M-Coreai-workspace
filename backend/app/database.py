@@ -118,6 +118,16 @@ class Settings(BaseSettings):
     llm_usage_policy: str = "external_only"
     llm_context_token_limit: int = 32000
 
+    # ---------------- 联网搜索 MCP（阿里云百炼 WebSearch）----------------
+    # 复用 P1 已申请好的百炼 WebSearch MCP：面试计划生成前先联网检索岗位资料。
+    # API Key 只从环境变量读，绝不下发前端或写进日志。
+    bailian_mcp_api_key: str = ""
+    bailian_mcp_search_url: str = "https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/mcp"
+    bailian_mcp_search_tool: str = "bailian_web_search"
+    bailian_mcp_search_count: int = 5
+    bailian_mcp_search_timeout_seconds: float = 15.0
+    bailian_mcp_search_cache_ttl: int = 600
+
     # ---------------- Langfuse 观测 ----------------
     # 默认关闭：没配 key 的本地/CI 环境不应尝试外发，更不应该拖慢启动。
     # 打开后所有链路 fail-open —— Langfuse 挂了只影响看板，不影响对话。

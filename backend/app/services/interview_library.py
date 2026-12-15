@@ -405,6 +405,108 @@ def knowledge_detail(article_id: str) -> dict | None:
     return _read_through(_cache_key("knowledge", normalized_id), build, ttl=1800)
 
 
+_TRACK_LABELS = {"general": "常规题", "project": "我的项目追问", "handwrite": "手撕代码"}
+
+
+def select_plan_bank_references(
+    *,
+    jd: str,
+    resume: str,
+    role: str = "",
+    styles: list[str] | None = None,
+    limit: int = 6,
+) -> list[dict]:
+    """从本应用的个人题库里挑出与 JD / 简历 / 风格最贴合的参考答案题。
+
+    面试计划生成的第一阶段联网检索岗位资料之后，会把这里选出的题作为
+    「个人题库参考」塞进 prompt，让模型优先复用/改编用户自己的题，而不是纯编新题。
+    返回轻量详情（答案只截摘要），不暴露给无关页面。
+    """
+    if not question_count():
+        return []
+    safe_limit = max(1, min(int(limit or 6), 12))
+    style_set = {str(item or "").strip().lower() for item in (styles or [])}
+    queries: list[str] = []
+    for part in (role, (jd or "")[:900], (resume or "")[:900]):
+        text = _norm(part)
+        if text:
+            queries.append(text)
+    # 风格关键词补一条，保证场景/项目/高级等偏好能命中相应标签。
+    style_terms = {
+        "scenario": "场景 设计 取舍 降级 排障",
+        "project": "项目 实现 架构 指标",
+        "advanced": "并发 缓存 可靠性 超时 权限",
+        "basic": "原理 机制 区别 基础",
+        "handwrite": "手写 算法 数据结构 代码",
+    }
+    for key in sorted(style_set):
+        if key in style_terms:
+            queries.append(_norm(style_terms[key]))
+    if not queries:
+        queries = [""]
+    query_tokens = [(query, _query_tokens(query)) for query in queries]
+
+    scored: list[tuple[float, dict]] = []
+    for question in questions():
+        track = track_of(question)
+        # 没选手写风格就不把 78 道手撕题塞进参考，避免模型硬排手写题。
+        if track == "handwrite" and "handwrite" not in style_set:
+            continue
+        best = 0
+        total = 0
+        for query, tokens in query_tokens:
+            value = _score_question(question, query, tokens)
+            best = max(best, value)
+            total += value
+        score = best + total * 0.12
+        if track == "project" and "project" in style_set:
+            score += 18
+        if track == "handwrite" and "handwrite" in style_set:
+            score += 12
+        if "advanced" in style_set and str(question.get("difficulty") or "") in {"高级", "压轴"}:
+            score += 5
+        if "basic" in style_set and str(question.get("difficulty") or "") in {"基础", "中档"}:
+            score += 3
+        if score > 0:
+            scored.append((score, question))
+    if not scored:
+        # 极端情况下（JD/简历全是冷门词）至少给项目题或常规高频题兜底。
+        fallback_track = "project" if "project" in style_set else "general"
+        scored = [(1.0, question) for question in questions() if track_of(question) == fallback_track][:safe_limit]
+    scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("id") or "")))
+    selected: list[dict] = []
+    seen: set[str] = set()
+    for _, question in scored:
+        qid = str(question.get("id") or "").strip()
+        if not qid or qid in seen:
+            continue
+        seen.add(qid)
+        track = track_of(question)
+        answer = _truncate(str(question.get("answer") or ""), 220).replace("\n", " ")
+        rubric = question.get("rubric") or []
+        if not isinstance(rubric, list):
+            rubric = [str(rubric)]
+        selected.append(
+            {
+                "id": qid,
+                "title": str(question.get("title") or qid),
+                "question": str(question.get("question") or "")[:260],
+                "track": track,
+                "trackLabel": _TRACK_LABELS.get(track, "常规题"),
+                "type": str(question.get("type") or ""),
+                "typeLabel": _TYPE_LABELS.get(str(question.get("type") or ""), "概念"),
+                "difficulty": str(question.get("difficulty") or ""),
+                "projectId": question.get("projectId"),
+                "tags": [str(tag) for tag in (question.get("tags") or [])][:4],
+                "answerExcerpt": answer,
+                "rubric": [str(item) for item in rubric][:3],
+            }
+        )
+        if len(selected) >= safe_limit:
+            break
+    return selected
+
+
 def search_library(query: str, limit: int = 8) -> dict:
     """页面级搜索：题目 + 知识库一次返回，前端不需要本地整包。"""
     safe_limit = max(1, min(int(limit or 8), 20))

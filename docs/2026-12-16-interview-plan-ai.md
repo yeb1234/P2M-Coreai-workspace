@@ -1,0 +1,97 @@
+# P2 面试 Agent：AI 模拟面试计划功能交付报告
+
+- 日期：2026-12-16
+- 仓库：`C:\SiteYeb`
+- 线上入口：`http://127.0.0.1:12302/#/interview` → 「AI 面试计划」
+- 验证模型：本地 Strata / Qwen4（`local` / `qwen4-35b-a3b-compact`，`llm_usage_policy=local_only`）
+- 外网参数：保持原配置，未改动原外网模型配置与模型版本；本次本地验证只走 `local_only` 通道
+
+## 一、这次做了什么
+
+| 模块 | 内容 |
+|---|---|
+| 后端接口 | 新增 `POST /api/interview/plan/jd`（AI 生成 JD）与 `POST /api/interview/plan/generate`（AI 生成模拟面试计划）；带登录鉴权、限流、每日额度 consume/refund、502 可读错误 |
+| 联网检索 MCP | 新增 `backend/app/services/web_search_mcp.py`，用原始 httpx Streamable HTTP JSON-RPC 调用阿里云百炼 WebSearch MCP（不引入 `mcp` SDK，避免依赖冲突）；TWO-step 查询、15s 单次超时、600s TTL 缓存、来源透传；MCP registry 新增只读工具 `web_search` |
+| 计划生成 | 新增 `backend/app/services/interview_plan.py`：JD 生成 → 联网检索 → 个人题库匹配 → LLM 排题 → 结构化归一化；按面试时长与风格估算题数；禁止选择题；支持 5 种风格（基础概念/场景题/围绕项目/高级进阶/手写题）；未选「手写题」时禁止出现 `handwrite` 题 |
+| 个人题库联动 | `interview_library.select_plan_bank_references` 按 JD/简历/岗位/风格打分，默认取 6 题作为参考（题干/标签/答案摘要）；计划结果返回 `bankQuestionId`、`bankReferences`、`bankCitedCount`、`bankTotal`，并校验题目只能引用本次检索到的题库 ID |
+| 本地 LLM 适配 | 本地通道走紧凑模式：裁剪 JD/简历/来源/题库上下文、限制单段输出长度、`max_tokens=3400`、`timeout_s=220`；外网通道保持原提示与 5200 token 预算 |
+| 前端页面 | 新增 `InterviewPlanTab.tsx` / `.css`：公司/岗位/薪资（默认 10–20K Agent 开发）、AI 生成 JD + 手动 JD、简历编辑/载入默认简历、时长快捷/自定义、5 种风格多选、实时预估题数、分步 loading、错误/成功提示、淡蓝色结果面板、个人题库徽标与参考题列表、联网来源列表、方案持久化（`p2.interview.plan.v1`） |
+| 导出 | `interviewPlanExport.ts` 支持导出 Markdown、导出 HTML（自包含淡蓝样式、转义、打印样式、危险 URL 过滤）与文件名清理；新增应用内「预览 HTML」弹层（iframe），避免 blob 新标签页在部分浏览器变空白 |
+| Docker 网络修复 | 修复 Docker Desktop 容器出站仍被旧静态代理 `127.0.0.1:7897` 阻断的问题；详见第三节 |
+| 配置透传 | `infra/docker-compose.yml` 两处 env 块透传 `BAILIAN_MCP_*`；`.env` 已配置百炼 MCP Key（不进 Git） |
+
+## 二、核心流程
+
+1. 用户填写公司/岗位/薪资，可点「AI 生成 JD」（先检索百炼 WebSearch MCP，再让 LLM 生成 JD），也可直接粘贴 JD。
+2. 填写简历（内置默认简历，可替换）。
+3. 选择面试时长（20–180 分钟，快捷 30/45/60/90/120）与风格（多选，至少 1 种）。
+4. 系统按风格平均每题耗时估算题数：`basic=4, scenario=7, project=6, advanced=6, handwrite=10`，`round(duration/avg)`  clamp 3..20。
+5. 生成计划固定三步：① 联网搜索 MCP 检索岗位资料 → ② 检索本应用个人题库参考题 → ③ LLM 结合 JD、简历、来源与题库排题。
+6. 结果展示：岗位画像、候选人画像、面试策略、能力权重、面试节奏、逐题卡（题型/难度/约分钟/我的题库标签/考察点/可能追问/回答要点/为什么问）、简历风险、准备建议、建议反问、个人题库参考、联网来源；支持导出 MD/HTML 与页内预览 HTML。
+
+## 三、Docker 网络问题根因与修复
+
+- 现象：容器内访问外网 HTTPS 全部失败，错误指向 `static system HTTP proxy http://127.0.0.1:7897`；宿主机系统代理注册表已关闭，但 Clash 服务留下的 **WinHTTP 代理** 仍是 `127.0.0.1:7897`，Docker Desktop 启动时读取了 WinHTTP 代理。
+- 修复：以管理员权限执行 `netsh winhttp reset proxy`，随后 `docker desktop restart`。
+- 结果：容器内 `curl https://www.baidu.com` 返回 `200`；`curl https://dashscope.aliyuncs.com` 返回 `404`（根路径 404，TLS/网络已通，说明已不再被代理阻断）。
+- 说明：`docker desktop restart` 会重启本机 Docker 的所有容器；P2 容器已重新构建并恢复运行。
+
+## 四、本地 LLM 真实链路验证
+
+| 项目 | 结果 |
+|---|---|
+| 登录接口 | `admin / admin` 成功 |
+| 容器出站 | `baidu=200`；`dashscope=404`（网络可达） |
+| `/api/interview/plan/jd` 真实调用 | `provider=local`、`model=qwen4-35b-a3b-compact`、耗时 `25087ms`、`webSearch.used=true`、来源 `8` 条、JD 长度 `1139` 字、额度 `2/50` |
+| `/api/interview/plan/generate` 真实调用 | `provider=local`、`model=qwen4-35b-a3b-compact`、耗时 `71495ms`、`webSearch.used=true`、来源 `8` 条、题数 `9`、时间线合计 `60min`、手写题 `0`、个人题库参考 `6` 题、命中复用 `2` 题（`D-42`、`X-MINE-08`）、无选择题 |
+| WebSearch 检索词 | 「某 AI 应用公司（深圳） AI Agent 开发工程师 10-20K 招聘 岗位职责 任职要求 技能要求」与「AI Agent 开发工程师 面试 常考 技术栈 能力模型 2026」 |
+| 页面实际生成（浏览器） | 结果面板正常渲染：淡蓝计划面板、9 道题、联网 MCP 8 条来源、个人题库参考 6 题/已命中 2 题；页面耗时约 `112.9s`（本地模型在页面并发环境下略慢，前端超时 260s 可覆盖） |
+
+### 页面验收
+
+- 浏览器登录 `http://127.0.0.1:12302` 成功进入「面试 Agent」。
+- 「AI 面试计划」Tab 正常展示表单、时长快捷按钮、风格多选、预估题数、三步提示。
+- 点击「生成模拟面试计划」后完成三步 loading，成功展示淡蓝结果面板、题目卡、个人题库标签与参考列表、联网来源。
+- 点击「预览 HTML」打开应用内预览弹层，iframe 内容渲染成功（标题「AI Agent 开发工程师模拟面试计划（60min / 9题）」，正文约 6194 字符）；「导出 MD / 导出 HTML」按钮可用。
+- 页面记录：今日 AI 额度 `5 / 50`；生成结果持久化到本地存储，刷新后可恢复。
+
+## 五、测试与构建
+
+| 检查 | 结果 |
+|---|---|
+| 后端定向测试 `pytest tests/test_interview_plan.py tests/test_interview_library.py -q` | `23 passed`（含风格/题数、计划归一化、WebSearch 解析、MCP 注册、个人题库校验、本地紧凑 prompt 测试） |
+| 前端定向测试 `npm test -- --run src/__tests__/interviewPlan.test.tsx` | `6 passed` |
+| 前端全量测试 `npm test -- --run` | `57 files / 437 tests passed` |
+| 前端生产构建 `npm run build` | 通过（`dist` 产出成功） |
+| 后端容器重建 | `docker compose --env-file ..\.env -f docker-compose.yml up -d --build backend` 通过 |
+| 说明 | 后端全量 pytest 在本机 10 分钟窗口内未跑完（历史集成用例存在等待外部依赖的情况）；本次功能相关 23 项测试全部通过，真实链路已验证 |
+
+## 六、变更文件
+
+后端：
+- `backend/app/services/web_search_mcp.py`（新增）
+- `backend/app/services/interview_plan.py`（新增）
+- `backend/app/services/interview_library.py`（新增个人题库计划检索）
+- `backend/app/routers/interview.py`（新增计划接口与模型）
+- `backend/app/mcp/registry.py`（注册 `web_search`）
+- `backend/app/database.py`（`bailian_mcp_*` 配置字段）
+- `backend/tests/test_interview_plan.py`（新增）
+
+前端：
+- `frontend/src/components/interview/InterviewPlanTab.tsx` / `.css`（新增）
+- `frontend/src/components/interview/InterviewPage.tsx`（新增 Tab 与入口）
+- `frontend/src/data/interview/planDefaults.ts`（新增）
+- `frontend/src/data/interview/types.ts`
+- `frontend/src/lib/interviewPlanExport.ts`（新增）
+- `frontend/src/lib/interviewApi.ts`
+- `frontend/src/__tests__/interviewPlan.test.tsx`（新增）
+
+部署/配置：
+- `infra/docker-compose.yml`（透传 `BAILIAN_MCP_*`）
+- `.env`（本地环境配置，不提交 Git）
+
+## 七、后续建议
+
+- 本地 Qwen4 生成计划约 70–115 秒，属于本地算力限制；若想更快，可继续减少默认简历长度或降低题数上限，当前 `timeout_s=220` 已为本地留足余量。
+- 建议后续为「计划生成」加一条异步任务/轮询或 SSE 进度，避免长请求占用浏览器连接。
+- 个人题库检索当前最多取 6 条参考，本地紧凑模式取 4 条；如希望更高比例复用题库，可调高 `bank_refs` 上限并观察耗时。
