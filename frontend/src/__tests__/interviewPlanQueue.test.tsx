@@ -273,7 +273,7 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     // 没点任何按钮：从 latest 接口恢复出生成中状态与任务 id
     expect(screen.getByText('正在编排你的模拟面试计划')).toBeTruthy();
     expect(screen.getByText(/后台队列任务 job-reco/)).toBeTruthy();
-    expect(screen.getByText(/③ 本地 LLM 正在生成结构化题目/)).toBeTruthy();
+    expect(screen.getByText(/③ .*正在生成结构化题目/)).toBeTruthy();
     const generatingButton = screen.getByRole('button', { name: /正在生成面试计划/ }) as HTMLButtonElement;
     expect(generatingButton.disabled).toBe(true);
     // 只查了当前用户的 plan / jd 最新任务
@@ -548,6 +548,7 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
           resume: '这是历史归档的简历内容，用于验证复用参数时简历也能回填到输入框。',
           duration_minutes: 90,
           styles: ['scenario'],
+          llm_provider: 'external',
         },
       }),
     );
@@ -575,6 +576,7 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     expect(jdBox.value).toContain('历史归档的岗位 JD 内容');
     expect(resumeBox.value).toContain('历史归档的简历内容');
     expect(screen.getByLabelText('自定义面试时长（分钟）')).toHaveProperty('value', '90');
+    expect(screen.getByRole('radio', { name: '外部 LLM' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(/已载入这条历史任务的参数/)).toBeTruthy();
   });
 
@@ -673,5 +675,118 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
       jd: expect.stringContaining('岗位职责'),
     }));
     expect(screen.getByText(/已存入JD 档案/)).toBeTruthy();
+  });
+
+  it('选择外部 LLM 后提交 external 通道，结果标明实际通道与模型名', async () => {
+    mockedSubmitPlan.mockResolvedValue(
+      makePlanJob({ id: 'job-ext-12345678', llmProvider: 'external' }),
+    );
+    mockedFetchJob
+      .mockResolvedValueOnce(
+        makePlanJob({
+          id: 'job-ext-12345678',
+          status: 'running',
+          stage: 'generating',
+          llmProvider: 'external',
+        }),
+      )
+      .mockResolvedValueOnce(
+        makePlanJob({
+          id: 'job-ext-12345678',
+          status: 'done',
+          stage: 'done',
+          llmProvider: 'external',
+          result: { ...samplePlan, provider: 'external', model: 'deepseek-v4.1-flash' },
+        }),
+      );
+
+    render(<InterviewPlanTab />);
+    await flush();
+    const externalRadio = screen.getByRole('radio', { name: '外部 LLM' });
+    fireEvent.click(externalRadio);
+    await flush();
+    expect(externalRadio.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: /生成模拟面试计划/ }));
+    await flush();
+    expect(mockedSubmitPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ llmProvider: 'external' }),
+    );
+    await flush();
+    expect(screen.getByText(/外部 LLM 正在生成结构化题目/)).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await flush();
+    expect(screen.getAllByText(/外部 LLM · deepseek-v4\.1-flash/).length).toBeGreaterThan(0);
+  });
+
+  it('快捷请求按指定通道自动提交一次并回调消费，重复 nonce 不重复提交', async () => {
+    mockedSubmitPlan.mockResolvedValue(
+      makePlanJob({ id: 'job-quick-12345678', llmProvider: 'local' }),
+    );
+    mockedFetchJob.mockResolvedValue(
+      makePlanJob({
+        id: 'job-quick-12345678',
+        status: 'running',
+        stage: 'generating',
+        llmProvider: 'local',
+      }),
+    );
+    const onHandled = vi.fn();
+    const { rerender } = render(
+      <InterviewPlanTab
+        quickRequest={{ provider: 'local', nonce: 7 }}
+        onQuickRequestHandled={onHandled}
+      />,
+    );
+    await flush();
+
+    expect(mockedSubmitPlan).toHaveBeenCalledTimes(1);
+    expect(mockedSubmitPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ llmProvider: 'local' }),
+    );
+    expect(onHandled).toHaveBeenCalledWith(7);
+    expect(screen.getByRole('radio', { name: '本地 LLM' }).getAttribute('aria-checked')).toBe('true');
+
+    rerender(
+      <InterviewPlanTab
+        quickRequest={{ provider: 'local', nonce: 7 }}
+        onQuickRequestHandled={onHandled}
+      />,
+    );
+    await flush();
+    expect(mockedSubmitPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it('历史记录展示外部/本地模型通道与模型名', async () => {
+    mockedHistory.mockResolvedValue({
+      items: [
+        makeHistoryItem({
+          id: 'job-history-ext',
+          title: '外部通道计划',
+          llmProvider: 'external',
+          provider: 'external',
+          model: 'deepseek-v4.1-flash',
+        }),
+        makeHistoryItem({
+          id: 'job-history-local',
+          title: '本地通道计划',
+          llmProvider: 'local',
+          provider: 'local',
+          model: 'qwen4-test',
+        }),
+      ],
+      total: 2,
+      limit: 8,
+      offset: 0,
+    });
+
+    render(<InterviewPlanTab />);
+    await flush();
+
+    expect(screen.getByText(/外部 LLM · deepseek-v4\.1-flash/)).toBeTruthy();
+    expect(screen.getByText(/本地 LLM · qwen4-test/)).toBeTruthy();
   });
 });

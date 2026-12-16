@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookMarked,
   BookOpen,
@@ -6,7 +6,9 @@ import {
   CalendarClock,
   CircleDot,
   Clock3,
+  Cloud,
   Code2,
+  Cpu,
   Flame,
   Layers,
   MessageSquare,
@@ -42,6 +44,7 @@ import { KnowledgeBaseTab } from './KnowledgeBaseTab';
 import { QuestionDrawer } from './QuestionDrawer';
 import { P5CompareDrawer } from './P5CompareDrawer';
 import { InterviewSearch } from './InterviewSearch';
+import type { InterviewPlanQuickRequest } from './InterviewPlanTab';
 import { useInterviewContextStore } from '../../stores/interviewContextStore';
 import './InterviewPage.css';
 
@@ -118,6 +121,9 @@ export const InterviewPage: React.FC = () => {
   const [p5Open, setP5Open] = useState(false);
   const [p5Seed, setP5Seed] = useState('');
   const [knowledgeFocus, setKnowledgeFocus] = useState<{ id: string; nonce: number } | null>(null);
+  // 顶部快捷出题：带上指定模型通道切到「AI 面试计划」，由计划页按当前表单直接提交。
+  const [quickPlanRequest, setQuickPlanRequest] = useState<InterviewPlanQuickRequest | null>(null);
+  const quickPlanNonceRef = useRef(0);
   const [assistantQuestion, setAssistantQuestion] = useState<InterviewQuestion | null>(null);
   const setContextTab = useInterviewContextStore((state) => state.setTab);
   const setActiveContextQuestion = useInterviewContextStore((state) => state.setActiveQuestion);
@@ -412,6 +418,12 @@ export const InterviewPage: React.FC = () => {
     setP5Open(true);
   }, []);
 
+  const quickGeneratePlan = useCallback((provider: 'local' | 'external') => {
+    quickPlanNonceRef.current += 1;
+    setQuickPlanRequest({ provider, nonce: quickPlanNonceRef.current });
+    setTab('plan');
+  }, []);
+
   const questionCount = meta?.count ?? 0;
   const projectCount = meta?.trackCounts?.project ?? meta?.typeCounts.project ?? 0;
   const handwriteCount = meta?.trackCounts?.handwrite
@@ -447,6 +459,24 @@ export const InterviewPage: React.FC = () => {
                 setTab('knowledge');
               }}
             />
+            <div className="iv-quick-llm" role="group" aria-label="快捷生成面试计划">
+              <button
+                type="button"
+                className="iv-btn iv-btn-quick is-local"
+                onClick={() => quickGeneratePlan('local')}
+                title="用本地 LLM 按当前 JD 与简历直接生成面试计划"
+              >
+                <Cpu size={14} /> 本地 LLM 出题
+              </button>
+              <button
+                type="button"
+                className="iv-btn iv-btn-quick is-external"
+                onClick={() => quickGeneratePlan('external')}
+                title="用外部 LLM 按当前 JD 与简历直接生成面试计划，通常排题质量更好"
+              >
+                <Cloud size={14} /> 外部 LLM 出题
+              </button>
+            </div>
             <button className="iv-btn iv-btn-ai" onClick={() => setTab('plan')}>
               <Sparkles size={14} /> AI 面试计划
             </button>
@@ -611,7 +641,10 @@ export const InterviewPage: React.FC = () => {
             </div>
           </div>
         )}>
-          <InterviewPlanTab />
+          <InterviewPlanTab
+            quickRequest={quickPlanRequest}
+            onQuickRequestHandled={() => setQuickPlanRequest(null)}
+          />
         </Suspense>
       )}
       {tab === 'schedule' && (

@@ -34,6 +34,8 @@ export async function parseResumeFile(file: File): Promise<ParsedResumeUpload> {
 
 export type InterviewPlanJobKind = 'plan' | 'jd';
 export type InterviewPlanJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+/** 生成通道：auto 沿用系统双通道策略；local / external 为快捷按钮显式指定，不做跨通道兜底。 */
+export type InterviewPlanLLMProvider = 'auto' | 'local' | 'external';
 
 /** 提交任务时保存的参数快照，历史记录复用参数时回填表单。 */
 export interface InterviewPlanJobPayload {
@@ -45,6 +47,7 @@ export interface InterviewPlanJobPayload {
   duration_minutes?: number;
   styles?: InterviewPlanStyle[];
   extra?: string;
+  llm_provider?: InterviewPlanLLMProvider;
 }
 
 /** 面试计划 / JD 生成后台任务：刷新页面后靠 id 或 latest 接口按用户恢复。 */
@@ -62,6 +65,8 @@ export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD
   /** 本地模型流式生成中的累计原始输出（完成/失败/重试后清空）。 */
   progressText?: string;
   result: TResult | null;
+  /** 本次任务提交时选择的模型通道（auto / local / external）。 */
+  llmProvider?: InterviewPlanLLMProvider;
   /** 单任务详情接口返回的提交参数；历史「复用参数」靠它回填。 */
   payload?: InterviewPlanJobPayload;
   /** 仅提交接口返回：命中了同用户同类型的活跃任务，没有重复扣额度。 */
@@ -91,6 +96,10 @@ export interface InterviewPlanHistoryItem {
   questionCount: number;
   title: string;
   hasResult: boolean;
+  llmProvider?: InterviewPlanLLMProvider;
+  /** 实际产出结果的模型通道与模型名（完成后才有值）。 */
+  provider?: string;
+  model?: string;
 }
 
 export interface InterviewPlanJobLogItem {
@@ -123,6 +132,7 @@ export async function submitInterviewJDJob(input: {
   role: string;
   salary: string;
   extra?: string;
+  llmProvider?: InterviewPlanLLMProvider;
 }): Promise<InterviewPlanJob<GeneratedInterviewJD>> {
   return apiFetch<InterviewPlanJob<GeneratedInterviewJD>>('/api/interview/plan/jd', {
     method: 'POST',
@@ -131,6 +141,7 @@ export async function submitInterviewJDJob(input: {
       role: input.role,
       salary: input.salary,
       extra: input.extra ?? '',
+      llm_provider: input.llmProvider ?? 'auto',
     }),
     // 只负责入队（真正的生成在后台 worker 跑，计划最多 15 分钟、JD 10 分钟），60s 足够覆盖建任务与投递
     timeoutMs: 60000,
@@ -146,6 +157,7 @@ export async function submitInterviewPlanJob(input: {
   resume: string;
   durationMinutes: number;
   styles: InterviewPlanStyle[];
+  llmProvider?: InterviewPlanLLMProvider;
 }): Promise<InterviewPlanJob<InterviewPlan>> {
   return apiFetch<InterviewPlanJob<InterviewPlan>>('/api/interview/plan/generate', {
     method: 'POST',
@@ -157,6 +169,7 @@ export async function submitInterviewPlanJob(input: {
       resume: input.resume,
       duration_minutes: input.durationMinutes,
       styles: input.styles,
+      llm_provider: input.llmProvider ?? 'auto',
     }),
     timeoutMs: 60000,
   });

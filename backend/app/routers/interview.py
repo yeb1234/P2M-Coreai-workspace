@@ -101,6 +101,7 @@ class GenerateJDIn(BaseModel):
     role: str = Field(min_length=2, max_length=80)
     salary: str = Field(default="", max_length=40)
     extra: str = Field(default="", max_length=500)
+    llm_provider: Literal["auto", "local", "external"] = "auto"
 
 
 class GeneratePlanIn(BaseModel):
@@ -111,6 +112,7 @@ class GeneratePlanIn(BaseModel):
     resume: str = Field(min_length=20, max_length=12_000)
     duration_minutes: int = Field(default=60, ge=20, le=180)
     styles: list[str] = Field(default_factory=list)
+    llm_provider: Literal["auto", "local", "external"] = "auto"
 
 
 class InterviewArchiveCreateIn(BaseModel):
@@ -468,6 +470,7 @@ def generate_interview_jd(
             "role": payload.role,
             "salary": payload.salary,
             "extra": payload.extra,
+            "llm_provider": payload.llm_provider,
         },
     )
 
@@ -494,6 +497,7 @@ def generate_interview_plan_endpoint(
             "resume": payload.resume,
             "duration_minutes": payload.duration_minutes,
             "styles": list(payload.styles),
+            "llm_provider": payload.llm_provider,
         },
     )
 

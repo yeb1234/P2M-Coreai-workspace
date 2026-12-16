@@ -65,13 +65,22 @@ def _clean_multiline(value: Any, limit: int) -> str:
     return compact[:limit]
 
 
+def _normalize_llm_provider(value: Any) -> str:
+    mode = str(value or "auto").strip().lower()
+    return mode if mode in ("auto", "local", "external") else "auto"
+
+
 def _normalize_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+    llm_provider = _normalize_llm_provider(
+        payload.get("llm_provider", payload.get("llmProvider"))
+    )
     if kind == "jd":
         return {
             "company": _clean(payload.get("company"), 80),
             "role": _clean(payload.get("role"), 80),
             "salary": _clean(payload.get("salary"), 40),
             "extra": _clean(payload.get("extra"), 500),
+            "llmProvider": llm_provider,
         }
     from app.services.interview_plan import (  # 延迟导入，避免服务初始化时拉起重依赖
         MAX_JD_CHARS,
@@ -93,6 +102,7 @@ def _normalize_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         "durationMinutes": duration,
         # 风格顺序不影响出题语义，排序后做指纹，避免仅顺序不同就判为未命中
         "styles": sorted(normalize_styles(payload.get("styles") or [])),
+        "llmProvider": llm_provider,
     }
 
 
@@ -122,8 +132,11 @@ def load_runtime_settings_snapshot(db: Any = None) -> dict[str, Any]:
         return {}
 
 
-def _model_route(runtime: dict[str, Any] | None = None) -> str:
-    """当前模型路由指纹：provider 顺序 + 每个通道的 model/base_url（不含密钥）。
+def _model_route(
+    runtime: dict[str, Any] | None = None,
+    llm_provider: str | None = None,
+) -> str:
+    """当前模型路由指纹：请求通道 + provider 顺序 + 每个通道的 model/base_url（不含密钥）。
 
     只读传入的运行时设置快照与环境变量，不查库、不构建模型客户端，
     避免提交任务时被数据库或上游配置拖慢。
@@ -145,11 +158,16 @@ def _model_route(runtime: dict[str, Any] | None = None) -> str:
     else:
         policy = "external_first"
         order = ["external", "local"]
+    requested = _normalize_llm_provider(llm_provider)
+    # 用户显式指定本地/外部时严格单通道；缓存指纹也必须把自动策略与实际所选通道区分开
+    if requested in ("local", "external"):
+        order = [requested]
+        policy = f"forced_{requested}"
     model_attrs = {
         "external": ("external_model", "external_llm_model", "external_base_url", "external_llm_base_url"),
         "local": ("local_model", "openai_model", "local_base_url", "openai_base_url"),
     }
-    parts: list[list[str]] = [["policy", policy]]
+    parts: list[list[str]] = [["policy", policy], ["requested", requested]]
     for provider in order:
         model_key, model_attr, base_key, base_attr = model_attrs[provider]
         model = runtime.get(model_key) or getattr(settings, model_attr, "") or ""
@@ -199,7 +217,7 @@ def build_fingerprint(
     normalized = _normalize_payload(kind, payload if isinstance(payload, dict) else {})
     prompt_ver = _prompt_version(kind)
     bank_ver = _bank_version(kind)
-    model_route = _model_route(runtime)
+    model_route = _model_route(runtime, normalized.get("llmProvider"))
     signed = {
         "kind": kind,
         "userId": int(user_id),

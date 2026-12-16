@@ -334,6 +334,7 @@ def test_routes_scope_jobs_by_user_and_support_latest(job_env, monkeypatch):
         "resume": "5 年海外项目经验，做过 FastAPI + Redis 后台任务队列和本地 LLM 推理链路。",
         "duration_minutes": 120,
         "styles": ["scenario", "project"],
+        "llm_provider": "external",
     }
 
     resp = client.post("/api/interview/plan/generate", json=payload)
@@ -341,6 +342,7 @@ def test_routes_scope_jobs_by_user_and_support_latest(job_env, monkeypatch):
     job = resp.json()
     assert job["kind"] == "plan" and job["status"] == "queued"
     assert job["stage"] == "queued" and job["result"] is None
+    assert job["llmProvider"] == "external"
     assert job["deduped"] is False
     job_id = job["id"]
 
@@ -366,8 +368,10 @@ def test_routes_scope_jobs_by_user_and_support_latest(job_env, monkeypatch):
     assert resp3.json()["id"] != job_id
     assert resp3.json()["deduped"] is False
 
-    # 参数校验：kind 只接受 plan / jd
+    # 参数校验：kind 只接受 plan / jd；llm_provider 只接受 auto/local/external
     assert client.get("/api/interview/plan/jobs/latest?kind=video").status_code == 422
+    bad_channel = {**payload, "llm_provider": "cloud"}
+    assert client.post("/api/interview/plan/generate", json=bad_channel).status_code == 422
 def test_history_logs_and_delete_routes_scoped_by_user(job_env):
     Session = job_env.Session
     current = {"user": _user(1)}
@@ -400,10 +404,13 @@ def test_history_logs_and_delete_routes_scoped_by_user(job_env):
                         "role": "AI Agent 工程师",
                         "duration_minutes": 120,
                         "jd": "私密 JD 正文",
+                        "llm_provider": "external",
                     },
                     result={
                         "title": "计划 A",
                         "questions": [{"question": "q1"}, {"question": "q2"}],
+                        "provider": "external",
+                        "model": "deepseek-v4.1-flash",
                     },
                     attempts=1,
                     quota_used=1,
@@ -483,6 +490,9 @@ def test_history_logs_and_delete_routes_scoped_by_user(job_env):
     done_item = body["items"][-1]
     assert done_item["company"] == "甲公司" and done_item["questionCount"] == 2
     assert done_item["durationMinutes"] == 120 and done_item["hasResult"] is True
+    assert done_item["llmProvider"] == "external"
+    assert done_item["provider"] == "external"
+    assert done_item["model"] == "deepseek-v4.1-flash"
     assert "result" not in done_item and "payload" not in done_item
     assert body["items"][1]["error"] == "local: timed out"
 
@@ -527,3 +537,50 @@ def test_history_logs_and_delete_routes_scoped_by_user(job_env):
     assert other_list["total"] == 1
     assert [item["id"] for item in other_list["items"]] == ["other-1"]
     assert client.delete("/api/interview/plan/jobs/failed-1").status_code == 404
+
+
+def test_worker_passes_explicit_provider_and_logs_actual_channel(job_env, monkeypatch):
+    Session = job_env.Session
+    captured: dict[str, str] = {}
+
+    def fake_generate_plan(**kwargs):
+        captured["llm_provider"] = kwargs.get("llm_provider") or ""
+        return {
+            "title": "外部 LLM 计划",
+            "questions": [{"question": "第一题"}],
+            "provider": "external",
+            "model": "deepseek-v4.1-flash",
+            "llmProvider": "external",
+        }
+
+    monkeypatch.setattr(jobs, "generate_plan", fake_generate_plan)
+    with Session() as db:
+        job, _ = jobs.submit_interview_job(
+            db,
+            user=_user(1),
+            kind="plan",
+            payload={"role": "AI Agent 开发工程师", "llm_provider": "external"},
+        )
+        job_id = job.id
+        assert jobs.job_to_dict(job)["llmProvider"] == "external"
+
+    jobs.run_interview_plan_job(job_id)
+
+    assert captured["llm_provider"] == "external"
+    with Session() as db:
+        row = db.query(InterviewPlanJob).filter_by(id=job_id).one()
+        data = jobs.job_to_dict(row)
+        history = jobs.job_history_item(row)
+        done_log = (
+            db.query(InterviewPlanJobLog)
+            .filter_by(job_id=job_id, event="done")
+            .one()
+        )
+    assert data["llmProvider"] == "external"
+    assert data["result"]["provider"] == "external"
+    assert history["llmProvider"] == "external"
+    assert history["provider"] == "external"
+    assert history["model"] == "deepseek-v4.1-flash"
+    assert "外部 LLM" in done_log.message
+    assert done_log.detail["provider"] == "external"
+    assert done_log.detail["model"] == "deepseek-v4.1-flash"

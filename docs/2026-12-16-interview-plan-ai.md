@@ -372,4 +372,47 @@
   - 后端定向：`test_interview_plan.py` + `test_interview_library.py` 37 passed；`test_interview_plan_jobs.py` + `test_interview_archives.py` 10 passed（新增多岗位/括号、9 种薪资、JD/计划提示词、薪资 guard、多岗位检索词测试）。
   - 前端：`interviewPlan.test.tsx` 等 3 文件 50 passed；`tsc --noEmit -p tsconfig.app.json` 通过；`npm run build` 通过。
   - 部署注意：compose 中前端容器把宿主机 `frontend/dist` 绑定挂载到 `/usr/share/nginx/html`，只重建镜像不会更新页面；本次额外执行本地 `npm run build` 更新 `frontend/dist` 后，线上 12302 切到新 chunk `InterviewPlanTab-CsCl4uIh.js`。
-  - Playwright 验收（本地管理员账号）：三个新 label 与说明行全部出现，填入 `深圳南山 · 某电商公司 · AI 应用团队` / `AI应用开发或者FDE` / `23-50K·14薪` 后桌面与 390px 移动端无横向溢出、无页面报错；截图 `.ui-audit/plan-input-top-desktop.png`、`plan-input-top-mobile.png`。
+  - Playwright 验收（本地管理员账号）：三个新 label 与说明行全部出现，填入 `深圳南山 · 某电商公司 · AI 应用团队` / `AI应用开发或者FDE` / `23-50K·14薪` 后桌面与 390px 移动端无横向溢出、无页面报错；截图 `.ui-audit/plan-input-top-desktop.png`、`.ui-audit/plan-input-top-mobile.png`。
+
+## 十八、面试 Agent 快捷通道出题：本地 LLM / 外部 LLM 显式选择（2026-12-16 晚）
+
+背景：面试 Agent 页标题下方新增两个快捷入口，希望可以直接指定「本地 LLM 出题」或「外部 LLM 出题」，不再只依赖系统自动策略；高阶外部模型可能排出更好的题目顺序与追问链。
+
+### 18.1 接口与后端路由
+
+- `GenerateJDIn` / `GeneratePlanIn` 新增 `llm_provider`：`auto`（默认，保持旧行为）、`local`、`external`；非法值返回 422。
+- `app/services/interview_plan.py` 新增 `LLM_PROVIDER_MODES`、`normalize_llm_provider`、`provider_order`、`provider_display_label`：
+  - `auto` 走既有 `fallback_order()`（按系统配置双通道优先级）；
+  - 显式 `local` / `external` 时 `provider_order` 只返回该单通道，**严格不跨通道兜底**；失败提示明确「指定使用本地/外部 LLM 生成…失败（不会切换到其他通道）」。
+  - `generate_jd` / `generate_plan` 透传 `llm_provider`，最终结果的 `provider` / `model` 记录实际执行通道与模型名。
+- 任务与历史：
+  - 提交 payload 持久化 `llm_provider`；`job_to_dict` 返回 `llmProvider`；`job_history_item` 返回 `llmProvider`（请求通道）、`provider`（实际通道）、`model`（实际模型）。
+  - worker 调用 JD / 计划生成时透传请求通道；提交、开始、完成、缓存命中日志均记录通道信息，完成日志写明实际 `provider` 与 `model`。
+  - 同一用户重复提交命中活跃任务时，前端会自动把通道选择器同步为活跃任务通道，并提示「如需换通道，等它结束后再提交即可」。
+
+### 18.2 缓存与指纹隔离
+
+- 出题缓存指纹的规范化 payload 增加 `llmProvider`，`_model_route(runtime, llm_provider)` 增加 `["requested", requested]` 并对显式通道强制单通道路由；同输入下 `auto` / `local` / `external` 的 `cacheKey` 互不相同，避免本地与外部结果串缓存。
+- 缓存命中直接复用时，日志和响应沿用缓存结果内的实际 `provider` / `model`。
+
+### 18.3 前端交互
+
+- `InterviewPage` 标题操作区在「AI 面试计划」左侧新增一组快捷按钮：`本地 LLM 出题`、`外部 LLM 出题`；点击后设置 `quickPlanRequest={provider, nonce}` 并切到「AI 面试计划」标签。
+- `InterviewPlanTab`：
+  - 计划页提交栏新增「模型通道」三选一：自动策略 / 本地 LLM / 外部 LLM；默认自动策略跟随系统双通道，显式选本地或外部后只走该通道，失败不会静默切换。
+  - 收到 `quickRequest` 后锁定通道并按当前表单/草稿直接发起生成；使用 `quickHandledNonceRef` 防止重复提交，父组件在 `onQuickRequestHandled` 清空请求。
+  - 选择器状态持久化到当前浏览器 `SavedPlanState.llmProvider`；刷新恢复活跃任务、历史记录复用参数、dedupe 命中活跃任务时都会同步选择器通道。
+  - 生成中步骤/阶段文案、结果 meta、JD 状态行、历史记录标签均显示请求通道或实际模型通道（例如 `外部 LLM · deepseek-v4.1-flash`）。
+- `frontend/src/lib/interviewApi.ts`：新增 `InterviewPlanLLMProvider = 'auto' | 'local' | 'external'`；`submitInterviewJDJob` / `submitInterviewPlanJob` 入参 `llmProvider?`（请求体 `llm_provider`）；`InterviewPlanJob` 增加 `llmProvider?`；历史项增加 `llmProvider? / provider? / model?`。
+
+### 18.4 测试与验收
+
+| 项 | 结果 |
+| --- | --- |
+| 后端定向回归 | `pytest tests/test_interview_plan.py tests/test_interview_plan_jobs.py tests/test_interview_generation_cache.py tests/test_interview_archives.py -q` → **42 passed**（覆盖通道路由、显式单通道不兜底、缓存指纹隔离、接口校验、worker 透传、历史字段） |
+| 前端类型检查 | `npx tsc --noEmit -p tsconfig.app.json` 通过 |
+| 前端 Vitest | `interviewPlan.test.tsx` + `interviewPlanQueue.test.tsx` → **22 passed**（新增：外部通道提交 body `llmProvider=external`、加载/结果通道与模型展示、快捷请求只自动提交一次、历史通道标签、复用参数回填通道） |
+| 构建与部署 | 本地 `frontend/npm run build` 通过，新 chunk `InterviewPlanTab-UC2wEnMd.js`；后端镜像重建并重启 `backend / worker / interview-worker / frontend` |
+| 浏览器验收（Playwright，路由拦截 Mock 不触发真实模型） | 面试 Agent 顶部出现「本地 LLM 出题 / 外部 LLM 出题」；点击外部快捷按钮后自动切到计划页、通道选中外部、POST body `llm_provider=external`；Mock 结果页显示 `外部 LLM · deepseek-v4.1-flash`、题目正常渲染；历史记录列表显示 `外部 LLM · deepseek-v4.1-flash`；1440px 与 390px 移动端无横向溢出、无 pageerror；截图 `.ui-audit/plan-provider-loading.png`、`plan-provider-result.png`、`plan-provider-mobile.png` |
+
+> 说明：浏览器验收仅对前端真实产物做交互验证，出题接口由 Playwright 路由拦截返回 Mock 结果，未产生真实外部模型费用；真实通道路由与严格不跨通道兜底由后端单测覆盖。

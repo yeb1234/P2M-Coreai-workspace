@@ -160,6 +160,19 @@ def test_generation_fingerprint_normalizes_and_isolates():
     assert changed_route.modelRoute != f1.modelRoute
     # JD 与计划互不串 key
     assert gen_cache.build_fingerprint("jd", base, 1, runtime={}).cacheKey != f1.cacheKey
+    # 显式本地/外部通道必须生成不同缓存 key，避免两种模型的结果互相串用
+    local_fp = gen_cache.build_fingerprint(
+        "plan", {**base, "llm_provider": "local"}, 1, runtime={"llm_usage_policy": "external_first"}
+    )
+    external_fp = gen_cache.build_fingerprint(
+        "plan", {**base, "llm_provider": "external"}, 1, runtime={"llm_usage_policy": "external_first"}
+    )
+    auto_fp = gen_cache.build_fingerprint("plan", base, 1, runtime={"llm_usage_policy": "external_first"})
+    assert local_fp.cacheKey != external_fp.cacheKey
+    assert local_fp.cacheKey != auto_fp.cacheKey
+    assert external_fp.cacheKey != auto_fp.cacheKey
+    assert local_fp.normalizedPayload["llmProvider"] == "local"
+    assert external_fp.normalizedPayload["llmProvider"] == "external"
 
 
 def test_generation_cache_roundtrip_and_version_isolation(env, monkeypatch):

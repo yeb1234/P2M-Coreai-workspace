@@ -43,7 +43,12 @@ from app.database import SessionLocal
 from app.models import InterviewPlanJob, InterviewPlanJobLog
 from app.services import interview_generation_cache
 from app.services.interview_archives import archive_from_job_result
-from app.services.interview_plan import generate_jd, generate_plan
+from app.services.interview_plan import (
+    generate_jd,
+    generate_plan,
+    normalize_llm_provider,
+    provider_display_label,
+)
 from app.services.quota import (
     ai_daily_quota_for,
     quota_exceeded_detail,
@@ -190,6 +195,8 @@ def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict
                 "used": int(job.quota_used),
                 "limit": int(job.quota_limit or 0),
             }
+    payload = dict(job.payload or {})
+    llm_provider = normalize_llm_provider(payload.get("llm_provider"))
     data: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
@@ -205,10 +212,11 @@ def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict
         "reusedFromJobId": getattr(job, "reused_from_job_id", None),
         "promptVersion": getattr(job, "prompt_version", None),
         "resultVersion": getattr(job, "result_version", None),
+        "llmProvider": llm_provider,
         "result": result,
     }
     if include_payload:
-        data["payload"] = dict(job.payload or {})
+        data["payload"] = payload
     return data
 
 
@@ -237,6 +245,9 @@ def job_history_item(job: InterviewPlanJob) -> dict[str, Any]:
         "questionCount": question_count,
         "title": str(result.get("title") or "")[:200] if isinstance(result, dict) else "",
         "hasResult": isinstance(job.result, dict) and bool(job.result),
+        "llmProvider": normalize_llm_provider(payload.get("llm_provider")),
+        "provider": str(result.get("provider") or "")[:20] if isinstance(result, dict) else "",
+        "model": str(result.get("model") or "")[:120] if isinstance(result, dict) else "",
         "cacheHit": bool(getattr(job, "cache_hit", False)),
         "promptVersion": getattr(job, "prompt_version", None),
         "resultVersion": getattr(job, "result_version", None),
@@ -473,6 +484,7 @@ def submit_interview_job(
                         "promptVersion": fingerprint.promptVersion,
                         "resultVersion": fingerprint.resultVersion,
                         "inputHash": fingerprint.inputHash[:16],
+                        "llmProvider": normalize_llm_provider(payload.get("llm_provider")),
                         "quotaConsumed": False,
                     },
                 )
@@ -532,17 +544,19 @@ def submit_interview_job(
         raise
     db.refresh(job)
 
+    submitted_provider = normalize_llm_provider(payload.get("llm_provider"))
     _append_job_log(
         job.id,
         user_id,
         "info",
         "submitted",
-        f"已提交{INTERVIEW_JOB_KIND_LABELS.get(kind, '面试 AI')}任务，等待进入后台队列",
+        f"已提交{INTERVIEW_JOB_KIND_LABELS.get(kind, '面试 AI')}任务（模型通道：{provider_display_label(submitted_provider)}），等待进入后台队列",
         {
             "kind": kind,
             "company": str(payload.get("company") or "")[:120],
             "role": str(payload.get("role") or "")[:120],
             "durationMinutes": payload.get("duration_minutes"),
+            "llmProvider": submitted_provider,
             "quotaUsed": int(used),
             "quotaLimit": int(limit),
             "promptVersion": fingerprint.promptVersion if fingerprint else None,
@@ -716,6 +730,8 @@ def _finish_job_from_cache(
     elapsed = round(time.monotonic() - attempt_started, 1)
     questions = cached_result.get("questions")
     question_count = len(questions) if isinstance(questions, list) else 0
+    cached_provider = str(cached_result.get("provider") or "")
+    cached_model = str(cached_result.get("model") or "")
     _append_job_log(
         job_id,
         user_id,
@@ -745,6 +761,8 @@ def _finish_job_from_cache(
             "questionCount": question_count,
             "cached": True,
             "sourceJobId": source_job_id,
+            "provider": cached_provider,
+            "model": cached_model,
             "quotaRefunded": refund_user_id is not None,
         },
     )
@@ -810,7 +828,8 @@ def run_interview_plan_job(job_id: str) -> None:
         "started",
         f"第 {attempts}/{INTERVIEW_JOB_MAX_ATTEMPTS} 次尝试开始执行"
         f"（{INTERVIEW_JOB_KIND_LABELS.get(kind, kind)}）",
-        {"kind": kind, "attempt": attempts, "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS},
+        {"kind": kind, "attempt": attempts, "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS,
+         "llmProvider": normalize_llm_provider(payload.get("llm_provider"))},
     )
 
     fingerprint = _safe_generation_fingerprint(
@@ -897,6 +916,7 @@ def run_interview_plan_job(job_id: str) -> None:
         last_flush = now_m
         flushed_chars = stream_chars
 
+    requested_provider = normalize_llm_provider(payload.get("llm_provider"))
     try:
         if kind == "jd":
             result = generate_jd(
@@ -904,6 +924,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 role=str(payload.get("role") or ""),
                 salary=str(payload.get("salary") or ""),
                 extra=str(payload.get("extra") or ""),
+                llm_provider=requested_provider,
                 progress=progress,
                 on_delta=on_delta,
             )
@@ -916,6 +937,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 resume=str(payload.get("resume") or ""),
                 duration_minutes=int(payload.get("duration_minutes") or 60),
                 styles=list(payload.get("styles") or []),
+                llm_provider=requested_provider,
                 progress=progress,
                 on_delta=on_delta,
             )
@@ -969,10 +991,15 @@ def run_interview_plan_job(job_id: str) -> None:
     questions = result_dict.get("questions")
     question_count = len(questions) if isinstance(questions, list) else 0
     title = str(result_dict.get("title") or INTERVIEW_JOB_KIND_LABELS.get(kind, "任务"))
+    actual_provider = normalize_llm_provider(result_dict.get("provider"))
+    actual_model = str(result_dict.get("model") or "")
+    provider_note = provider_display_label(actual_provider)
+    if actual_provider != "auto" and actual_model:
+        provider_note = f"{provider_note} · {actual_model}"
     done_message = (
-        f"生成完成：{title}（共 {question_count} 题，用时 {elapsed:.0f} 秒）"
+        f"生成完成：{title}（共 {question_count} 题，用时 {elapsed:.0f} 秒，{provider_note}）"
         if kind == "plan"
-        else f"生成完成：{title}（用时 {elapsed:.0f} 秒）"
+        else f"生成完成：{title}（用时 {elapsed:.0f} 秒，{provider_note}）"
     )
     _append_job_log(
         job_id,
@@ -986,6 +1013,9 @@ def run_interview_plan_job(job_id: str) -> None:
             "elapsedSeconds": elapsed,
             "questionCount": question_count,
             "cached": False,
+            "llmProvider": requested_provider,
+            "provider": actual_provider,
+            "model": actual_model,
             "promptVersion": fingerprint.promptVersion if fingerprint else None,
             "resultVersion": fingerprint.resultVersion if fingerprint else None,
         },

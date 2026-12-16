@@ -40,6 +40,36 @@ from app.services.web_search_mcp import (
 
 logger = logging.getLogger(__name__)
 
+LLM_PROVIDER_MODES = ("auto", "local", "external")
+PROVIDER_DISPLAY_LABELS = {
+    "auto": "自动策略",
+    "local": "本地 LLM",
+    "external": "外部 LLM",
+}
+
+
+def normalize_llm_provider(value: str | None) -> str:
+    """把前端传入的模型通道收敛到 auto / local / external。
+
+    - auto：沿用系统设置里的双通道策略（保持旧行为）；
+    - local / external：用户显式指定通道，只走该通道，失败时不偷偷切换。
+    """
+    mode = str(value or "auto").strip().lower()
+    return mode if mode in LLM_PROVIDER_MODES else "auto"
+
+
+def provider_order(llm_provider: str | None = None) -> list[str]:
+    """返回实际尝试的 provider 列表；显式指定时严格单通道，不做跨通道兜底。"""
+    mode = normalize_llm_provider(llm_provider)
+    if mode in ("local", "external"):
+        return [mode]
+    return fallback_order()
+
+
+def provider_display_label(value: str | None) -> str:
+    return PROVIDER_DISPLAY_LABELS.get(normalize_llm_provider(value), "自动策略")
+
+
 STYLE_LABELS: dict[str, str] = {
     "scenario": "场景题",
     "handwrite": "手写题",
@@ -846,9 +876,11 @@ def generate_jd(
     role: str,
     salary: str = "",
     extra: str = "",
+    llm_provider: str | None = None,
     progress: Callable[[str], None] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
+    provider_mode = normalize_llm_provider(llm_provider)
     role = _clean_str(role, 80)
     salary = _clean_str(salary, 40)
     if len(role) < 2:
@@ -865,7 +897,7 @@ def generate_jd(
     _notify_progress(progress, "generating")
     started = time.perf_counter()
     errors: list[str] = []
-    for provider in fallback_order():
+    for provider in provider_order(provider_mode):
         try:
             jd, model_name = call_with_retry(
                 lambda: _invoke_jd(provider, prompt, on_delta=on_delta),
@@ -892,7 +924,12 @@ def generate_jd(
         except Exception as exc:  # noqa: BLE001 —— 单通道失败按策略继续兜底
             errors.append(f"{provider}: {exc}")
             logger.warning("面试 JD 生成失败 provider=%s: %s", provider, exc)
-    raise InterviewPlanError("JD 生成服务暂时不可用：" + "；".join(errors[-2:]))
+    if provider_mode == "auto":
+        raise InterviewPlanError("JD 生成服务暂时不可用：" + "；".join(errors[-2:]))
+    raise InterviewPlanError(
+        f"指定使用{provider_display_label(provider_mode)}生成 JD 失败（不会切换到其他通道）："
+        + "；".join(errors[-2:])
+    )
 
 
 def _plan_max_tokens(provider: str, target_question_count: int) -> int:
@@ -952,9 +989,11 @@ def generate_plan(
     resume: str,
     duration_minutes: int = 60,
     styles: list[str] | None = None,
+    llm_provider: str | None = None,
     progress: Callable[[str], None] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
+    provider_mode = normalize_llm_provider(llm_provider)
     role = _clean_str(role, 80)
     jd = _clean_str(jd, MAX_JD_CHARS)
     resume = _clean_str(resume, MAX_RESUME_CHARS)
@@ -987,7 +1026,7 @@ def generate_plan(
     started = time.perf_counter()
     errors: list[str] = []
     _notify_progress(progress, "generating")
-    for provider in fallback_order():
+    for provider in provider_order(provider_mode):
         compact = provider == "local"
         prompt = _plan_prompt(
             company=_clean_str(company, 80),
@@ -1040,4 +1079,9 @@ def generate_plan(
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{provider}: {exc}")
             logger.warning("面试计划生成失败 provider=%s: %s", provider, exc)
-    raise InterviewPlanError("面试计划生成服务暂时不可用：" + "；".join(errors[-2:]))
+    if provider_mode == "auto":
+        raise InterviewPlanError("面试计划生成服务暂时不可用：" + "；".join(errors[-2:]))
+    raise InterviewPlanError(
+        f"指定使用{provider_display_label(provider_mode)}生成面试计划失败（不会切换到其他通道）："
+        + "；".join(errors[-2:])
+    )

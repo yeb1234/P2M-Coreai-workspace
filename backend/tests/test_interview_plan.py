@@ -482,3 +482,72 @@ def test_web_job_queries_split_multi_role_without_changing_single_role_shape():
     assert len(single) == 2
     assert "AI Agent 开发工程师" in single[0]
     assert "面议" not in single[0]
+
+
+def test_provider_order_explicit_channel_is_strict_and_auto_keeps_policy(monkeypatch):
+    monkeypatch.setattr(plan, "fallback_order", lambda: ["local", "external"])
+    assert plan.provider_order("auto") == ["local", "external"]
+    assert plan.provider_order(None) == ["local", "external"]
+    assert plan.provider_order("local") == ["local"]
+    assert plan.provider_order("external") == ["external"]
+    # 非法值回落到自动策略，避免接口被绕过时误路由
+    assert plan.normalize_llm_provider("cloud") == "auto"
+
+
+def test_generate_plan_explicit_external_never_falls_back_to_local(monkeypatch):
+    called_providers: list[str] = []
+    monkeypatch.setattr(
+        plan,
+        "search_for_job",
+        lambda *a, **k: {"ok": False, "sources": [], "provider": "", "queries": [], "error": ""},
+    )
+    monkeypatch.setattr(plan, "select_plan_bank_references", lambda **k: [])
+    monkeypatch.setattr(
+        plan,
+        "fallback_order",
+        lambda: (_ for _ in ()).throw(AssertionError("显式通道不应读取自动策略")),
+    )
+
+    def fake_call(fn, **kwargs):
+        called_providers.append(kwargs.get("provider") or "")
+        return fn()
+
+    monkeypatch.setattr(plan, "call_with_retry", fake_call)
+    monkeypatch.setattr(
+        plan,
+        "resolve_config",
+        lambda provider, temperature=0: SimpleNamespace(
+            base_url="https://api.example.com/v1",
+            api_key="external-key",
+            model="deepseek-v4.1-flash",
+        ),
+    )
+    monkeypatch.setattr(plan, "provider_prompt_suffix", lambda provider: "")
+    build_kwargs: dict = {}
+
+    def fake_build(*a, **k):
+        build_kwargs.update(k)
+        return SimpleNamespace(
+            invoke=lambda prompt: SimpleNamespace(
+                content='{"title":"外部 LLM 计划","questions":[{"question":"第一题"}]}'
+            )
+        )
+
+    monkeypatch.setattr(plan, "build_chat_model", fake_build)
+
+    result = plan.generate_plan(
+        company="示例公司",
+        role="AI Agent 开发工程师",
+        salary="20-30K",
+        jd="负责企业级 AI Agent 落地，要求熟悉 Python、FastAPI、RAG 与任务队列。",
+        resume="5 年海外项目经验，做过 FastAPI + Redis 后台任务队列和本地 LLM 推理链路。",
+        duration_minutes=60,
+        styles=["project"],
+        llm_provider="external",
+    )
+
+    assert called_providers == ["external"]
+    assert build_kwargs.get("streaming") is False
+    assert result["provider"] == "external"
+    assert result["model"] == "deepseek-v4.1-flash"
+    assert result["questions"][0]["question"] == "第一题"

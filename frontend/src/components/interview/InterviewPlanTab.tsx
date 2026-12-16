@@ -9,6 +9,8 @@ import {
   ChevronUp,
   ClipboardList,
   Clock3,
+  Cloud,
+  Cpu,
   Download,
   Eye,
   FileText,
@@ -61,6 +63,7 @@ import {
   type InterviewPlanJob,
   type InterviewPlanJobLogItem,
   type InterviewPlanJobStatus,
+  type InterviewPlanLLMProvider,
 } from '../../lib/interviewApi';
 import {
   DEFAULT_PLAN_STYLES,
@@ -87,6 +90,32 @@ const PLAN_JOB_MAX_POLL_FAILURES = 5;
 const HISTORY_PAGE_SIZE = 8;
 const HISTORY_LOG_POLL_MS = 3000;
 const ARCHIVE_PAGE_SIZE = 8;
+
+const LLM_PROVIDER_OPTIONS: Array<{
+  value: InterviewPlanLLMProvider;
+  label: string;
+  hint: string;
+}> = [
+  { value: 'auto', label: '自动策略', hint: '跟随系统双通道设置' },
+  { value: 'local', label: '本地 LLM', hint: '本机显卡 · 隐私且免费' },
+  { value: 'external', label: '外部 LLM', hint: '更强 · 优先排题质量' },
+];
+
+function normalizeLLMProvider(value: unknown): InterviewPlanLLMProvider {
+  return value === 'local' || value === 'external' ? value : 'auto';
+}
+
+function llmProviderLabel(value: string | null | undefined): string {
+  if (value === 'local') return '本地 LLM';
+  if (value === 'external') return '外部 LLM';
+  return '自动策略';
+}
+
+/** 页面顶部「快捷出题」按钮带过来的请求：进入计划页后按指定通道直接提交。 */
+export interface InterviewPlanQuickRequest {
+  provider: 'local' | 'external';
+  nonce: number;
+}
 
 const ARCHIVE_KIND_LABELS: Record<InterviewArchiveKind, string> = {
   jd: 'JD 档案',
@@ -168,14 +197,14 @@ const PLAN_STAGE_LABEL: Record<string, string> = {
   starting: '后台 worker 已接单，准备开始生成',
   web_search: '① 联网检索岗位资料',
   bank: '② 检索个人题库参考题',
-  generating: '③ 本地 LLM 正在生成结构化题目（120 分钟约 20 题通常需要 4~10 分钟）',
+  generating: '③ LLM 正在生成结构化题目（长计划可能需要几分钟）',
   retry_wait: '上一次尝试失败，已自动重新排队重试',
 };
 const JD_STAGE_LABEL: Record<string, string> = {
   queued: '已进入队列，等待后台面试计划 worker 接单',
   starting: '后台 worker 已接单，准备开始生成',
   web_search: '① 联网检索岗位职责与技能要求',
-  generating: '② 本地 LLM 正在生成 Markdown JD',
+  generating: '② LLM 正在生成 Markdown JD',
   retry_wait: '上一次尝试失败，已自动重新排队重试',
 };
 
@@ -188,6 +217,7 @@ interface SavedPlanState {
   resume: string;
   durationMinutes: number;
   styles: InterviewPlanStyle[];
+  llmProvider: InterviewPlanLLMProvider;
   plan: InterviewPlan | null;
   jdMeta: GeneratedInterviewJD | null;
   /** 最近一次提交/恢复的后台任务 id（按用户隔离存 localStorage，用于刷新后判断是否已应用过） */
@@ -205,6 +235,7 @@ function defaultState(): SavedPlanState {
     resume: DEFAULT_CANDIDATE_RESUME,
     durationMinutes: 60,
     styles: [...DEFAULT_PLAN_STYLES],
+    llmProvider: 'auto',
     plan: null,
     jdMeta: null,
     planJobId: null,
@@ -235,6 +266,7 @@ function readSavedState(): SavedPlanState {
       styles: Array.isArray(parsed.styles)
         ? normalizePlanStyles(parsed.styles as InterviewPlanStyle[])
         : fallback.styles,
+      llmProvider: normalizeLLMProvider(parsed.llmProvider),
       plan:
         parsed.plan && Array.isArray(parsed.plan.questions) && parsed.plan.questions.length
           ? parsed.plan
@@ -261,7 +293,10 @@ function typeTone(type: string): string {
   return 'is-concept';
 }
 
-export const InterviewPlanTab: React.FC = () => {
+export const InterviewPlanTab: React.FC<{
+  quickRequest?: InterviewPlanQuickRequest | null;
+  onQuickRequestHandled?: (nonce: number) => void;
+}> = ({ quickRequest, onQuickRequestHandled }) => {
   const initialRef = useRef<SavedPlanState | null>(null);
   if (!initialRef.current) initialRef.current = readSavedState();
   const initial = initialRef.current;
@@ -275,6 +310,7 @@ export const InterviewPlanTab: React.FC = () => {
   const [resumeSourceName, setResumeSourceName] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(initial.durationMinutes);
   const [styles, setStyles] = useState<InterviewPlanStyle[]>(initial.styles);
+  const [llmProvider, setLlmProvider] = useState<InterviewPlanLLMProvider>(initial.llmProvider);
   const [plan, setPlan] = useState<InterviewPlan | null>(initial.plan);
   const [jdMeta, setJdMeta] = useState<GeneratedInterviewJD | null>(initial.jdMeta);
 
@@ -418,6 +454,7 @@ export const InterviewPlanTab: React.FC = () => {
           resume,
           durationMinutes,
           styles,
+          llmProvider,
           plan,
           jdMeta,
           planJobId,
@@ -427,7 +464,7 @@ export const InterviewPlanTab: React.FC = () => {
     } catch {
       // 存储配额满或隐私模式下忽略：不影响本次生成与导出。
     }
-  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, plan, jdMeta, planJobId, jdJobId]);
+  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, llmProvider, plan, jdMeta, planJobId, jdJobId]);
 
   const loadHistory = useCallback(async (mode: 'reset' | 'more' = 'reset') => {
     const isMore = mode === 'more';
@@ -623,12 +660,15 @@ export const InterviewPlanTab: React.FC = () => {
       if (result && Array.isArray(result.questions) && result.questions.length > 0) {
         setPlan(result);
         setError('');
+        const channelNote = result.provider
+          ? `（${llmProviderLabel(result.provider)}${result.model ? ` · ${result.model}` : ''}）`
+          : '';
         setNotice(
           job.cacheHit
-            ? `已复用上次生成结果（共 ${result.questions.length} 道题），未重新调用模型、未消耗 AI 额度。`
+            ? `已复用上次生成结果（共 ${result.questions.length} 道题）${channelNote}，未重新调用模型、未消耗 AI 额度。`
             : result.webSearch?.used
-              ? `面试计划已生成：联网搜索 MCP 提供了 ${result.sources.length} 条来源，共 ${result.questions.length} 道题。`
-              : `面试计划已生成，但本次联网检索未返回来源，请留意核对时效性信息。`,
+              ? `面试计划已生成${channelNote}：联网搜索 MCP 提供了 ${result.sources.length} 条来源，共 ${result.questions.length} 道题。`
+              : `面试计划已生成${channelNote}，但本次联网检索未返回来源，请留意核对时效性信息。`,
         );
         window.setTimeout(() => {
           document.getElementById('ip-plan-result')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -650,12 +690,15 @@ export const InterviewPlanTab: React.FC = () => {
         setJdMeta(result);
         setError('');
         const count = result.sources?.length ?? 0;
+        const channelNote = result.provider
+          ? `（${llmProviderLabel(result.provider)}${result.model ? ` · ${result.model}` : ''}）`
+          : '';
         setNotice(
           job.cacheHit
             ? '已复用上次生成的 JD，未重新调用模型、未消耗 AI 额度。'
             : result.webSearch?.used
-              ? `JD 已生成：先通过 ${result.webSearch.provider || '联网搜索 MCP'} 检索到 ${count} 条岗位资料，再结合资料生成。`
-              : `JD 已生成，但联网检索没有返回来源${result.webSearch?.error ? `（${result.webSearch.error}）` : ''}，建议人工核对。`,
+              ? `JD 已生成${channelNote}：先通过 ${result.webSearch.provider || '联网搜索 MCP'} 检索到 ${count} 条岗位资料，再结合资料生成。`
+              : `JD 已生成${channelNote}，但联网检索没有返回来源${result.webSearch?.error ? `（${result.webSearch.error}）` : ''}，建议人工核对。`,
         );
       } else {
         setError('任务已完成，但没有返回有效的 JD，请重新生成。');
@@ -677,6 +720,7 @@ export const InterviewPlanTab: React.FC = () => {
         if (isInterviewPlanJobActive(job)) {
           setPlanJob(job);
           setPlanJobId(job.id);
+          if (job.llmProvider) setLlmProvider(normalizeLLMProvider(job.llmProvider));
           setError('');
           setNotice('');
           return;
@@ -702,6 +746,7 @@ export const InterviewPlanTab: React.FC = () => {
         if (isInterviewPlanJobActive(job)) {
           setJdJob(job);
           setJdJobId(job.id);
+          if (job.llmProvider) setLlmProvider(normalizeLLMProvider(job.llmProvider));
           setError('');
           setNotice('');
           return;
@@ -803,11 +848,12 @@ export const InterviewPlanTab: React.FC = () => {
     });
   };
 
-  const handleGenerateJd = async () => {
+  const handleGenerateJd = async (providerOverride?: InterviewPlanLLMProvider) => {
     if (role.trim().length < 2) {
       setError('请先填写目标岗位名称（至少 2 个字）。');
       return;
     }
+    const providerToUse = normalizeLLMProvider(providerOverride ?? llmProvider);
     setError('');
     setNotice('');
     try {
@@ -816,6 +862,7 @@ export const InterviewPlanTab: React.FC = () => {
         role: role.trim(),
         salary: salary.trim(),
         extra: extra.trim(),
+        llmProvider: providerToUse,
       });
       setJdJobId(job.id);
       if (job.status === 'done') {
@@ -823,7 +870,9 @@ export const InterviewPlanTab: React.FC = () => {
       } else {
         setJdJob(job);
         if (job.deduped && isInterviewPlanJobActive(job)) {
-          setNotice('检测到你有正在生成的 JD 任务，已直接恢复该任务进度（不会重复扣额度）。');
+          const activeProvider = normalizeLLMProvider(job.llmProvider);
+          setLlmProvider(activeProvider);
+          setNotice(`检测到你有正在生成的 JD 任务（通道：${llmProviderLabel(activeProvider)}），已直接恢复该任务进度（不会重复扣额度）；如需换通道，等它结束后再提交即可。`);
         }
       }
       void loadHistoryRef.current('reset');
@@ -832,7 +881,7 @@ export const InterviewPlanTab: React.FC = () => {
     }
   };
 
-  const handleGeneratePlan = async () => {
+  const handleGeneratePlan = async (providerOverride?: InterviewPlanLLMProvider) => {
     if (role.trim().length < 2) {
       setError('请先填写目标岗位名称（至少 2 个字）。');
       return;
@@ -845,6 +894,7 @@ export const InterviewPlanTab: React.FC = () => {
       setError('简历太短：请粘贴、上传简历文件，或点「恢复默认简历模板」。');
       return;
     }
+    const providerToUse = normalizeLLMProvider(providerOverride ?? llmProvider);
     setError('');
     setNotice('');
     try {
@@ -856,6 +906,7 @@ export const InterviewPlanTab: React.FC = () => {
         resume: resume.trim(),
         durationMinutes,
         styles: normalizePlanStyles(styles),
+        llmProvider: providerToUse,
       });
       setPlanJobId(job.id);
       if (job.status === 'done') {
@@ -863,7 +914,9 @@ export const InterviewPlanTab: React.FC = () => {
       } else {
         setPlanJob(job);
         if (job.deduped && isInterviewPlanJobActive(job)) {
-          setNotice('检测到你有正在生成的面试计划任务，已直接恢复该任务进度（不会重复扣额度）。');
+          const activeProvider = normalizeLLMProvider(job.llmProvider);
+          setLlmProvider(activeProvider);
+          setNotice(`检测到你有正在生成的面试计划任务（通道：${llmProviderLabel(activeProvider)}），已直接恢复该任务进度（不会重复扣额度）；如需换通道，等它结束后再提交即可。`);
         }
       }
       void loadHistoryRef.current('reset');
@@ -871,6 +924,20 @@ export const InterviewPlanTab: React.FC = () => {
       setError(errText(err, '面试计划生成失败，请稍后重试。'));
     }
   };
+
+  // 顶部快捷按钮进入本页时：锁定通道并立刻按当前表单/草稿发起生成。
+  const quickHandledNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!quickRequest) return;
+    if (quickHandledNonceRef.current === quickRequest.nonce) return;
+    quickHandledNonceRef.current = quickRequest.nonce;
+    const provider = normalizeLLMProvider(quickRequest.provider);
+    setLlmProvider(provider);
+    void handleGeneratePlan(provider);
+    onQuickRequestHandled?.(quickRequest.nonce);
+    // 只响应一次新的快捷请求；表单状态从本次渲染闭包读取最新值。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickRequest]);
 
   const historyActionBusy = Boolean(
     historyViewingId || historyReusingId || historyDeletingId,
@@ -920,6 +987,7 @@ export const InterviewPlanTab: React.FC = () => {
       setCompany(payload.company ?? item.company ?? '');
       setRole(payload.role ?? item.role ?? '');
       setSalary(payload.salary ?? item.salary ?? '');
+      setLlmProvider(normalizeLLMProvider(payload.llm_provider ?? item.llmProvider));
       if (typeof payload.extra === 'string') setExtra(payload.extra);
       if (item.kind === 'plan') {
         if (typeof payload.jd === 'string' && payload.jd.trim()) setJd(payload.jd);
@@ -1240,23 +1308,31 @@ export const InterviewPlanTab: React.FC = () => {
     }
   };
 
+  const activeProviderMode = normalizeLLMProvider(
+    generatingPlan ? (planJob?.llmProvider ?? llmProvider) : (jdJob?.llmProvider ?? llmProvider),
+  );
+  const activeProviderLabel = llmProviderLabel(activeProviderMode);
   const loadingSteps = generatingPlan
     ? [
         '① 调用联网搜索 MCP（阿里云百炼 WebSearch）检索岗位资料',
         '② 从本应用个人题库里检索与 JD / 简历最贴合的参考题',
-        `③ 当前本地 LLM 结合 JD、简历、岗位资料与个人题库生成约 ${estimatedCount} 道开放式题`,
+        `③ ${activeProviderLabel} 结合 JD、简历、岗位资料与个人题库生成约 ${estimatedCount} 道开放式题`,
       ]
     : [
         '① 调用联网搜索 MCP（阿里云百炼 WebSearch）检索岗位职责与技能要求',
-        '② 结合检索资料生成 Markdown JD',
+        `② ${activeProviderLabel} 结合检索资料生成 Markdown JD`,
       ];
   const activeStage = generatingPlan ? (planJob?.stage ?? 'queued') : (jdJob?.stage ?? 'queued');
   const activeStageStep = generatingPlan
     ? (PLAN_STAGE_STEP[activeStage] ?? 0)
     : (JD_STAGE_STEP[activeStage] ?? 0);
   const activeStageLabel = generatingPlan
-    ? (PLAN_STAGE_LABEL[activeStage] ?? activeStage)
-    : (JD_STAGE_LABEL[activeStage] ?? activeStage);
+    ? activeStage === 'generating'
+      ? `③ ${activeProviderLabel} 正在生成结构化题目（长计划可能需要几分钟）`
+      : (PLAN_STAGE_LABEL[activeStage] ?? activeStage)
+    : activeStage === 'generating'
+      ? `② ${activeProviderLabel} 正在生成 Markdown JD`
+      : (JD_STAGE_LABEL[activeStage] ?? activeStage);
   const activeJobShortId = ((generatingPlan ? planJob?.id : jdJob?.id) ?? '').slice(0, 8);
   const bankRefs = plan?.bankReferences ?? [];
   const bankCited = plan?.bankCitedCount ?? plan?.questions.filter((q) => q.bankQuestionId).length ?? 0;
@@ -1384,7 +1460,7 @@ export const InterviewPlanTab: React.FC = () => {
               <span className={`ip-inline-status ${jdMeta.webSearch.used ? 'is-ok' : 'is-warn'}`}>
                 <Globe size={12} />
                 {jdMeta.webSearch.used
-                  ? `联网检索已使用 · ${jdMeta.webSearch.sourceCount} 条来源`
+                  ? `联网检索已使用 · ${jdMeta.webSearch.sourceCount} 条来源 · ${llmProviderLabel(jdMeta.provider)}${jdMeta.model ? ` ${jdMeta.model}` : ''}`
                   : 'JD 生成时联网检索未返回来源'}
               </span>
             )}
@@ -1541,12 +1617,45 @@ export const InterviewPlanTab: React.FC = () => {
         </div>
 
         <div className="ip-submit-bar">
-          <div className="ip-flow-hint">
-            <Globe size={14} />
-            <span>
-              生成计划固定三步：<strong>① 联网搜索 MCP 检索最新岗位资料</strong> → <strong>② 检索本应用个人题库参考题</strong> → <strong>③ LLM 结合 JD、简历与题源排题</strong>。
-              当前模型走系统配置的双通道策略，不会改动你原来的外网参数。
-            </span>
+          <div className="ip-submit-copy">
+            <div className="ip-provider-picker" role="radiogroup" aria-label="生成模型通道">
+              <span className="ip-provider-title"><Cpu size={14} /> 模型通道</span>
+              <div className="ip-provider-options">
+                {LLM_PROVIDER_OPTIONS.map((option) => {
+                  const active = llmProvider === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={option.label}
+                      className={`ip-provider-btn is-${option.value} ${active ? 'is-active' : ''}`}
+                      onClick={() => setLlmProvider(option.value)}
+                      disabled={generatingPlan || generatingJd}
+                      title={option.hint}
+                    >
+                      {option.value === 'auto'
+                        ? <RefreshCw size={13} />
+                        : option.value === 'external'
+                          ? <Cloud size={13} />
+                          : <Cpu size={13} />}
+                      <span>
+                        <strong>{option.label}</strong>
+                        <em>{option.hint}</em>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="ip-flow-hint">
+              <Globe size={14} />
+              <span>
+                生成计划固定三步：<strong>① 联网搜索 MCP 检索最新岗位资料</strong> → <strong>② 检索本应用个人题库参考题</strong> → <strong>③ LLM 结合 JD、简历与题源排题</strong>。
+                默认「自动策略」跟随系统双通道设置；选了本地或外部通道就只走该通道，失败不会静默切换。
+              </span>
+            </div>
           </div>
           <button
             type="button"
@@ -1555,7 +1664,9 @@ export const InterviewPlanTab: React.FC = () => {
             disabled={generatingPlan || generatingJd || parsingResume}
           >
             {generatingPlan ? <RefreshCw size={15} className="ip-spin" /> : <Sparkles size={15} />}
-            {generatingPlan ? '正在生成面试计划…' : `生成模拟面试计划（约 ${estimatedCount} 题）`}
+            {generatingPlan
+              ? '正在生成面试计划…'
+              : `生成模拟面试计划（${llmProviderLabel(llmProvider)} · 约 ${estimatedCount} 题）`}
           </button>
         </div>
       </section>
@@ -1824,6 +1935,15 @@ export const InterviewPlanTab: React.FC = () => {
                         <span className={`ip-history-status is-${item.status}`}>
                           {HISTORY_STATUS_LABELS[item.status] ?? item.status}
                         </span>
+                        {(item.provider || (item.llmProvider && item.llmProvider !== 'auto')) && (
+                          <span className={`ip-history-provider is-${item.provider || item.llmProvider}`}>
+                            {(item.provider || item.llmProvider) === 'external'
+                              ? <Cloud size={11} />
+                              : <Cpu size={11} />}
+                            {llmProviderLabel(item.provider || item.llmProvider)}
+                            {item.model ? ` · ${item.model}` : ''}
+                          </span>
+                        )}
                         <span className="ip-history-time">{formatHistoryTime(item.createdAt)}</span>
                         {item.attempts > 1 && (
                           <span className="ip-history-attempts">尝试 {item.attempts} 次</span>
@@ -2045,6 +2165,13 @@ export const InterviewPlanTab: React.FC = () => {
                 <span><Wallet size={12} /> {plan.salary || '薪资未指定'}</span>
                 <span><Clock3 size={12} /> {plan.durationMinutes} 分钟</span>
                 <span><ListChecks size={12} /> {plan.questions.length} 道题</span>
+                {plan.provider && (
+                  <span className="ip-chip-provider">
+                    {plan.provider === 'external' ? <Cloud size={12} /> : <Cpu size={12} />}
+                    {llmProviderLabel(plan.provider)}
+                    {plan.model ? ` · ${plan.model}` : ''}
+                  </span>
+                )}
                 {plan.styleLabels.map((label) => (
                   <span key={label} className="ip-chip-soft">{label}</span>
                 ))}
