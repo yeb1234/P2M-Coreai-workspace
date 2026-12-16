@@ -1,30 +1,46 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+
+// 版本号只从 package.json 读；构建戳按东八区时间生成，每次 npm run build 自动更新，也可用 VITE_BUILD_STAMP 覆盖。
+const pkg = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }
+const appVersion = pkg.version
+const now = new Date()
+const pad = (value: number) => String(value).padStart(2, '0')
+const localBuildStamp = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+const buildStamp = (process.env.VITE_BUILD_STAMP || localBuildStamp).trim()
 
 // 构建期产品形态；Dockerfile 用 VITE_APP_PROFILE 传入。
 const appProfile = (process.env.VITE_APP_PROFILE || 'full').trim().toLowerCase()
 const isLite = appProfile === 'lite'
 
-// index.html 在 JS 执行前就要有正确标题，避免 Lite 首屏闪一下 Media。
+// index.html 在 JS 执行前就要有正确标题和版本号，避免首屏闪一下旧版本或 Media。
 const appProfileHtmlPlugin = {
   name: 'p2-app-profile-html',
   transformIndexHtml(html: string) {
-    if (!isLite) return html
-    return html
-      .replaceAll('P2 7.2 Media 灵境工作台', 'P2 7.2 Lite 灵境工作台')
-      .replaceAll('P2 7.2 Media · 灵境工作台', 'P2 7.2 Lite · 灵境工作台')
-      .replaceAll('P2 7.2 Media', 'P2 7.2 Lite')
-      .replace(
-        '待办、日历、笔记、视频浏览、学习路径与 AI Agent。转写已迁移到独立控制台。',
-        '待办、日历、笔记、面试题学习与 AI Agent。视频与转写不在本版本。',
-      )
+    let out = html
+      .replaceAll('__APP_VERSION__', appVersion)
+      .replaceAll('__APP_BUILD__', buildStamp)
+    if (isLite) {
+      out = out
+        .replaceAll(`P2 ${appVersion} Media`, `P2 ${appVersion} Lite`)
+        .replace(
+          '待办、日历、笔记、视频浏览、学习路径与 AI Agent。转写已迁移到独立控制台。',
+          '待办、日历、笔记、面试题学习与 AI Agent。视频与转写不在本版本。',
+        )
+    }
+    return out
   },
 }
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), appProfileHtmlPlugin],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __APP_BUILD_STAMP__: JSON.stringify(buildStamp),
+  },
   resolve: {
     alias: {
       '@configs': path.resolve(__dirname, '../configs'),

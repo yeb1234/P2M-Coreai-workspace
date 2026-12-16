@@ -7,6 +7,7 @@ import { NotificationPanel } from './NotificationPanel';
 import { toLocalDateString } from '../../lib/date';
 import { useClockNow } from '../../hooks/useClockNow';
 import { IS_LITE } from '../../config/appProfile';
+import { APP_BUILD, APP_VERSION, APP_VERSION_LABEL } from '../../config/appMeta';
 
 const BUILT_IN_THEMES = THEME_PRESETS.filter((theme) => BUILT_IN_THEME_IDS.has(theme.id));
 const CUSTOM_THEMES = THEME_PRESETS.filter((theme) => !BUILT_IN_THEME_IDS.has(theme.id));
@@ -210,6 +211,12 @@ export const Header: React.FC = () => {
           </h1>
           <span className="text-sm text-[var(--border-medium)]">|</span>
           <span className="text-sm text-[var(--text-secondary)]">CoreAI</span>
+          <span
+            className="rounded-md border border-[var(--border-light)] bg-[var(--accent-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--accent)]"
+            title={`P2 ${IS_LITE ? 'Lite' : 'Media'} ${APP_VERSION} · 构建 ${APP_BUILD}`}
+          >
+            {APP_VERSION_LABEL}
+          </span>
         </div>
 
         <div className="flex items-center gap-3 lg:gap-4">

@@ -1,26 +1,29 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APP_TITLE, APP_VERSION, pageTitle } from '../config/appMeta';
+import { APP_BUILD, APP_TITLE, APP_VERSION, APP_VERSION_LABEL, pageTitle } from '../config/appMeta';
+
+const pkg = JSON.parse(
+  readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),
+) as { version: string };
+
 describe('app meta', () => {
-  it('exposes a versioned product title', () => {
-    expect(APP_VERSION).toBe('7.2');
-    expect(APP_TITLE).toBe('P2 7.2 Media · 灵境工作台');
+  it('derives the product version from package.json', () => {
+    expect(APP_VERSION).toBe(pkg.version);
+    expect(APP_VERSION_LABEL).toBe(`v${pkg.version}`);
+    expect(APP_TITLE).toBe(`P2 ${pkg.version} Media · 灵境工作台`);
+    expect(APP_BUILD.length).toBeGreaterThan(0);
   });
 
   it('prefixes page titles without losing the release version', () => {
-    expect(pageTitle('笔记')).toBe('笔记 · P2 7.2 Media');
+    expect(pageTitle('笔记')).toBe(`笔记 · P2 ${pkg.version} Media`);
     expect(pageTitle()).toBe(APP_TITLE);
   });
 
-  it('keeps index.html and package.json on the same release', () => {
+  it('keeps index.html on template placeholders filled at build time', () => {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
-    const pkg = JSON.parse(
-      readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),
-    ) as { version: string };
 
-    expect(html).toContain(`<title>${APP_TITLE}</title>`);
-    expect(html).toContain(`lang="zh-CN"`);
-    expect(pkg.version.startsWith(`${APP_VERSION}.`)).toBe(true);
+    expect(html).toContain('<title>P2 __APP_VERSION__ Media · 灵境工作台</title>');
+    expect(html).toContain('lang="zh-CN"');
   });
 });

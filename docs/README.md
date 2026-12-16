@@ -135,6 +135,7 @@
 | [2026-11-15-3.0-architecture.md](2026-11-15-3.0-architecture.md) | 3.0 架构重构快照与决策过程 | 历史架构快照 | 2026-11-16 |
 | [mcp.md](mcp.md) | 笔记 AI 与 MCP HTTP/stdio 接入、工具清单（含只读 `web_search`）、写操作确认约定 | 现行 | 2026-12-16 |
 | [config-tuning-playbook.md](config-tuning-playbook.md) | 配置与阈值调优手册：8 类可调参数、P2 当前超时/重试/队列/缓存/检索/存储预算表、4 条硬经验、上线检查清单 | 现行 | 2026-12-16 |
+| [versioning.md](versioning.md) | 产品版本号规则：`frontend/package.json` 单一来源、semantic version 升级约定、构建戳与页面显示位置 | 现行 | 2026-12-16 |
 | [adr/0002-note-ai-and-mcp.md](adr/0002-note-ai-and-mcp.md) | 笔记 AI 无状态边界、动作确认、MCP 注册表与双传输决策 | 现行 | 2026-11-19 |
 
 ### 2.x 历史报告与路线

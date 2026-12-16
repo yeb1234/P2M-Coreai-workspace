@@ -19,6 +19,7 @@ import {
 } from './AuthIcons';
 import { useAuthStore } from '../../stores/authStore';
 import { IS_LITE } from '../../config/appProfile';
+import { APP_BUILD, APP_VERSION } from '../../config/appMeta';
 import { DEMO_CREDENTIALS, IS_DEMO } from '../../lib/demoMode';
 
 // 只记住用户名。早期版本把明文密码也塞进 localStorage 实现「记住密码」——
@@ -93,7 +94,7 @@ export const AuthPage: React.FC = () => {
   const { login, register, error, clearError } = useAuthStore();
   const modules = IS_LITE ? LITE_MODULES : SYSTEM_MODULES;
   const brandName = IS_LITE ? 'P2 Lite 办公系统' : '灵境办公系统';
-  const brandMeta = IS_LITE ? 'P2 LITE · VERSION 7.2' : 'P2 WORKSPACE · VERSION 7.2';
+  const brandMeta = IS_LITE ? 'P2 LITE' : 'P2 WORKSPACE';
   const brandLead = IS_LITE
     ? '保留待办、日历、笔记、面试题库、专注统计和 AI 助手。数据按用户隔离保存。'
     : '一个账号进入待办、日历、笔记、学习路径、视频资料和 AI 助手。数据按用户隔离保存，默认留在本机。';
@@ -144,7 +145,13 @@ export const AuthPage: React.FC = () => {
                 {brandName}
                 {IS_LITE && <span className="auth-brand__edition">LITE</span>}
               </span>
-              <span className="auth-brand__meta">{brandMeta}</span>
+              <span className="auth-brand__meta">
+                <span>{brandMeta}</span>
+                <span className="auth-brand__version" title={`当前版本 ${APP_VERSION} · 构建 ${APP_BUILD}`}>
+                  v{APP_VERSION}
+                </span>
+                <span className="auth-brand__build">BUILD {APP_BUILD}</span>
+              </span>
             </div>
             <span className="auth-brand__status">
               <span className="auth-brand__status-dot" />
@@ -186,13 +193,13 @@ export const AuthPage: React.FC = () => {
           <div className="auth-brand__footer">
             {IS_LITE ? (
               <>
-                <span><strong>LITE 7.2</strong> 轻量版</span>
+                <span><strong>LITE {APP_VERSION}</strong> 轻量版</span>
                 <span><strong>15</strong> 功能页面</span>
                 <span><strong>USER</strong> 账号数据隔离</span>
               </>
             ) : (
               <>
-                <span><strong>P2 7.2</strong> 系统版本</span>
+                <span><strong>P2 {APP_VERSION}</strong> 系统版本</span>
                 <span><strong>LOCAL</strong> 本地优先存储</span>
                 <span><strong>USER</strong> 账号数据隔离</span>
               </>
@@ -349,9 +356,9 @@ export const AuthPage: React.FC = () => {
           </div>
 
           <p className="auth-build">
-            <span>{IS_LITE ? 'P2 LITE 7.2' : 'P2 WORKSPACE 7.2'}</span>
+            <span>{IS_LITE ? `P2 LITE v${APP_VERSION}` : `P2 WORKSPACE v${APP_VERSION}`}</span>
             <span className="auth-build__dot" />
-            <span>BUILD 2026.12</span>
+            <span>BUILD {APP_BUILD}</span>
             <span className="auth-build__dot" />
             <span>{IS_LITE ? 'LITE / 15 PAGES' : 'LOCAL FIRST / CN'}</span>
           </p>
