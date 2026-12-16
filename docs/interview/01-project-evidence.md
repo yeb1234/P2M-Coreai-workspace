@@ -1,6 +1,6 @@
 # P2 灵境工作台 · 项目证据地图
 
-> 状态：部分现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描；2026-12-16 变化见文末增补；2026-12-17 模型选型与退避策略见最新增补）
+> 状态：部分现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描；2026-12-16 变化见 §5–§6；2026-12-17 模型选型/退避、出题 Agent、题库建表方案与真实面试路线见 §7）
 >
 > 生成时间：2026-12-13｜仓库 `C:\SiteYeb`｜分支 `main`｜HEAD `1d313d7`
 > 执行模式：`interview`（只读业务代码，只更新面试材料与文档）
@@ -160,3 +160,30 @@
 - **业务差异**：面试计划/JD 与模拟面试评估在本地通道 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s、评估预算 330s），外部按设置 3 次；模型重试耗尽后才进入 `interview_plan_jobs` 最多 2 次 job 级重试（每次 20 分钟、独立入队）。
 - **检索侧限流（`aa59ca7`）**：新增按 URL 复用的 RPM+TPM 60s 滑动窗口（默认 embedding 300 RPM / 150k TPM、rerank 300 RPM / 100k TPM）；embedding 总尝试 5 次（1→30s）、rerank 4 次（1→20s），429 优先 `Retry-After`、无头时指数退避 ±20% jitter 并写共享冷却；其他 4xx 不重试；embedding 锁只包单次 POST，失败降级纯词法；rerank 耗尽返回 `None` 回退 LLM listwise。2026-12-17 真实检索返回 `cross_encoder`、无降级；此前“embedding 本地 bge-m3 / rerank 无重试 / 本地 180s”的旧口径不再适用。
 - **面试表述入口**：讲失败处理时说清“错误分类 → 单通道节流/重试 → 同通道换模型 → 跨通道降级”四层，以及显式选型不跨通道；完整材料见 `docs/2026-12-17-model-backoff-strategy.md`，硅基流动官方口径与每日用量见 `docs/2026-12-16-siliconflow-rate-limit.md`。
+
+## 7. 2026-12-17 增补（出题 Agent、题库建表方案与真实面试路线）
+
+> 口径：产品版本 `v7.6.1`；本节把“已实现代码”“方案讨论稿”“未来路线”分开写，面试引用不要混。
+
+### 7.1 出题 Agent 已经是独立业务链路
+
+- **代码证据**：`backend/app/routers/interview.py`（题库/知识库/搜索/评估/`plan/jd`、`plan/generate`、`plan/jobs*`、`archives*`、`schedules*`）、`services/interview_plan.py`、`services/interview_input_analysis.py`、`services/interview_plan_jobs.py`、`services/interview_generation_cache.py`、`services/resume_parser.py`、`worker.py` 的 `interview_plan` 队列与独立 `interview-worker`；前端 `InterviewPlanTab.tsx`、`MockInterviewTab.tsx`、`InterviewScheduleTab.tsx`、`QuestionBankTab.tsx`、`InterviewSearch.tsx`。
+- **输入理解**：岗位、JD、简历、薪资多写法、目标公司/团队地址、多岗位融合判断；不是单字段模板填空。
+- **上下文与生成**：428 题题库 + 知识库 + 项目档案 + 可选联网搜索；生成面试计划 / JD / 追问 / rubric；本地 `qwen4-35b-a3b-compact` 与外部 `deepseek-v4.1-flash-1017` 可快捷选型，显式单通道，`local_first` 只用于 `auto` 兜底。
+- **工程化**：计划/JD 走 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，有任务日志、刷新恢复、worker 启动对账与 job 重试；同输入 + 提示词 + 题库版本 + 模型路由指纹命中缓存时不联网、不调模型、不扣额度；结果自动归档到资料档案，可继续 Mock、安排、复盘。
+- **规模更新**：当前仓库统计 40 个 ORM 模型、20 个后端路由模块、20 个受治理 Agent 工具、36 个后端测试文件、62 个前端测试文件 / 472 用例；不要再用 12-13 的 34 模型 / 19 路由 / 18 工具。
+- **验证口径**：出题任务与缓存见 `docs/2026-12-16-interview-plan-ai.md`、`docs/2026-12-16-cache-version-logging.md`；模型退避与 7800 XT 实测见 `docs/2026-12-17-model-backoff-strategy.md`、`docs/2026-12-17-local-llm-full-test-7800xt.md`。
+
+### 7.2 题库建表方案（讨论稿，尚未实施）
+
+- **现状（已核实）**：题库真源是 `frontend/src/data/interview/questions.json`（后端构建时复制到 `backend/app/data/interview_questions.json`），428 题：常规 294 / 项目 56 / 手撕 78；`services/interview_library.py` 只读加载 + 词法搜索，`data_version()` 用文件 SHA1 做缓存命名空间；**没有** `created_at / updated_at / category / references` 字段，也没有运行时写入路径。
+- **已发现的隐患**：前端 `QuestionBankTab` 一次请求 `limit=400`，而题库有 428 题，存在展示截断；新增“新题区”必须改服务端筛选/分页，而不是继续把摘要全拉到浏览器过滤。
+- **推荐方案（待评审）**：PostgreSQL 主库 + 混合建模——主表 `interview_questions` 放 `id / zone / status / track / type / difficulty / domain / created_at / updated_at / published_at / version`；`rubric / follow_ups / tags / extra` 用 JSONB；引用独立子表 `interview_question_citations`（类型、标题、作者、URL、页码、引用片段、访问时间）；分类拆轴（行业 / 岗位 / 技术栈），规范版用 `question_categories` + 关联表，轻量版先 `domain + role_family + tags`。
+- **分阶段**：Phase 1 新题区表与老 JSON 合并读（加题库版本号做缓存失效）→ Phase 2 428 题幂等迁移、JSON 降为构建快照 / Lite 导出 → Phase 3 增量 embedding + rerank。AI 生成题只能进草稿，人工审核后发布。
+- **不能吹**：这套表目前只在讨论稿里，**没有建表、没有迁移、没有管理 API**；面试时定位为“数据库选型与演进方案”，不是上线成果。完整讨论见 `docs/2026-12-17-question-bank-new-area-discussion.md`。
+
+### 7.3 真实面试场景（规划，未实现）
+
+- **可复用的当前底座**：出题计划 / JD、428 题题库与检索、Mock 轮次 + `/api/interview/evaluate` LLM 评分、转写队列、缓存、归档与复盘、双 LLM 兜底/HITL 审计。
+- **真实落地要补的硬缺口**：候选人简历/邮箱整合与邀约、WebRTC 笔记本 + 手机双机位、实时 ASR、自适应选题状态机（按作答状态决定追问/换题/难度）、评分校准与低置信度人工复核、录音录像走对象存储且只存元数据+URL、授权/保留期/删除等合规。
+- **面试表述**：先讲“为什么出题 Agent 是一大块”，再讲“题库需要从 JSON 升级到数据库管理”，最后讲“真实面试是分阶段演进，不把 Mock 当生产系统”。配套图见 `docs/interview/index.html#interview-arch` 的 02B / 02C。

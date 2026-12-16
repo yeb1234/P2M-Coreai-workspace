@@ -62,7 +62,7 @@
 - zustand store 15 个（`src/stores/` 不含 `index.ts`）；hook 14 个（`src/hooks/` 不含 `index.ts`）
 - dashboard 插件 5 个（`src/plugins/`，`registry.ts` + `registerAllPlugins`）
 - 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 76 个（`backend/app/services/*.py`，不含 `__init__.py`，2026-12-17 实测，含 `upstream_rate_limit.py`）；ORM 模型 40 个（`models.py` 的 `__tablename__` 计数，新增 `SystemEventLog`）；Alembic 14 个 revision（head `f6a7b8c9d0e1`）
-- 测试（2026-12-17 核对）：`src/__tests__` 60 个文件 + `tests/contracts` 1 个 = 61 个文件 / 463 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 35 个 `.py` 文件（新增 `test_interview_generation_cache.py` 9 例、`test_upstream_rate_limit.py` 14 例）。全量基线为 191 passed / 2 skipped（隔离测试库 + Redis DB 1，v7.6.0 时点），其后缓存 / 日志 / 版本定向回归 85 项通过、上游限流单测 14 项通过，全量未重跑。后端已有部分 API 路由用例（`test_interview_plan_jobs.py`、`test_interview_schedules.py`、`test_interview_archives.py`、`test_interview_generation_cache.py`）及助手上下文用例（`test_interview_assistant_context.py`），多数仍 service 直连；`pytest` 未加入运行镜像。
+- 测试（2026-12-17 晚核对）：`src/__tests__` 61 个文件 + `tests/contracts` 1 个 = 62 个文件 / 472 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 36 个 `.py` 文件（新增 `test_video_mentions.py` 5 例等）。最新完整后端基线为 2026-12-17 晚 RX 7800 XT 实测 228 passed / 2 skipped（后端全量未含随后新增的 5 例）；前端全量 62 文件 / 472 用例通过、`npm run build` 通过。多数单测仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖。
 - Compose 服务 7 个：`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`；队列三条：`ai_jobs`、`background`、`interview_plan`。
 - 面试题库 428 题：常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78；前后端题库 JSON SHA256 前 12 位 `e4396203b49a`。
 
@@ -187,18 +187,18 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [tencent-cloud-ready-demo.md](tencent-cloud-ready-demo.md) | 腾讯云轻量假演示：规格、启动、预置数据、边界 | 演示方案 | 2026-11-16 |
 | [tomorrow-worker-batch.md](tomorrow-worker-batch.md) | 2026-11-17 本机 worker 全天批处理：队列顺序、向量化判断、雪碧图与转写边界（一次性计划，已执行完） | 历史留档 | 2026-11-30 |
 
-### 面试材料（基线 2026-12-13，2026-12-16 增补）
+### 面试材料（基线 2026-12-13，2026-12-16/17 增补）
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
-| [interview/index.html](interview/index.html) | 单文件面试页：12 节、4 张实拍截图 base64 内嵌、明暗主题、打印自动展开、手机端架构图横滑；正文为 12-13 冻结快照，顶部已加 12-17 模型退避与检索限流更新提示 | 现行 | 2026-12-17 |
+| [interview/index.html](interview/index.html) | 单文件面试页：原 12 节 + 02B 出题 Agent 功能架构、02C 真实面试双机位规划（明确标规划/讨论稿）；顶部为 `P2 7.6.1` 12-17 更新；明暗主题、打印、手机端图容器横滑 | 现行 | 2026-12-17 |
 | [interview/demo-prep.html](interview/demo-prep.html) | 单文件演示面试准备页：8 分钟计时路线、逐场景动作与话术、16 条追问、数字口径与翻车预案（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen3-8b.html](interview/demo-prep-qwen3-8b.html) | Qwen 重制版演示准备页（模型标注 qwen3-8b）：纸感飞行检查单风格，计时台 / 检查单 / 8·3·1 路线 / 16 追问搜索（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen4-max.html](interview/demo-prep-qwen4-max.html) | 演示准备页 · qwen4-max 标注版：暗色 mission-control runbook，八段计时、检查单、路线、16 追问、雷区与预案（内部使用，不投屏） | 现行 | 2026-11-30 |
-| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-39：结论、证据、文件行号、可讲边界；文末有 12-16 增补与 12-17 增补（76 services / 35 测试文件、模型快捷选型、退避策略与 SiliconFlow 限流） | 部分现行 | 2026-12-17 |
-| [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid：从入口到检索、Agent、部署与测试；3.4/3.5/4.3/6 节已同步 12-17 模型退避、快捷选型与 SiliconFlow 检索限流 | 现行 | 2026-12-17 |
-| [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备；已同步 12-17 模型退避、当前生产值、测试口径与边界 | 现行 | 2026-12-17 |
-| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照 + 文末 12-16 增补 + 12-17 第 8.4 节（35 测试文件、限流单测 14 例、模型选型 49+22、检索 `cross_encoder` 校验） | 部分现行 | 2026-12-17 |
+| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-39：结论、证据、文件行号、可讲边界；文末有 12-16 与 12-17 增补（§7：出题 Agent、428 题 JSON 现状与 PostgreSQL 题库建表讨论稿、真实面试规划；规模 40 模型 / 20 路由 / 20 工具 / 62 前端文件 472 用例） | 部分现行 | 2026-12-17 |
+| [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid（已更新 20 路由 / 40 模型 / 20 工具 / interview_plan 队列）；§9 专讲出题 Agent、题库建表方案（未实施）与真实面试路线 | 现行 | 2026-12-17 |
+| [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备；增设出题 Agent 与真实面试线专节、Q11–Q13，速记与测试口径已同步 12-17 | 现行 | 2026-12-17 |
+| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照 + 12-16 增补 + §8.4 限流/选型 + §8.5 视频链接修复、前端 62 文件 / 472 用例、后端口径与题库/面试线文档口径 | 部分现行 | 2026-12-17 |
 | [interview/05-hardening-plan.md](interview/05-hardening-plan.md) | 安全现状、已知缺口与按优先级的加固计划 | 现行 | 2026-11-30 |
 
 ### 评估与专项报告

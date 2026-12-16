@@ -107,6 +107,7 @@ li{margin:4px 0}
 
 /* ---------- 通用组件 ---------- */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px}
+.card code{white-space:normal;overflow-wrap:anywhere}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
@@ -156,6 +157,8 @@ figcaption b{color:var(--ink-2);font-weight:600}
 .arch .b-async{fill:#FBEFF0;stroke:#C25560}
 .arch .b-model{fill:#EDF6E9;stroke:#5C9A4E}
 .arch .b-hub{fill:#0E2A44;stroke:#0E2A44}
+.arch .b-plan{fill:#FFF7EA;stroke:#B9791F;stroke-dasharray:6 4}
+.arch .b-group{fill:#FCFAFF;stroke:#B8A6DA;stroke-width:1.5}
 .arch .hub-t1{fill:#FFFFFF;font-size:13px;font-weight:700}
 .arch .hub-t2{fill:#9FC3D6;font-size:10.5px}
 .arch .line{stroke:#7C8FA0;stroke-width:1.4;fill:none}
@@ -172,6 +175,8 @@ html[data-theme="dark"] .arch .b-data{fill:#2E2413;stroke:#E0A855}
 html[data-theme="dark"] .arch .b-async{fill:#301B19;stroke:#E0837B}
 html[data-theme="dark"] .arch .b-model{fill:#16281B;stroke:#7FC08F}
 html[data-theme="dark"] .arch .b-hub{fill:#0A1A26;stroke:#3FC0B8}
+html[data-theme="dark"] .arch .b-plan{fill:#2B2212;stroke:#D8A24B}
+html[data-theme="dark"] .arch .b-group{fill:#181426;stroke:#6E5B9C}
 html[data-theme="dark"] .arch .hub-t1{fill:#EAF5F4}
 html[data-theme="dark"] .arch .hub-t2{fill:#8FB6C7}
 html[data-theme="dark"] .arch .line{stroke:#5E7385}
@@ -273,6 +278,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
   .sec-head{gap:10px}
   .arch-wrap{padding:6px;overflow-x:auto}
   .arch{min-width:980px}
+  .arch.arch-wide{min-width:1120px}
   .arch-hint{display:block}
   .stats{grid-template-columns:1fr 1fr}
   .icon-btn{margin-left:auto}
@@ -310,11 +316,12 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
   <div class="tb">
     <a class="brand" href="#top">
       <span class="mark">P2</span>
-      <span><b>灵境工作台</b><em>项目面试页 · 7.2</em></span>
+      <span><b>灵境工作台</b><em>项目面试页 · 7.6.1</em></span>
     </a>
     <nav class="nav" id="nav" aria-label="章节导航">
       <a href="#demo">01 效果</a>
       <a href="#arch">02 架构</a>
+      <a href="#interview-arch">02B 出题Agent</a>
       <a href="#walk">03 五问</a>
       <a href="#themes">04 六主题</a>
       <a href="#loop">05 Agent Loop</a>
@@ -335,15 +342,16 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
 
 <section class="hero" id="top">
   <div class="wrap">
-    <p class="eyebrow">Project Interview Dossier · Verified 2026-12-13</p>
-    <h1>P2 灵境工作台<span class="ver">P2 7.2</span></h1>
-    <p class="lede">把本地视频课变成可检索、可规划、可回跳的学习资产。一个仓库四种形态：Media、Transcribe、Lite、Lite Demo。</p>
+    <p class="eyebrow">Project Interview Dossier · Base 2026-12-13 · Updated 2026-12-17</p>
+    <h1>P2 灵境工作台<span class="ver">P2 7.6.1</span></h1>
+    <p class="lede">把本地视频课变成可检索、可规划、可回跳的学习资产。同一套 P2 里长出了 AI 面试备战线：428 题题库、出题 Agent（计划 / JD / 追问）、Mock 评估、面试安排与复盘；Media、Lite、Transcribe 继续共用一条后端与数据面。</p>
     <div class="chips">
       <span class="chip">角色 <b>独立设计 / 开发</b></span>
       <span class="chip">形态 <b>单体 + 单库双用</b></span>
       <span class="chip">库规模 <b>14,380 视频</b></span>
       <span class="chip">语义块 <b>98,271</b></span>
-      <span class="chip">测试 <b>428 + 134</b></span>
+      <span class="chip">面试线 <b>出题 Agent + 428 题库</b></span>
+      <span class="chip">前端测试 <b>62 文件 / 472 用例</b></span>
       <span class="chip">目标岗 <b>AI Agent / FDE</b></span>
     </div>
 
@@ -351,17 +359,17 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
       <div class="elevator">
         <button class="copy" data-copy="#elevatorText" type="button">复制</button>
         <h3>30 秒版本</h3>
-        <p id="elevatorText">这个项目面向想在本地把视频课学成体系的人：视频、字幕、笔记、待办散在各处，收藏夹不会告诉你下一步看什么。我独立设计并实现了 P2，一条链路从视频入库走到“助手按你的库回答并生成学习路径”。关键设计是三路混合检索、受治理工具层和双 LLM 兜底：片段必须能回跳到视频时间点，写操作必须人工确认后才落库；外部 DeepSeek 不可用时切本地 Qwen4。目前用 14,380 个视频、98,271 个语义块验证了检索链路，前端 428 个用例、后端 134 项测试通过；检索质量评估还停在旧版本，是下一步要补的。</p>
+        <p id="elevatorText">这个项目面向想在本地把视频课学成体系的人：视频、字幕、笔记、待办散在各处，收藏夹不会告诉你下一步看什么。我独立设计并实现了 P2，一条链路从视频入库走到“助手按你的库回答并生成学习路径”。关键设计是三路混合检索、受治理工具层和双 LLM 兜底：片段必须能回跳到视频时间点，写操作必须人工确认后才落库；外部 DeepSeek 不可用时切本地 Qwen4。现在同一套系统里还做出了 AI 面试备战线：428 题题库、出题 Agent（岗位/JD/简历生成计划与 JD、持久化队列与缓存）、Mock 评估、面试安排与复盘；前端 62 个测试文件 / 472 用例通过。题库管理建表和真实双机位面试是下一步方案，材料里明确标成规划。检索质量评估还停在旧版本，是下一步要补的。</p>
       </div>
       <div class="fact-grid">
         <div class="fact"><b>5,667,374</b><span>字幕片段</span></div>
         <div class="fact"><b>100%</b><span>语义块向量覆盖</span></div>
-        <div class="fact"><b>18</b><span>受治理 Agent 工具</span></div>
-        <div class="fact"><b>19</b><span>后端路由组</span></div>
+        <div class="fact"><b>20</b><span>受治理 Agent 工具</span></div>
+        <div class="fact"><b>20</b><span>后端路由模块</span></div>
       </div>
     </div>
     <p class="verify">核验基线：main @ 1d313d7 · 前端 55 文件 / 428 用例 · 后端 134 passed / 1 deselected · 双 LLM 验收 2026-12-13 · 数据基线取 2026-11-20 扫描</p>
-    <p class="verify" style="border-left:3px solid #3b82f6;padding-left:10px;margin-top:10px"><b>2026-12-17 后续更新（正文为 12-13 冻结快照，面试引用优先看新版）：</b>模型快捷选型已上线（本地 Strata <code>qwen4-35b-a3b-compact</code> / 外部默认 <code>deepseek-v4.1-flash-1017</code>，显式选型严格单通道）；LLM 统一九类错误分类、指数退避、429 <code>Retry-After</code>、预算与跨通道降级；检索侧改用 SiliconFlow <code>BAAI/bge-m3</code>（1024 维）与 <code>BAAI/bge-reranker-v2-m3</code>，带共享 RPM/TPM 限流与 429 退避；当前生产策略 <code>local_first</code>（12-17 晚，本地优先/外部兜底，<code>local_only</code> 保留版本 <code>df6b8b05</code>），最近全量基线为 2026-12-17 晚 v7.6.1（后端 228 passed / 2 skipped、前端 61 文件 / 469 用例，RX 7800 XT 实测）。详见 <a href="../2026-12-17-local-llm-full-test-7800xt.md">7800 XT 全量实测</a>、<a href="../2026-12-17-model-backoff-strategy.md">模型退避策略</a>、<a href="../2026-12-16-siliconflow-rate-limit.md">硅基流动限流配置</a> 与 <a href="01-project-evidence.md">证据地图增补</a>。</p>
+    <p class="verify" style="border-left:3px solid #3b82f6;padding-left:10px;margin-top:10px"><b>2026-12-17 后续更新（正文为 12-13 冻结快照，面试引用优先看新版）：</b>模型快捷选型已上线（本地 Strata <code>qwen4-35b-a3b-compact</code> / 外部默认 <code>deepseek-v4.1-flash-1017</code>，显式选型严格单通道）；LLM 统一九类错误分类、指数退避、429 <code>Retry-After</code>、预算与跨通道降级；检索侧改用 SiliconFlow <code>BAAI/bge-m3</code>（1024 维）与 <code>BAAI/bge-reranker-v2-m3</code>，带共享 RPM/TPM 限流与 429 退避；当前生产策略 <code>local_first</code>（12-17 晚，本地优先/外部兜底，<code>local_only</code> 保留版本 <code>df6b8b05</code>），最近全量基线为 2026-12-17 晚 v7.6.1（后端 228 passed / 2 skipped、前端 61 文件 / 469 用例，RX 7800 XT 实测）。详见 <a href="../2026-12-17-local-llm-full-test-7800xt.md">7800 XT 全量实测</a>、<a href="../2026-12-17-model-backoff-strategy.md">模型退避策略</a>、<a href="../2026-12-16-siliconflow-rate-limit.md">硅基流动限流配置</a> 与 <a href="01-project-evidence.md">证据地图增补</a>。<br><b>面试备战线（12-17 增补）：</b>题库 428 题（常规 294 / 项目 56 / 手撕 78），出题 Agent 支持岗位 / JD / 简历 / 薪资与多岗位融合分析、计划与 JD 持久化任务、结果缓存命中不扣额度、本地/外部模型快捷选型；Mock 评估、面试安排与复盘、资料档案已落地。<b>题库建表方案（新题区 / 引用 / 分类）尚未实施</b>，真实双机位自动面试为后续路线，均在 <a href="#interview-arch">02B</a> 与 <a href="../2026-12-17-question-bank-new-area-discussion.md">题库管理讨论稿</a> 中单独标注。</p>
   </div>
 </section>
 
@@ -422,13 +430,13 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
 <!-- 02 -->
 <section id="arch">
   <div class="wrap">
-    <div class="sec-head"><span class="sec-no">02</span><div><h2>彩色架构</h2><p class="sec-sub">只画已核实的组件。实线为当前代码接通；虚线为计划项，不出现在主链路里。</p></div></div>
+    <div class="sec-head"><span class="sec-no">02</span><div><h2>彩色架构（运行时主链路）</h2><p class="sec-sub">只画已核实的运行时组件。实线为当前代码接通；虚线为计划项，不出现在主链路里。面试业务线与出题 Agent 见 02B 功能地图。</p></div></div>
 
     <p class="arch-hint">手机上可左右滑动，看完整架构图。</p>
     <div class="arch-wrap">
       <svg class="arch" viewBox="0 0 1160 812" role="img" aria-labelledby="archTitle archDesc">
-        <title id="archTitle">P2 7.2 运行时架构</title>
-        <desc id="archDesc">使用面包括 Media、Lite、Transcribe；入口为 Nginx 与 CSRF/JWT；应用层为 FastAPI 路由、LangGraph Agent、受治理工具集；数据层为 PostgreSQL 17 加 pgvector 与 Redis；异步层为 RQ 与 worker；模型层为本地或外部 LLM、Embedding、Reranker；底部为观测与审计。</desc>
+        <title id="archTitle">P2 7.6.1 运行时架构</title>
+        <desc id="archDesc">使用面包括 Media、Lite、Transcribe；入口为 Nginx 与 CSRF/JWT；应用层为 FastAPI 20 路由模块、LangGraph Agent、20 个受治理工具、面试计划任务；数据层为 PostgreSQL 17 加 pgvector 与 Redis；异步层为 RQ 与 worker；模型层为本地或外部 LLM、Embedding、Reranker；底部为观测与审计。</desc>
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7C8FA0"/></marker>
           <marker id="arrT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0E8F8A"/></marker>
@@ -460,14 +468,14 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
         <text class="t1" x="80" y="264">CSRF 同源校验 + JWT</text>
         <text class="t2" x="80" y="283">httpOnly Cookie；写请求查 Origin</text>
         <rect class="b-app" x="400" y="238" width="320" height="62" rx="10"/>
-        <text class="t1" x="420" y="264">FastAPI · 19 组路由</text>
+        <text class="t1" x="420" y="264">FastAPI · 20 路由模块</text>
         <text class="t2" x="420" y="283">业务 API / SSE / Ops / MCP / 健康检查</text>
         <rect class="b-app" x="740" y="238" width="360" height="62" rx="10"/>
         <text class="t1" x="760" y="264">LangGraph ReAct Agent</text>
         <text class="t2" x="760" y="283">recursion_limit=12 · SSE 流式 · 可中止</text>
 
         <rect class="b-app" x="740" y="318" width="360" height="62" rx="10"/>
-        <text class="t1" x="760" y="344">GovernedToolSet · 18 工具</text>
+        <text class="t1" x="760" y="344">GovernedToolSet · 20 工具</text>
         <text class="t2" x="760" y="363">预算 / 超时 / 重试 / 熔断 / 结果截断</text>
         <rect class="b-app" x="400" y="318" width="300" height="62" rx="10"/>
         <text class="t1" x="420" y="344">HITL 确认卡</text>
@@ -475,7 +483,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
 
         <text class="band" x="60" y="408">数据与异步</text>
         <rect class="b-data" x="60" y="420" width="460" height="78" rx="10"/>
-        <text class="t1" x="80" y="446">PostgreSQL 17 · 34 个 ORM 模型</text>
+        <text class="t1" x="80" y="446">PostgreSQL 17 · 40 个 ORM 模型</text>
         <text class="t2" x="80" y="465">业务表 + content_chunks（halfvec 向量）</text>
         <text class="t3" x="80" y="483">agent_runs / agent_actions 审计同库</text>
         <rect class="b-data" x="560" y="420" width="260" height="78" rx="10"/>
@@ -483,16 +491,16 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
         <text class="t2" x="580" y="465">队列 / 缓存 / 限流</text>
         <text class="t3" x="580" y="483">p2: 前缀</text>
         <rect class="b-async" x="860" y="420" width="240" height="78" rx="10"/>
-        <text class="t1" x="880" y="446">RQ · 三条队列</text>
+        <text class="t1" x="880" y="446">RQ · 四条队列</text>
         <text class="t2" x="880" y="465">ai_jobs / summary_jobs</text>
-        <text class="t3" x="880" y="483">background（后台维护）</text>
+        <text class="t3" x="880" y="483">interview_plan / background</text>
 
         <text class="band" x="60" y="512">索引与任务</text>
         <rect class="b-data" x="60" y="522" width="360" height="62" rx="10"/>
         <text class="t1" x="80" y="548">pgvector HNSW + pg_trgm</text>
         <text class="t2" x="80" y="567">ef_search / iterative_scan</text>
         <rect class="b-async" x="470" y="522" width="430" height="62" rx="10"/>
-        <text class="t1" x="490" y="548">worker · 转写 / 分块 / 向量 / 总结</text>
+        <text class="t1" x="490" y="548">worker · 转写 / 向量 / 总结 / 面试计划</text>
         <text class="t2" x="490" y="567">启动恢复 + 30 秒对账 + 清 stale</text>
 
         <text class="band" x="60" y="608">模型与工具</text>
@@ -550,6 +558,310 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
         <h4 style="margin-top:8px">子目录扫描不删全库</h4>
         <p class="small muted">只扫一门课时 <code>prune_missing=False</code>，避免把其它课程当“缺失”清掉；全库扫描才保留清理语义。</p>
         <p class="small"><code>docs/2026-11-20-p2-7.2-media-split.md:78</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 02B -->
+<section id="interview-arch">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-no">02B</span><div><h2>出题 Agent 与面试业务线（v7.6.1）</h2><p class="sec-sub">出题不是“调一次模型”：它已经是一条完整的业务链路。实线为当前代码已实现；虚线/规划块明确标为未来方案，不把讨论稿说成上线能力。</p></div></div>
+
+    <p class="arch-hint">手机上可左右滑动查看完整功能地图。</p>
+    <div class="arch-wrap">
+      <svg class="arch arch-wide" viewBox="0 0 1280 935" role="img" aria-labelledby="iaTitle iaDesc">
+        <title id="iaTitle">P2 7.6.1 功能架构：出题 Agent 与面试备战线</title>
+        <desc id="iaDesc">入口包括 P2 Media 面试备考、P2 Lite、P2 Transcribe、灵境小助手与 Ops 管理面；运行时包括 Nginx、CSRF/JWT、FastAPI 20 路由模块、统一缓存与观测。核心业务左侧是出题 Agent 主链路：输入理解、上下文装配、出题缓存、结构化生成、异步任务与归档；右侧是聊天检索 Agent、视频推荐闭环、Mock 评分与面试安排。数据层为 PostgreSQL 17 加 pgvector、当前 428 题 JSON 题库、讨论中的题库表方案、Redis 与双模型通道。</desc>
+        <defs>
+          <marker id="iaArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7C8FA0"/></marker>
+          <marker id="iaArrT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0E8F8A"/></marker>
+          <marker id="iaArrD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#B4453F"/></marker>
+          <marker id="iaArrA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#C98A2E"/></marker>
+        </defs>
+
+        <text class="band" x="40" y="24">使用面 / 入口</text>
+        <rect class="b-use" x="40" y="38" width="230" height="62" rx="10"/>
+        <text class="t1" x="56" y="62">P2 Media + 面试备考</text>
+        <text class="t2" x="56" y="82">80/12302 · 视频 / 题库 / 计划 / Mock</text>
+        <rect class="b-use" x="285" y="38" width="215" height="62" rx="10"/>
+        <text class="t1" x="301" y="62">P2 Lite</text>
+        <text class="t2" x="301" y="82">12305 · Agent / 笔记 / 日历</text>
+        <rect class="b-use" x="515" y="38" width="215" height="62" rx="10"/>
+        <text class="t1" x="531" y="62">P2 Transcribe</text>
+        <text class="t2" x="531" y="82">12703 · 扫描 / 转写 / 队列</text>
+        <rect class="b-use" x="745" y="38" width="230" height="62" rx="10"/>
+        <text class="t1" x="761" y="62">灵境小助手</text>
+        <text class="t2" x="761" y="82">悬浮 / SSE / 页面上下文 / HITL</text>
+        <rect class="b-edge" x="990" y="38" width="230" height="62" rx="10"/>
+        <text class="t1" x="1006" y="62">/api/ops 管理面</text>
+        <text class="t2" x="1006" y="82">X-Ops-Token / 版本 / 日志 / 缓存</text>
+
+        <text class="band" x="40" y="124">接入与运行时</text>
+        <rect class="b-edge" x="40" y="136" width="360" height="58" rx="10"/>
+        <text class="t1" x="56" y="160">Nginx 同源反代 + CSRF / JWT</text>
+        <text class="t2" x="56" y="180">httpOnly Cookie · 写请求 Origin 校验</text>
+        <rect class="b-app" x="415" y="136" width="370" height="58" rx="10"/>
+        <text class="t1" x="431" y="160">FastAPI · 20 路由模块</text>
+        <text class="t2" x="431" y="180">业务 API / SSE / MCP / Ops / 健康检查</text>
+        <rect class="b-edge" x="800" y="136" width="200" height="58" rx="10"/>
+        <text class="t1" x="816" y="160">观测 / 版本</text>
+        <text class="t2" x="816" y="180">trace · eventlog · versions</text>
+        <rect class="b-edge" x="1015" y="136" width="205" height="58" rx="10"/>
+        <text class="t1" x="1031" y="160">统一缓存</text>
+        <text class="t2" x="1031" y="180">cache_store L1 + Redis L2</text>
+
+        <text class="band" x="40" y="217">核心业务域（实线 = 已实现）</text>
+        <rect class="b-group" x="40" y="230" width="690" height="390" rx="12"/>
+        <text class="t1" x="58" y="256">出题 Agent 主链路（计划 / JD / 题目 / 追问 / 岗位分析）</text>
+        <text class="t3" x="58" y="275">输入理解 → 上下文装配 → 缓存 → 结构化生成 → 异步任务 → 归档</text>
+
+        <rect class="b-app" x="58" y="286" width="300" height="72" rx="8"/>
+        <text class="t1" x="72" y="310">① 输入理解</text>
+        <text class="t2" x="72" y="329">公司/团队地址 · 岗位 · JD · 简历</text>
+        <text class="t3" x="72" y="346">薪资多写法 · 多岗位融合判断</text>
+        <rect class="b-app" x="370" y="286" width="305" height="72" rx="8"/>
+        <text class="t1" x="384" y="310">② 上下文装配</text>
+        <text class="t2" x="384" y="329">428 题库 · 知识库 · 项目档案</text>
+        <text class="t3" x="384" y="346">可选联网搜索 web_search</text>
+
+        <rect class="b-app" x="58" y="372" width="300" height="72" rx="8"/>
+        <text class="t1" x="72" y="396">③ 出题缓存与版本</text>
+        <text class="t2" x="72" y="415">用户+输入+提示词+模型+题库版本指纹</text>
+        <text class="t3" x="72" y="432">命中复用：不联网、不调模型、不扣额度</text>
+        <rect class="b-app" x="370" y="372" width="305" height="72" rx="8"/>
+        <text class="t1" x="384" y="396">④ 结构化生成</text>
+        <text class="t2" x="384" y="415">本地 Qwen4 / 外部 DeepSeek V4.1 Flash</text>
+        <text class="t3" x="384" y="432">计划 / JD / 追问 / rubric · 快捷选型</text>
+
+        <rect class="b-app" x="58" y="458" width="300" height="72" rx="8"/>
+        <text class="t1" x="72" y="482">⑤ 异步任务与恢复</text>
+        <text class="t2" x="72" y="501">RQ interview_plan + interview-worker</text>
+        <text class="t3" x="72" y="518">进度日志 / 刷新恢复 / 最多 2 次 job 重试</text>
+        <rect class="b-app" x="370" y="458" width="305" height="72" rx="8"/>
+        <text class="t1" x="384" y="482">⑥ 产出与归档</text>
+        <text class="t2" x="384" y="501">面试计划 · JD · 资料档案</text>
+        <text class="t3" x="384" y="518">继续 Mock / 安排 / 复盘 · 版本可追溯</text>
+
+        <rect class="b-plan" x="58" y="548" width="617" height="58" rx="8"/>
+        <text class="t1" x="72" y="571">演进：自适应动态题库（规划，未实现）</text>
+        <text class="t2" x="72" y="591">按岗位 / 简历 / 历史评分 / 薄弱点选下一题，控制难度与时间预算</text>
+
+        <rect class="b-app" x="755" y="230" width="465" height="120" rx="10"/>
+        <text class="t1" x="772" y="256">灵境小助手 / 检索 Agent</text>
+        <text class="t2" x="772" y="278">LangGraph ReAct · 20 个受治理工具 · HITL 写许可</text>
+        <text class="t2" x="772" y="298">三路混合检索：词法 + pgvector + 元数据 → RRF → rerank</text>
+        <text class="t3" x="772" y="318">四层记忆 · 引用卡片 · 写作 / 日历 / 笔记动作可撤回</text>
+        <text class="t3" x="772" y="336">显式选本地/外部严格单通道；auto 才按策略兜底</text>
+
+        <rect class="b-app" x="755" y="365" width="465" height="95" rx="10"/>
+        <text class="t1" x="772" y="390">视频推荐闭环</text>
+        <text class="t2" x="772" y="411">检索命中 → 引用卡片 → 正文《标题》归一化反向匹配</text>
+        <text class="t2" x="772" y="430">点标题跳到视频时间点；简写 / 空格 / 重复提及已兼容</text>
+        <text class="t3" x="772" y="448">历史消息读取时补齐缺失映射，旧对话刷新后可点</text>
+
+        <rect class="b-app" x="755" y="475" width="465" height="145" rx="10"/>
+        <text class="t1" x="772" y="500">Mock Hire / 评分 / 面试安排</text>
+        <text class="t2" x="772" y="522">Mock：固定轮次或抽题 · /evaluate 多维评分</text>
+        <text class="t2" x="772" y="542">面试安排：关联 JD 快照 / 轮次 → 周历 upsert</text>
+        <text class="t2" x="772" y="562">复盘：沉淀结论 → 一键预填下一轮</text>
+        <text class="t3" x="772" y="584">当前是练习 + 评估闭环；自适应编排与双机位见下方规划图</text>
+        <text class="t3" x="772" y="602">经验数据按 question_id 落 attempts / card_states / reports</text>
+
+        <text class="band" x="40" y="648">数据层：当前实现 + 题库建表方案</text>
+        <rect class="b-data" x="40" y="660" width="275" height="170" rx="10"/>
+        <text class="t1" x="56" y="684">PostgreSQL 17 + pgvector</text>
+        <text class="t2" x="56" y="706">40 个 ORM 模型 · content_chunks halfvec</text>
+        <text class="t2" x="56" y="726">plan_jobs / archives / schedules / reviews</text>
+        <text class="t2" x="56" y="746">attempts / card_states / question_reports</text>
+        <text class="t3" x="56" y="768">system_event_logs / app_settings</text>
+        <text class="t3" x="56" y="788">单库同存 OLTP + 向量；Lite 裁掉向量表</text>
+        <text class="t3" x="56" y="808">备份 / Alembic 迁移 / 事务统一</text>
+
+        <rect class="b-data" x="330" y="660" width="255" height="170" rx="10"/>
+        <text class="t1" x="346" y="684">题库当前真源（静态 JSON）</text>
+        <text class="t2" x="346" y="706">428 题：常规 294 / 项目 56 / 手撕 78</text>
+        <text class="t2" x="346" y="726">knowledge / projectProfiles 同源检索</text>
+        <text class="t2" x="346" y="746">只读加载 + data_version 缓存命名空间</text>
+        <text class="t3" x="346" y="768">缺口：不能在线编辑、无时间字段、无引用表</text>
+        <text class="t3" x="346" y="788">前端一次拉 limit=400，428 题有截断隐患</text>
+        <text class="t3" x="346" y="808">JSON 保留为构建快照 / Lite 导出</text>
+
+        <rect class="b-plan" x="600" y="660" width="295" height="170" rx="10"/>
+        <text class="t1" x="616" y="684">题库建表方案（讨论稿，未实施）</text>
+        <text class="t2" x="616" y="706">interview_questions（主表）</text>
+        <text class="t2" x="616" y="726">+ interview_question_citations（引用子表）</text>
+        <text class="t2" x="616" y="746">+ question_categories / 关联表（分类）</text>
+        <text class="t3" x="616" y="768">列：id / zone / status / domain / 时间 / 版本</text>
+        <text class="t3" x="616" y="788">JSONB：rubric / followUps / tags / extra</text>
+        <text class="t3" x="616" y="808">Phase1 新题区叠加读取 → 全量迁移 → 语义检索</text>
+
+        <rect class="b-async" x="910" y="660" width="310" height="170" rx="10"/>
+        <text class="t1" x="926" y="684">Redis 7 / RQ / 模型通道</text>
+        <text class="t2" x="926" y="706">Redis：缓存 L2 · 限流 · 队列</text>
+        <text class="t2" x="926" y="726">RQ：ai_jobs / summary_jobs / interview_plan</text>
+        <text class="t2" x="926" y="746">本地 Qwen4 ↔ 外部 DeepSeek Flash</text>
+        <text class="t2" x="926" y="766">SiliconFlow bge-m3 + bge-reranker-v2-m3</text>
+        <text class="t3" x="926" y="788">退避 / 冷却 / fallback / worker 启动恢复</text>
+        <text class="t3" x="926" y="808">本地优先策略 local_first；显式选型不偷换</text>
+
+        <text class="band" x="40" y="850">观测与审计（横切）</text>
+        <rect class="b-hub" x="40" y="860" width="1180" height="56" rx="10"/>
+        <text class="hub-t1" x="58" y="883">request_id / job_id · Langfuse trace · agent_runs / agent_actions · system_event_logs · versions · 缓存统计</text>
+        <text class="hub-t2" x="58" y="902">定位一次出题：job_id → 缓存指纹 → 模型与通道 → 生成结果 → 资料档案；缺口：成本看板 / 评分校准</text>
+
+        <path class="line" d="M155 100 V116 M392 100 V116 M622 100 V116 M860 100 V116 M1105 100 V116 M155 116 H1105"/>
+        <path class="line" d="M175 116 V136" marker-end="url(#iaArr)"/>
+        <path class="line" d="M590 116 V136" marker-end="url(#iaArr)"/>
+        <path class="line" d="M900 116 V136" marker-end="url(#iaArr)"/>
+        <path class="line" d="M1115 116 V136" marker-end="url(#iaArr)"/>
+        <path class="line" d="M600 194 V230" marker-end="url(#iaArr)"/>
+        <path class="line" d="M980 194 V230" marker-end="url(#iaArr)"/>
+        <path class="line" d="M255 620 V660" marker-end="url(#iaArr)"/>
+        <path class="line" d="M455 620 V660" marker-end="url(#iaArr)"/>
+        <path class="line" d="M745 620 V660" marker-end="url(#iaArr)"/>
+        <path class="line" d="M1065 620 V660" marker-end="url(#iaArr)"/>
+        <path class="line" d="M640 830 V860" marker-end="url(#iaArr)"/>
+      </svg>
+      <div class="legend">
+        <span><i></i>当前代码已接通</span>
+        <span><i style="border-top-color:#B9791F;border-top-style:dashed"></i>规划 / 讨论稿（未实施）</span>
+        <span class="muted">数据口径：v7.6.1，2026-12-17；统计来自当前仓库代码与测试。</span>
+      </div>
+    </div>
+
+    <div class="sec-head" style="margin-top:34px"><span class="sec-no">02C</span><div><h2>真实面试场景：从 Mock 到双机位自动面试</h2><p class="sec-sub">这是可讲的产品演进路线，不是现有功能。虚线框全部为规划项；面试时说清楚“已有底座、待补能力、合规边界”。</p></div></div>
+    <div class="arch-wrap">
+      <svg class="arch arch-wide" viewBox="0 0 1280 620" role="img" aria-labelledby="futureTitle futureDesc">
+        <title id="futureTitle">真实面试场景规划架构</title>
+        <desc id="futureDesc">规划链路：候选人通过网站或邮箱提交简历，收到邀约并完成身份核验；使用笔记本主画面与手机侧机位双机位采集；实时面试编排器根据岗位、简历、历史评分与动态题库完成出题、追问、作答转写、rubric 评分和下一题选择；HR 控制台负责复核、报告与人工接管；评分分析系统输出能力维度、证据和短板建议；录音录像走对象存储并遵守授权与留存策略。所有虚线块均为规划，尚未实现。</desc>
+        <defs>
+          <marker id="fuArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#B4453F"/></marker>
+        </defs>
+
+        <text class="band" x="40" y="24">真实面试场景（规划，当前未上线）</text>
+        <rect class="b-plan" x="40" y="38" width="260" height="66" rx="10"/>
+        <text class="t1" x="56" y="62">① 候选人入口（规划）</text>
+        <text class="t2" x="56" y="81">网站上传简历 / 邮箱整合</text>
+        <text class="t3" x="56" y="96">岗位匹配与候选人资料沉淀</text>
+        <rect class="b-plan" x="325" y="38" width="260" height="66" rx="10"/>
+        <text class="t1" x="341" y="62">② 邀约与身份核验（规划）</text>
+        <text class="t2" x="341" y="81">邮件 / 飞书日历邀约</text>
+        <text class="t3" x="341" y="96">面试链接 / 身份 / 环境检查</text>
+        <rect class="b-plan" x="610" y="38" width="260" height="66" rx="10"/>
+        <text class="t1" x="626" y="62">③ 双机位采集（规划）</text>
+        <text class="t2" x="626" y="81">笔记本主画面 + 手机侧机位</text>
+        <text class="t3" x="626" y="96">浏览器 WebRTC · 授权与留存</text>
+        <rect class="b-plan" x="895" y="38" width="345" height="66" rx="10"/>
+        <text class="t1" x="911" y="62">④ 面试官 / HR 控制台（规划）</text>
+        <text class="t2" x="911" y="81">候选人队列 · 实时观察 · 人工接管</text>
+        <text class="t3" x="911" y="96">复核评分 · 导出报告 · 安排下一轮</text>
+
+        <rect class="b-group" x="40" y="150" width="760" height="234" rx="12"/>
+        <text class="t1" x="58" y="176">⑤ 实时面试编排器（规划）</text>
+        <text class="t3" x="58" y="194">动态题库 + 状态机：每题作答后更新能力画像，再决定追问 / 换题 / 收尾</text>
+        <rect class="b-plan" x="58" y="206" width="220" height="68" rx="8"/>
+        <text class="t1" x="72" y="229">1 开场 &amp; 上下文</text>
+        <text class="t2" x="72" y="247">简历 / JD / 岗位能力模型</text>
+        <text class="t3" x="72" y="263">加载题库与时间预算</text>
+        <rect class="b-plan" x="293" y="206" width="220" height="68" rx="8"/>
+        <text class="t1" x="307" y="229">2 动态选题</text>
+        <text class="t2" x="307" y="247">按岗位 / 历史作答 / 薄弱点</text>
+        <text class="t3" x="307" y="263">控制难度与类别覆盖</text>
+        <rect class="b-plan" x="528" y="206" width="252" height="68" rx="8"/>
+        <text class="t1" x="542" y="229">3 出题 / 追问 Agent</text>
+        <text class="t2" x="542" y="247">主问题 → 追问 → 换题</text>
+        <text class="t3" x="542" y="263">本地 / 外部 LLM 兜底</text>
+        <rect class="b-plan" x="58" y="288" width="220" height="68" rx="8"/>
+        <text class="t1" x="72" y="311">4 作答转写</text>
+        <text class="t2" x="72" y="329">语音 ASR / 文字 / 代码</text>
+        <text class="t3" x="72" y="345">复用转写队列与分块</text>
+        <rect class="b-plan" x="293" y="288" width="220" height="68" rx="8"/>
+        <text class="t1" x="307" y="311">5 Rubric 评分</text>
+        <text class="t2" x="307" y="329">维度分 + 证据片段 + 置信度</text>
+        <text class="t3" x="307" y="345">低置信度进入人工复核</text>
+        <rect class="b-plan" x="528" y="288" width="252" height="68" rx="8"/>
+        <text class="t1" x="542" y="311">6 状态更新 → 下一题</text>
+        <text class="t2" x="542" y="329">掌握 / 薄弱 / 用时 / 风险</text>
+        <text class="t3" x="542" y="345">题量或时间到 → 报告</text>
+
+        <rect class="b-plan" x="830" y="150" width="410" height="112" rx="10"/>
+        <text class="t1" x="846" y="176">⑥ 评分分析系统（规划）</text>
+        <text class="t2" x="846" y="198">维度：技术正确性 / 深度 / 表达 / 证据 / 风险</text>
+        <text class="t2" x="846" y="218">LLM rubric + 规则校验 + 置信度；低置信度转人工</text>
+        <text class="t3" x="846" y="238">输出：能力雷达 / 逐题证据 / 短板与学习建议</text>
+        <text class="t3" x="846" y="254">不做“一个总分定生死”，保留人工复核与申诉入口</text>
+        <rect class="b-plan" x="830" y="275" width="410" height="109" rx="10"/>
+        <text class="t1" x="846" y="300">⑦ 合规与留存（规划）</text>
+        <text class="t2" x="846" y="321">录音录像 / 转写走对象存储（MinIO/S3），库只存元数据+URL</text>
+        <text class="t2" x="846" y="341">候选人授权 · 保留期 · 脱敏 · 撤回与删除</text>
+        <text class="t3" x="846" y="363">不把录音二进制塞进 PostgreSQL，也不无限期留存</text>
+
+        <rect class="b-plan" x="40" y="410" width="390" height="100" rx="10"/>
+        <text class="t1" x="56" y="434">规划数据表（尚未建）</text>
+        <text class="t2" x="56" y="456">interview_sessions / turns / evaluations / reports</text>
+        <text class="t3" x="56" y="477">invitations / recordings / question tables（见讨论稿）</text>
+        <text class="t3" x="56" y="495">题目表与引用/分类表同题库管理方案，先评审再迁移</text>
+        <rect class="b-model" x="445" y="410" width="390" height="100" rx="10"/>
+        <text class="t1" x="461" y="434">可复用的当前底座</text>
+        <text class="t2" x="461" y="456">出题 Agent / 题库检索 / Mock 评分 / 转写队列</text>
+        <text class="t3" x="461" y="477">缓存 / 归档 / 复盘 / 双 LLM 兜底 / HITL 审计</text>
+        <text class="t3" x="461" y="495">不是从零做面试系统，而是在现有 P2 上长新链路</text>
+        <rect class="b-async" x="850" y="410" width="390" height="100" rx="10"/>
+        <text class="t1" x="866" y="434">关键缺口（面试要主动说）</text>
+        <text class="t2" x="866" y="456">无实时音视频 / 双机位监考 / 自适应状态机</text>
+        <text class="t3" x="866" y="477">无评分校准、人工复核队列、题库管理后台</text>
+        <text class="t3" x="866" y="495">这些是真实落地前提，不用 Mock 页面冒充生产能力</text>
+
+        <rect class="b-hub" x="40" y="535" width="1180" height="66" rx="10"/>
+        <text class="hub-t1" x="58" y="559">分阶段：Phase 1 题库建表 &amp; 新题区 → Phase 2 Mock 自适应选题 + 评分分析 → Phase 3 简历/邀约/双机位/实时转写 → Phase 4 HR 复核 + ATS/飞书</text>
+        <text class="hub-t2" x="58" y="580">当前可演示：AI 计划/JD、428 题库与检索、Mock 轮次评估、安排与复盘；规划项不冒充已上线</text>
+
+        <path class="line-d" d="M300 71 H325" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M585 71 H610" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M870 71 H895" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M740 104 V150" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M1065 104 V150" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M800 250 H830" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M350 384 V410" marker-end="url(#fuArr)"/>
+        <path class="line-d" d="M1035 384 V410" marker-end="url(#fuArr)"/>
+      </svg>
+      <div class="legend">
+        <span><i style="border-top-color:#B9791F;border-top-style:dashed"></i>规划 / 未实施</span>
+        <span class="muted">对应讨论：<a href="../2026-12-17-question-bank-new-area-discussion.md">题库新题区与建表方案</a>。</span>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:20px">
+      <div class="card">
+        <span class="tag b">出题 Agent</span>
+        <h4 style="margin-top:8px">为什么单独算一大块</h4>
+        <ul class="small">
+          <li><b>输入不是单一 JD</b>：公司/团队地址、岗位、简历、薪资多写法、多岗位融合；见 <code>interview_input_analysis.py</code>、<code>resume_parser.py</code>。</li>
+          <li><b>生成不是同步返回</b>：<code>interview_plan_jobs</code> + RQ <code>interview_plan</code> + 独立 <code>interview-worker</code>，带任务日志、刷新恢复与 job 重试。</li>
+          <li><b>成本与一致性</b>：出题指纹缓存命中不扣额度；提示词/题库/模型变化自动失效；版本与事件日志可查。</li>
+          <li><b>面试能讲</b>：从“调模型”升级为“输入分析 → 检索 → 缓存 → 队列 → 归档 → 评估”的业务闭环，见 <a href="../2026-12-16-interview-plan-ai.md">面试计划 AI 文档</a>。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag b">题库建表 · 方案评审稿</span>
+        <h4 style="margin-top:8px">PostgreSQL 混合建模，当前未实施</h4>
+        <ul class="small">
+          <li><b>主表</b> <code>interview_questions</code>：<code>id / zone / status / track / type / difficulty / domain / created_at / updated_at / published_at / version</code>。</li>
+          <li><b>混合存储</b>：<code>rubric / followUps / tags</code> 用 JSONB；引用和分类用子表 <code>interview_question_citations</code>、<code>question_categories</code> 与关联表。</li>
+          <li><b>分类拆轴</b>：行业、岗位、技术栈不能塞进一个 <code>category</code>；引用独立表支持一题多来源、片段与页码。</li>
+          <li><b>分阶段</b>：先新题区叠加读取 → 428 题幂等迁移 → 语义检索；JSON 保留为构建快照 / Lite 导出。详见 <a href="../2026-12-17-question-bank-new-area-discussion.md">讨论稿</a>。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag b">真实面试 · 规划</span>
+        <h4 style="margin-top:8px">从 Mock 到双机位自动面试</h4>
+        <ul class="small">
+          <li><b>已有底座</b>：出题/计划、428 题库检索、Mock LLM 评估、转写队列、缓存、归档与复盘。</li>
+          <li><b>待补硬缺口</b>：简历/邮箱整合与邀约、WebRTC 双机位、实时 ASR、自适应选题状态机、评分校准与人工复核、合规留存。</li>
+          <li><b>架构原则</b>：录音录像走对象存储只存元数据+URL；评分保留证据与置信度，不靠一个总分定结论。</li>
+          <li><b>面试口径</b>：讲“为什么先做规划、哪些可复用、哪些是真实落地前提”，不把 Mock 说成生产面试系统。</li>
+        </ul>
       </div>
     </div>
   </div>

@@ -1,6 +1,6 @@
 # P2 灵境工作台 · 20–25 分钟代码领读
 
-> 状态：现行（2026-12-17 同步模型退避与检索限流；代码基线仍以 2026-12-13 `1d313d7` 为起点，12-16/17 变化见各节注记与文末口径）
+> 状态：现行（2026-12-17 同步出题 Agent、题库建表方案、模型退避与检索限流；规模口径为 40 ORM 模型 / 20 路由 / 20 工具；代码基线仍以 2026-12-13 `1d313d7` 为起点，12-16/17 变化见各节注记、§9 与文末口径）
 >
 > 用一条真实请求串起来：用户在「灵境小助手」里问“帮我把这节 FastAPI 依赖注入的笔记存下来”。
 > 这一条请求会同时穿过入口、鉴权、检索、Agent、工具治理、HITL 确认、写库与审计；如果主模型不可用，还会经过双 LLM 通道切换。
@@ -11,6 +11,7 @@
 flowchart TB
   subgraph U["使用面"]
     M["P2 Media<br/>80 / 12302"]
+    I["面试备考<br/>题库 / 计划 / Mock / 安排"]
     T["P2 Transcribe<br/>127.0.0.1:12703"]
     L["P2 Lite<br/>12305 / 12705"]
   end
@@ -22,22 +23,23 @@ flowchart TB
   end
 
   subgraph A["应用层 FastAPI"]
-    R["19 组路由"]
+    R["20 路由模块"]
     OPS["/api/ops<br/>X-Ops-Token"]
     AG["LangGraph ReAct<br/>recursion_limit=12"]
-    TR["GovernedToolSet<br/>预算 / 超时 / 重试 / 熔断"]
+    TR["GovernedToolSet<br/>20 工具 / 预算 / 超时 / 熔断"]
     HITL["interrupt 确认卡<br/>写许可一次性"]
+    IP["出题 Agent / 面试计划任务<br/>interview_plan_jobs"]
   end
 
   subgraph D["数据层"]
-    PG[("PostgreSQL 17<br/>34 模型 + content_chunks halfvec")]
+    PG[("PostgreSQL 17<br/>40 模型 + 428 题 JSON + content_chunks")]
     HNSW["HNSW 索引<br/>ef_search + iterative_scan"]
     RD[("Redis 7<br/>队列 / 缓存 / 限流")]
   end
 
   subgraph W["异步层"]
-    Q["RQ<br/>ai_jobs / summary_jobs / background"]
-    WK["worker<br/>SimpleWorker + 启动恢复"]
+    Q["RQ<br/>ai_jobs / summary_jobs / interview_plan / background"]
+    WK["worker / interview-worker<br/>SimpleWorker + 启动恢复"]
   end
 
   subgraph X["模型与工具"]
@@ -48,10 +50,13 @@ flowchart TB
   end
 
   M --> N
+  I --> N
   L --> N
   T --> OPS
   N --> CS --> AU --> R
   R --> AG
+  R --> IP
+  IP --> Q
   AG --> TR
   TR --> HITL
   TR --> MCP
@@ -73,9 +78,9 @@ flowchart TB
   classDef async fill:#FBEFF0,stroke:#C25560,color:#4C1B24
   classDef model fill:#EDF6E9,stroke:#5C9A4E,color:#1E3A17
 
-  class M,T,L use
+  class M,T,L,I use
   class N,CS,AU edge
-  class R,OPS,AG,TR,HITL app
+  class R,OPS,AG,TR,HITL,IP app
   class PG,HNSW,RD data
   class Q,WK async
   class LLM,EMB,RR,MCP model
@@ -292,5 +297,30 @@ flowchart TB
 - **取舍 3**：配置进 PG 版本库而不是 Git，让非工程用户也能改提示词并留审计；代价是两套历史需要人工对齐。
 - **取舍 4**：双 LLM 通道换可用性，但本地 35B 不是高可用集群，`local_only` 下本地挂了不会自动切外部；显式快捷选型严格单通道。重任务靠独立队列 + 900s/930s 预算 + 本地 `max_attempts=1` 控制风险，不能假装本地和外部等价。
 - **下一步**：把检索评估迁到 7.2 数据快照 → 接入 CI 阈值 → 补 API 级越权测试 → checkpoint 换持久化存储 → 补 token 成本聚合与看板 → 硬沙箱评估 gVisor。
+
+## 9. 出题 Agent 与面试业务线（2026-12-17 增补，3 分钟）
+
+> 主链路之外的第二条业务线；彩色功能图见 `docs/interview/index.html#interview-arch` 的 02B / 02C，完整方案见 `docs/2026-12-17-question-bank-new-area-discussion.md` 与 `docs/2026-12-16-interview-plan-ai.md`。
+
+**1. 出题 Agent 为什么不是一次 prompt**
+
+- **输入理解**：`services/interview_input_analysis.py` + `resume_parser.py` 处理岗位、JD、简历、薪资多写法、目标公司/团队地址与多岗位融合判断。
+- **上下文装配**：从 428 题题库、知识库、项目档案取参考，可选联网搜索；不是让模型凭空编题。
+- **生成与异步**：`POST /api/interview/plan/generate`、`/plan/jd` 返回 202，落 `interview_plan_jobs`，由 RQ `interview_plan` 队列和独立 `interview-worker` 执行；有进度日志、刷新恢复、worker 对账与最多 2 次 job 重试。
+- **缓存与成本**：`services/interview_generation_cache.py` 用“用户 + 规范化输入 + 提示词 / 结果结构 / 题库版本 + 模型路由”指纹；命中不联网、不调模型、不扣额度；任务日志记 `cache_hit`，worker 命中会退额度。
+- **模型选型**：计划 / JD 页与聊天助手都能显式选本地 Qwen4 或外部 DeepSeek V4.1 Flash；显式单通道，只有 `auto` 按 `local_first` 兜底。重任务用 900s/930s（计划）、600s/630s（JD）、评估 330s 预算。
+- **结果去向**：自动归档 `interview_archives`，可继续 Mock、安排、复盘；`interview_attempts / card_states / question_reports` 记录练习与反馈。
+
+**2. 题库管理：当前 JSON，未来 PostgreSQL 混合建模（讨论稿，未实施）**
+
+- 现状：`frontend/src/data/interview/questions.json` 428 题（常规 294 / 项目 56 / 手撕 78），后端只读检索；没有运行时写入、没有 `created_at/updated_at/category/references`。前端 `QuestionBankTab` 一次拉 `limit=400`，已有截断隐患。
+- 推荐：PostgreSQL 主表 `interview_questions`（`id/zone/status/track/type/difficulty/domain/created_at/updated_at/published_at/version`）+ JSONB（`rubric/follow_ups/tags/extra`）+ 子表 `interview_question_citations` + 分类表/关联表；行业、岗位、技术栈拆轴，不塞进一个 `category`。
+- 分阶段：Phase 1 新题区表叠加读取（缓存 key 加题库版本号）→ Phase 2 428 题幂等迁移、JSON 降为快照/Lite 导出 → Phase 3 增量 embedding/rerank。**目前只写到讨论稿，不要讲成已建表。**
+
+**3. 真实面试场景：规划，不是现有能力**
+
+- 可复用：出题/计划、题库检索、Mock 轮次 + `/api/interview/evaluate` LLM 评分、转写队列、缓存、归档复盘。
+- 待补：简历/邮箱整合与邀约、WebRTC 笔记本 + 手机双机位、实时 ASR、自适应选题状态机（按作答状态追问/换题/调难度）、评分校准与人工复核、录音录像对象存储（库只存元数据+URL）与授权/留存合规。
+- 面试口径：先讲清“当前 Mock + 出题 Agent 已做到哪”，再讲“真实面试需要哪些硬前提与分阶段路线”，不用 Mock 页面冒充生产面试系统。
 
 > 办公迁移视角不在这份代码领读里展开，统一放在 `03-interview-script.md` 第 5 题，避免两份材料重复。

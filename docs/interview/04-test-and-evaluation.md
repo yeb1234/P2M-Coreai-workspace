@@ -1,6 +1,6 @@
 # P2 · 测试与评估记录
 
-> 状态：部分现行（2026-12-13 实测快照；2026-12-16 新基线见文末增补，旧快照保留不重写；2026-12-17 模型选型与限流测试见第 8.4 节）
+> 状态：部分现行（2026-12-13 实测快照；2026-12-16 新基线见文末增补，旧快照保留不重写；2026-12-17 模型选型/限流测试见 §8.4，12-17 晚视频链接修复与题库/面试线文档口径见 §8.5）
 >
 > 记录日期：2026-12-13｜HEAD `1d313d7`｜双 LLM 验收见 `docs/2026-12-13-dual-llm-runtime.md`
 
@@ -173,3 +173,9 @@
 - **模型选型验收（Playwright 路由拦截 Mock，不产生真实外部费用）**：聊天助手可切本地/外部与具体模型，外部默认 `deepseek-v4.1-flash-1017`，改选 `qwen3.8-27b` 请求体正确；面试计划三枚推荐 chips 可见，快捷外部出题提交 `llm_provider=external`、`llm_model=deepseek-v4.1-flash-1017`；设置页外部常用模型 chips 可见；桌面与 390px 无横向溢出、无 pageerror。截图 `.ui-audit/chat-model-picker.png`、`.ui-audit/settings-external-chips.png`、`.ui-audit/plan-model-presets.png`。
 - **参数现况（2026-12-17 晚生产库）**：本地 600s / 2 次，外部 120s / 3 次，退避基数 1.0s、上限 8.0s，`llm_usage_policy=local_first`（本地优先、外部兜底）；面试计划 / JD 与模拟面试评估本地 `max_attempts=1`（计划 900s/930s、JD 600s/630s、评估预算 330s）。真实本地/真实外部双向兜底均已验证；`local_only` 版本 `df6b8b05` 保留。
 - **仍不能吹的**：14 项限流测试是单测/假客户端，不是硅基流动真实 429 压测；没有做并发压测证明 300 RPM / 150k TPM 下的持续吞吐；模型选型 UI 验收为路由 Mock；全量单测多数仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖。
+
+### 8.5 2026-12-17 晚增补（视频链接修复、题库与面试线文档）
+
+- **视频推荐链接修复回归**：新增后端 `tests/test_video_mentions.py` 5 例（标题简写/空格全半角/多写法保留/未命中不误连/检索 trace 优先），新增前端 `chatVideoLinks.test.ts` 3 例（只替换文本节点、不碰 `code/pre/a`）；后端相关测试 14 条通过；前端全量 **62 文件 / 472 用例通过**，`npm run build` 通过；真实容器截图验证三条推荐标题均成链接（`video_id` 46366 / 46635 / 49772）。
+- **测试口径更新**：后端测试文件现为 36 个；本轮未重跑后端全量，最新完整后端基线仍为 12-17 晚 228 passed / 2 skipped（未含本次新增的 5 例）。面试时把“全量基线”和“本次定向回归”分开说。
+- **题库与出题 Agent 证据**：题库建表方案是讨论稿（`docs/2026-12-17-question-bank-new-area-discussion.md`，未建表、未迁移），出题计划/JD 任务与缓存已有实现与单测；架构与真实面试规划图见 `docs/interview/index.html#interview-arch` 的 02B / 02C。`index.html` 本轮用 Playwright 检查：桌面端两张大图渲染正常、无 console error；390px 移动端两张图在 `.arch-wrap` 内可横向滚动（`scrollW≈1132` / `clientW=352`），整页无横向溢出（`docScrollW=390`）。新增卡片内行内代码已允许任意位置换行，修复了长字段名从卡片溢出的问题。
