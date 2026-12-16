@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Star,
   Target,
   Trash2,
   Upload,
@@ -32,6 +33,7 @@ import {
 import type {
   GeneratedInterviewJD,
   InterviewPlan,
+  InterviewPlanQuestion,
   InterviewPlanStyle,
 } from '../../data/interview/types';
 import {
@@ -81,6 +83,12 @@ import {
   resolveInterviewPlanExportPalette,
 } from '../../lib/interviewPlanExport';
 import { userScopedStorage } from '../../lib/userScopedStorage';
+import {
+  normalizePlanQuestionFavoriteKey,
+  readPlanQuestionFavorites,
+  writePlanQuestionFavorites,
+  type PlanQuestionFavoriteMap,
+} from '../../lib/interviewPlanFavorites';
 import { useInterviewContextStore } from '../../stores/interviewContextStore';
 import './InterviewPlanTab.css';
 
@@ -329,6 +337,11 @@ export const InterviewPlanTab: React.FC<{
   const [llmOptions, setLlmOptions] = useState<AssistantLlmOptionsDto | null>(null);
   const [plan, setPlan] = useState<InterviewPlan | null>(initial.plan);
   const [jdMeta, setJdMeta] = useState<GeneratedInterviewJD | null>(initial.jdMeta);
+  // 生成题星标收藏（按当前用户存在本机浏览器，不影响题库状态）
+  const [planQuestionFavorites, setPlanQuestionFavorites] = useState<PlanQuestionFavoriteMap>(
+    () => readPlanQuestionFavorites(),
+  );
+  const [starredOnly, setStarredOnly] = useState(false);
 
   const [planJob, setPlanJob] = useState<InterviewPlanJob<InterviewPlan> | null>(null);
   const [jdJob, setJdJob] = useState<InterviewPlanJob<GeneratedInterviewJD> | null>(null);
@@ -342,6 +355,8 @@ export const InterviewPlanTab: React.FC<{
   const [previewHtml, setPreviewHtml] = useState('');
 
   // 历史记录与生成日志：列表独立于当前结果，查看/复用/删除都走当前用户接口。
+  // 两个列表默认收起，避免把下方生成的面试题一直挤到页面很下面。
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [historyKind, setHistoryKind] = useState<'all' | 'plan' | 'jd'>('all');
   const [historyStatus, setHistoryStatus] = useState<'all' | InterviewPlanJobStatus>('all');
   const [historyItems, setHistoryItems] = useState<InterviewPlanHistoryItem[]>([]);
@@ -367,6 +382,7 @@ export const InterviewPlanTab: React.FC<{
   ) => Promise<void>>(async () => undefined);
 
   // 资料档案：JD / 生成题库 / 候选人简历三类独立存档，按当前用户隔离。
+  const [archivesOpen, setArchivesOpen] = useState(false);
   const [archiveKind, setArchiveKind] = useState<InterviewArchiveKind>('jd');
   const [archiveItems, setArchiveItems] = useState<InterviewArchiveItem[]>([]);
   const [archiveTotal, setArchiveTotal] = useState(0);
@@ -1441,6 +1457,37 @@ export const InterviewPlanTab: React.FC<{
   const activeJobShortId = ((generatingPlan ? planJob?.id : jdJob?.id) ?? '').slice(0, 8);
   const bankRefs = plan?.bankReferences ?? [];
   const bankCited = plan?.bankCitedCount ?? plan?.questions.filter((q) => q.bankQuestionId).length ?? 0;
+  const isPlanQuestionFavorite = (question: string): boolean => {
+    const key = normalizePlanQuestionFavoriteKey(question);
+    return Boolean(key && planQuestionFavorites[key]);
+  };
+  const togglePlanQuestionFavorite = (question: InterviewPlanQuestion): void => {
+    const key = normalizePlanQuestionFavoriteKey(question.question);
+    if (!key) return;
+    setPlanQuestionFavorites((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = {
+          preview: question.question.slice(0, 160),
+          company: plan?.company || undefined,
+          role: plan?.role || undefined,
+          starredAt: new Date().toISOString(),
+        };
+      }
+      writePlanQuestionFavorites(next);
+      return next;
+    });
+  };
+  const starredQuestionCount = plan
+    ? plan.questions.filter((q) => isPlanQuestionFavorite(q.question)).length
+    : 0;
+  const visiblePlanQuestions = plan
+    ? (starredOnly
+        ? plan.questions.filter((q) => isPlanQuestionFavorite(q.question))
+        : plan.questions)
+    : [];
 
   return (
     <div className="ip-page">
@@ -1820,25 +1867,46 @@ export const InterviewPlanTab: React.FC<{
         </div>
       </section>
 
-      <section className="ip-history ip-archives" aria-label="面试资料档案">
+      <section
+        className={`ip-history ip-archives ${archivesOpen ? 'is-open' : 'is-collapsed'}`}
+        aria-label="面试资料档案"
+      >
         <header className="ip-history-head">
-          <div>
-            <h3><BookMarked size={15} /> 资料档案</h3>
-            <p>
-              JD、生成的题库（模拟面试计划）和考生简历分别存档，按当前账号隔离；
-              AI 生成成功或上传简历文件会自动归档，也可以手动存入；随时载入表单、查看题库或删除。
-            </p>
+          <div className="ip-history-head-copy">
+            <h3>
+              <button
+                type="button"
+                className="ip-history-toggle"
+                aria-expanded={archivesOpen}
+                onClick={() => setArchivesOpen((value) => !value)}
+                title="JD、生成的题库和考生简历分别存档；展开后可载入、查看或删除"
+              >
+                <ChevronDown size={15} className="ip-history-chevron" />
+                <BookMarked size={15} /> 资料档案
+                <span className="ip-history-count">共 {archiveTotal} 份</span>
+              </button>
+            </h3>
+            {archivesOpen && (
+              <p>
+                JD、生成的题库（模拟面试计划）和考生简历分别存档，按当前账号隔离；
+                AI 生成成功或上传简历文件会自动归档，也可以手动存入；随时载入表单、查看题库或删除。
+              </p>
+            )}
           </div>
-          <button
-            type="button"
-            className="ip-btn ip-btn-ghost ip-history-refresh"
-            onClick={() => { void loadArchivesRef.current('reset'); }}
-            disabled={archiveLoading}
-          >
-            <RefreshCw size={13} className={archiveLoading ? 'ip-spin' : ''} /> 刷新
-          </button>
+          {archivesOpen && (
+            <button
+              type="button"
+              className="ip-btn ip-btn-ghost ip-history-refresh"
+              onClick={() => { void loadArchivesRef.current('reset'); }}
+              disabled={archiveLoading}
+            >
+              <RefreshCw size={13} className={archiveLoading ? 'ip-spin' : ''} /> 刷新
+            </button>
+          )}
         </header>
 
+        {archivesOpen && (
+          <>
         <div className="ip-history-filters">
           <div className="ip-history-tabs" role="group" aria-label="切换资料档案类型">
             {(['jd', 'bank', 'resume'] as const).map((kind) => (
@@ -1977,7 +2045,7 @@ export const InterviewPlanTab: React.FC<{
         {(archiveItems.length > 0 || archiveTotal > 0) && (
           <footer className="ip-history-foot">
             <span>
-              共 {archiveTotal} 份
+              总计 {archiveTotal} 份
               {archiveItems.length < archiveTotal ? `，已显示 ${archiveItems.length} 份` : ''}
             </span>
             {archiveItems.length < archiveTotal && (
@@ -1995,27 +2063,50 @@ export const InterviewPlanTab: React.FC<{
             )}
           </footer>
         )}
+          </>
+        )}
       </section>
 
-      <section className="ip-history" aria-label="生成历史记录">
+      <section
+        className={`ip-history ${historyOpen ? 'is-open' : 'is-collapsed'}`}
+        aria-label="生成历史记录"
+      >
         <header className="ip-history-head">
-          <div>
-            <h3><History size={15} /> 生成历史</h3>
-            <p>
-              每次生成的面试计划与 JD 都会保留在这里，可查看结果、复用参数或删除；
-              生成日志会记录提交、阶段切换、重试、失败与完成。
-            </p>
+          <div className="ip-history-head-copy">
+            <h3>
+              <button
+                type="button"
+                className="ip-history-toggle"
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen((value) => !value)}
+                title="查看每次生成的面试计划与 JD 历史；展开后可筛选、查看结果、复用参数或删除"
+              >
+                <ChevronDown size={15} className="ip-history-chevron" />
+                <History size={15} /> 生成历史
+                <span className="ip-history-count">共 {historyTotal} 条</span>
+              </button>
+            </h3>
+            {historyOpen && (
+              <p>
+                每次生成的面试计划与 JD 都会保留在这里，可查看结果、复用参数或删除；
+                生成日志会记录提交、阶段切换、重试、失败与完成。
+              </p>
+            )}
           </div>
-          <button
-            type="button"
-            className="ip-btn ip-btn-ghost ip-history-refresh"
-            onClick={() => { void loadHistoryRef.current('reset'); }}
-            disabled={historyLoading}
-          >
-            <RefreshCw size={13} className={historyLoading ? 'ip-spin' : ''} /> 刷新
-          </button>
+          {historyOpen && (
+            <button
+              type="button"
+              className="ip-btn ip-btn-ghost ip-history-refresh"
+              onClick={() => { void loadHistoryRef.current('reset'); }}
+              disabled={historyLoading}
+            >
+              <RefreshCw size={13} className={historyLoading ? 'ip-spin' : ''} /> 刷新
+            </button>
+          )}
         </header>
 
+        {historyOpen && (
+          <>
         <div className="ip-history-filters">
           <div className="ip-history-tabs" role="group" aria-label="按类型筛选历史记录">
             {(['all', 'plan', 'jd'] as const).map((key) => (
@@ -2234,7 +2325,7 @@ export const InterviewPlanTab: React.FC<{
         {(historyItems.length > 0 || historyTotal > 0) && (
           <footer className="ip-history-foot">
             <span>
-              共 {historyTotal} 条
+              总计 {historyTotal} 条
               {historyItems.length < historyTotal ? `，已显示 ${historyItems.length} 条` : ''}
             </span>
             {historyItems.length < historyTotal && (
@@ -2251,6 +2342,8 @@ export const InterviewPlanTab: React.FC<{
               </button>
             )}
           </footer>
+        )}
+          </>
         )}
       </section>
 
@@ -2414,12 +2507,40 @@ export const InterviewPlanTab: React.FC<{
 
           <div className="ip-question-section">
             <div className="ip-section-title">
-              <h3><MessageSquare size={16} /> 面试题（{plan.questions.length} 道）</h3>
-              <span>全部为开放式问答 / 场景 / 项目追问 / 手写题，不含选择题</span>
+              <h3>
+                <MessageSquare size={16} /> 面试题（{plan.questions.length} 道）
+                {starredQuestionCount > 0 && (
+                  <span className="ip-question-star-count">★ 已收藏 {starredQuestionCount}</span>
+                )}
+              </h3>
+              <div className="ip-question-section-tools">
+                {starredQuestionCount > 0 && (
+                  <button
+                    type="button"
+                    className={`ip-star-filter ${starredOnly ? 'is-active' : ''}`}
+                    aria-pressed={starredOnly}
+                    onClick={() => setStarredOnly((value) => !value)}
+                  >
+                    <Star size={13} fill={starredOnly ? 'currentColor' : 'none'} />
+                    {starredOnly ? '查看全部题目' : '只看收藏题'}
+                  </button>
+                )}
+                <span>全部为开放式问答 / 场景 / 项目追问 / 手写题，不含选择题</span>
+              </div>
             </div>
+            {starredOnly && visiblePlanQuestions.length === 0 ? (
+              <p className="ip-favorite-empty">
+                当前计划里还没有收藏题，点题目右上角的星标即可收藏。
+              </p>
+            ) : (
             <div className="ip-question-list">
-              {plan.questions.map((q) => (
-                <article key={`${q.order}-${q.question.slice(0, 24)}`} className="ip-question-card">
+              {visiblePlanQuestions.map((q) => {
+                const favorite = isPlanQuestionFavorite(q.question);
+                return (
+                <article
+                  key={`${q.order}-${q.question.slice(0, 24)}`}
+                  className={`ip-question-card ${favorite ? 'is-starred' : ''}`}
+                >
                   <div className="ip-question-head">
                     <span className="ip-question-num">{q.order}</span>
                     <div className="ip-question-tags">
@@ -2430,6 +2551,17 @@ export const InterviewPlanTab: React.FC<{
                         <span className="ip-tag ip-tag-bank">我的题库 · {q.bankQuestionId}</span>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      className={`ip-q-star-btn ${favorite ? 'is-on' : ''}`}
+                      aria-pressed={favorite}
+                      aria-label={favorite ? `取消收藏第 ${q.order} 题` : `收藏第 ${q.order} 题`}
+                      title={favorite ? '取消收藏（按当前账号保存在本机浏览器）' : '收藏本题（按当前账号保存在本机浏览器）'}
+                      onClick={() => togglePlanQuestionFavorite(q)}
+                    >
+                      <Star size={15} fill={favorite ? 'currentColor' : 'none'} />
+                      <span>{favorite ? '已收藏' : '收藏'}</span>
+                    </button>
                   </div>
                   <h4>{q.question}</h4>
                   {q.why && (
@@ -2468,8 +2600,10 @@ export const InterviewPlanTab: React.FC<{
                     )}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
+            )}
           </div>
 
           {(plan.resumeRisks.length > 0 || plan.tips.length > 0 || plan.closingQuestions.length > 0) && (

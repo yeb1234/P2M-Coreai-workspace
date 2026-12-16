@@ -471,6 +471,10 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     await flush();
 
     expect(screen.getByText('生成历史')).toBeTruthy();
+    // 历史记录默认收起，不把下方结果区挤走；展开后才渲染筛选与列表
+    expect(screen.queryByText('历史计划 A')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /生成历史/ }));
+    await flush();
     expect(screen.getByText('历史计划 A')).toBeTruthy();
     expect(screen.getByText('local: Request timed out.')).toBeTruthy();
     expect(screen.getByText(/共 3 条/)).toBeTruthy();
@@ -555,6 +559,8 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
 
     const { container } = render(<InterviewPlanTab />);
     await flush();
+    fireEvent.click(screen.getByRole('button', { name: /生成历史/ }));
+    await flush();
     const row = screen.getByText('历史归档计划').closest('li') as HTMLLIElement;
 
     fireEvent.click(within(row).getByRole('button', { name: /查看/ }));
@@ -631,8 +637,11 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     const { container } = render(<InterviewPlanTab />);
     await flush();
 
-    // 默认展示 JD 档案
+    // 默认展示 JD 档案；资料档案默认收起，展开后才渲染筛选与列表
     expect(mockedArchives).toHaveBeenCalledWith(expect.objectContaining({ kind: 'jd', offset: 0, limit: 8 }));
+    expect(screen.queryByText('存档 JD')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /资料档案/ }));
+    await flush();
     expect(screen.getByText('存档 JD')).toBeTruthy();
 
     // 切换简历档案并载入回候选人简历输入框
@@ -788,8 +797,60 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
 
     render(<InterviewPlanTab />);
     await flush();
+    fireEvent.click(screen.getByRole('button', { name: /生成历史/ }));
+    await flush();
 
     expect(screen.getByText(/外部 LLM · deepseek-v4\.1-flash/)).toBeTruthy();
     expect(screen.getByText(/本地 LLM · qwen4-test/)).toBeTruthy();
+  });
+
+  it('生成的面试题支持星标收藏与只看收藏筛选，并能在重新打开后保留', async () => {
+    mockedSubmitPlan.mockResolvedValue(makePlanJob({ id: 'job-star-12345678' }));
+    mockedFetchJob
+      .mockResolvedValueOnce(
+        makePlanJob({ id: 'job-star-12345678', status: 'running', stage: 'generating' }),
+      )
+      .mockResolvedValueOnce(
+        makePlanJob({
+          id: 'job-star-12345678',
+          status: 'done',
+          stage: 'done',
+          result: samplePlan,
+        }),
+      );
+
+    const first = render(<InterviewPlanTab />);
+    await flush();
+    // 资料档案与生成历史默认收起，生成题结果区不会被历史列表推到很下面
+    expect(screen.getByRole('button', { name: /资料档案/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /生成历史/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(first.container.querySelector('.ip-question-card')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /生成模拟面试计划/ }));
+    await flush();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await flush();
+
+    const question = '请设计一个刷新不丢任务的队列方案';
+    expect(screen.getByText(question)).toBeTruthy();
+    const starButton = screen.getByRole('button', { name: '收藏第 1 题' });
+    fireEvent.click(starButton);
+    expect(screen.getByRole('button', { name: '取消收藏第 1 题' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('已收藏')).toBeTruthy();
+    expect(screen.getByText('★ 已收藏 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '只看收藏题' }));
+    expect(screen.getByText(question)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '查看全部题目' }));
+    expect(screen.getByText(question)).toBeTruthy();
+
+    // 模拟刷新页面：卸载后重新挂载，计划从本地保存恢复，星标仍在
+    first.unmount();
+    render(<InterviewPlanTab />);
+    await flush();
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '取消收藏第 1 题' })).toBeTruthy();
   });
 });
