@@ -818,6 +818,37 @@ class InterviewPlanJobLog(Base):
     created_at = Column(DateTime, default=datetime.now, nullable=False)
 
 
+class InterviewArchive(Base):
+    """面试资料档案：JD、生成的题库（面试计划）与候选人简历的独立存档。
+
+    和生成任务解耦：删除生成历史不会丢档案；同一用户同一来源任务只归档一次，
+    同类型同内容重复保存也会复用已有档案，避免连点产生重复记录。
+    """
+
+    __tablename__ = "interview_archives"
+    __table_args__ = (
+        Index("ix_interview_archives_user_kind_created", "user_id", "kind", "created_at"),
+        Index("ix_interview_archives_user_hash", "user_id", "content_hash"),
+        Index("uq_interview_archives_source_job", "user_id", "source_job_id", unique=True),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # jd（岗位 JD） / bank（生成题库，即模拟面试计划） / resume（候选人简历）
+    kind = Column(String(16), nullable=False, index=True)
+    title = Column(String(200), nullable=False, default="")
+    company = Column(String(120), nullable=False, default="")
+    role = Column(String(120), nullable=False, default="")
+    salary = Column(String(60), nullable=False, default="")
+    summary = Column(Text, nullable=False, default="")
+    content = Column(JsonColumn, nullable=False, default=dict)
+    content_hash = Column(String(64), nullable=False, default="")
+    # 由哪次后台生成任务自动归档（可为空，手动保存的档案不绑定任务）
+    source_job_id = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
 class InterviewSchedule(Base):
     """面试安排：对应一份 JD 与一轮面试，并联动周历时间块。
 

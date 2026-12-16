@@ -22,7 +22,7 @@ from sqlalchemy.pool import StaticPool
 import app.routers.interview as interview_router
 from app.auth import get_current_user
 from app.database import Base, get_db
-from app.models import InterviewPlanJob, InterviewPlanJobLog, User
+from app.models import InterviewArchive, InterviewPlanJob, InterviewPlanJobLog, User
 from app.services import interview_plan_jobs as jobs
 
 
@@ -173,7 +173,13 @@ def test_worker_success_runs_progress_and_persists_result(job_env, monkeypatch):
             .all()
         )
         events = [log.event for log in logs]
+        archive = db.query(InterviewArchive).filter_by(source_job_id=holder["id"]).one()
     assert row.status == "done" and row.stage == "done"
+    # 任务完成时会自动归档题库，前端刷新资料档案即可看到
+    assert archive.user_id == 1 and archive.kind == "bank"
+    assert archive.content["plan"]["title"] == "120 分钟 Agent 面试计划"
+    assert len(archive.content["plan"]["questions"]) == 1
+    assert "quota" not in archive.content["plan"]
     assert row.attempts == 1 and row.started_at is not None and row.finished_at is not None
     assert row.error is None
     assert stages == ["web_search", "bank", "generating"]

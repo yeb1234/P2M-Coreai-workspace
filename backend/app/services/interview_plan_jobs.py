@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import InterviewPlanJob, InterviewPlanJobLog
+from app.services.interview_archives import archive_from_job_result
 from app.services.interview_plan import generate_jd, generate_plan
 from app.services.quota import (
     ai_daily_quota_for,
@@ -650,6 +651,24 @@ def run_interview_plan_job(job_id: str) -> None:
 
     now = datetime.now()
     elapsed = round(time.monotonic() - attempt_started, 1)
+    result_dict = result if isinstance(result, dict) else {}
+    # 先生成资料档案再落 done：前端轮询到 done 后刷新档案列表时一定查得到
+    # 归档失败只记日志，不影响任务完成态
+    try:
+        adb = SessionLocal()
+        try:
+            archive_from_job_result(
+                adb,
+                user_id=user_id,
+                job_id=job_id,
+                kind=kind,
+                payload=payload,
+                result=result_dict,
+            )
+        finally:
+            adb.close()
+    except Exception:  # noqa: BLE001
+        logger.warning("自动归档面试资料失败 job=%s kind=%s", job_id, kind, exc_info=True)
     _set_job_fields(
         job_id,
         status="done",
@@ -660,7 +679,6 @@ def run_interview_plan_job(job_id: str) -> None:
         finished_at=now,
         updated_at=now,
     )
-    result_dict = result if isinstance(result, dict) else {}
     questions = result_dict.get("questions")
     question_count = len(questions) if isinstance(questions, list) else 0
     title = str(result_dict.get("title") or INTERVIEW_JOB_KIND_LABELS.get(kind, "任务"))

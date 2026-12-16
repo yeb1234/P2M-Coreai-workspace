@@ -1,6 +1,6 @@
 # 配置与阈值调优手册
 
-> 状态：现行（2026-12-16 v7.4.0 核对：超时收敛为计划 900s / JD 600s / 队列 20min，新增 `interview_plan_job_logs` 生成事件日志与历史记录管理）
+> 状态：现行（2026-12-16 v7.5.0 核对：超时收敛为计划 900s / JD 600s / 队列 20min；`interview_plan_job_logs` 生成事件日志与历史记录管理；`interview_archives` 独立资料档案表）
 
 这份文档沉淀一个项目上线后**反复调整的不是业务逻辑，而是配置和阈值**的经验。重点不是背数字，而是知道有哪些旋钮、旋钮之间怎么互相约束、P2 现在实际设成了什么。
 
@@ -43,6 +43,7 @@
 - 恢复：`interview-worker` 启动时 `requeue_stale_interview_jobs()`（Redis 锁 `ivplan:recovery:lock` TTL 120s）；运行期 reconciler 每 20s 对账一次（锁 `ivplan:reconcile:lock`），RQ job 已丢则补投，重试耗尽置 failed 并退额度；恢复动作写 `recovered` 日志。
 - 日志：`interview_plan_job_logs` 记录 `submitted / enqueued / enqueue_failed / started / stage / first_output / retry / done / failed / recovered`，按 `job_id + user_id` 建索引；同步写标准 JSON 日志（`extra_fields` 带 `job_id/user_id/event`）。日志失败只降级不打断生成。只记状态与错误摘要，不记 JD/简历正文。
 - 历史与删除：`GET /api/interview/plan/jobs` 轻量分页列表（可按 `kind/status` 筛选，不含结果正文），`GET /api/interview/plan/jobs/{id}/logs` 读日志，`DELETE /api/interview/plan/jobs/{id}` 仅删已结束任务并同步删日志（进行中 409）；所有接口带 `user_id` 过滤，跨用户 404。
+- 资料档案：`interview_archives` 独立于任务表保存 JD / 生成题库 / 简历，按 `user_id` 隔离；单份内容序列化上限 800KB（JD ≤8000 字、简历 ≤12000 字、题库至少 1 题），同来源任务或同类型同内容哈希去重；列表不返回正文，详情按需加载；生成成功后先归档再落 done。
 - 轮询容错：前端轮询失败最多重试到 5 次后清空本地生成态并提示刷新/重新点击恢复，服务端任务仍在后台跑。
 
 ## 三、九条硬经验

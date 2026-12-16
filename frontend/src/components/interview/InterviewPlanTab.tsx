@@ -42,15 +42,21 @@ import {
   isLegacyDefaultResume,
 } from '../../data/interview/planDefaults';
 import {
+  deleteInterviewArchive,
   deleteInterviewPlanJob,
+  fetchInterviewArchive,
+  fetchInterviewArchives,
   fetchInterviewPlanHistory,
   fetchInterviewPlanJob,
   fetchInterviewPlanJobLogs,
   fetchLatestInterviewPlanJob,
   isInterviewPlanJobActive,
   parseResumeFile,
+  saveInterviewArchive,
   submitInterviewJDJob,
   submitInterviewPlanJob,
+  type InterviewArchiveItem,
+  type InterviewArchiveKind,
   type InterviewPlanHistoryItem,
   type InterviewPlanJob,
   type InterviewPlanJobLogItem,
@@ -79,6 +85,18 @@ const PLAN_JOB_POLL_RETRY_MS = 3000;
 const PLAN_JOB_MAX_POLL_FAILURES = 5;
 const HISTORY_PAGE_SIZE = 8;
 const HISTORY_LOG_POLL_MS = 3000;
+const ARCHIVE_PAGE_SIZE = 8;
+
+const ARCHIVE_KIND_LABELS: Record<InterviewArchiveKind, string> = {
+  jd: 'JD 档案',
+  bank: '题库档案',
+  resume: '简历档案',
+};
+const ARCHIVE_EMPTY_HINT: Record<InterviewArchiveKind, string> = {
+  jd: '还没有 JD 档案。点「存入 JD 档案」或生成一次 JD，就会出现在这里。',
+  bank: '还没有题库档案。生成一次模拟面试计划会自动归档，也可以点结果区的「存入题库档案」。',
+  resume: '还没有简历档案。上传简历文件会自动归档，也可以点「存入简历档案」保存当前内容。',
+};
 
 const HISTORY_KIND_LABELS: Record<'all' | 'plan' | 'jd', string> = {
   all: '全部',
@@ -253,6 +271,7 @@ export const InterviewPlanTab: React.FC = () => {
   const [extra, setExtra] = useState(initial.extra);
   const [jd, setJd] = useState(initial.jd);
   const [resume, setResume] = useState(initial.resume);
+  const [resumeSourceName, setResumeSourceName] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(initial.durationMinutes);
   const [styles, setStyles] = useState<InterviewPlanStyle[]>(initial.styles);
   const [plan, setPlan] = useState<InterviewPlan | null>(initial.plan);
@@ -292,6 +311,25 @@ export const InterviewPlanTab: React.FC = () => {
   const logsRequestRef = useRef(0);
   const loadHistoryRef = useRef<(
     mode?: 'reset' | 'more',
+  ) => Promise<void>>(async () => undefined);
+
+  // 资料档案：JD / 生成题库 / 候选人简历三类独立存档，按当前用户隔离。
+  const [archiveKind, setArchiveKind] = useState<InterviewArchiveKind>('jd');
+  const [archiveItems, setArchiveItems] = useState<InterviewArchiveItem[]>([]);
+  const [archiveTotal, setArchiveTotal] = useState(0);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveMoreLoading, setArchiveMoreLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
+  const [archiveSaving, setArchiveSaving] = useState<InterviewArchiveKind | null>(null);
+  const [archiveViewingId, setArchiveViewingId] = useState<string | null>(null);
+  const [archiveDeletingId, setArchiveDeletingId] = useState<string | null>(null);
+  const [confirmArchiveDeleteId, setConfirmArchiveDeleteId] = useState<string | null>(null);
+  const archiveItemsRef = useRef<InterviewArchiveItem[]>([]);
+  const archiveRequestRef = useRef(0);
+  const archiveActionTokenRef = useRef(0);
+  const loadArchivesRef = useRef<(
+    mode?: 'reset' | 'more',
+    kindOverride?: InterviewArchiveKind,
   ) => Promise<void>>(async () => undefined);
 
   // 生成中状态完全由后台任务驱动：刷新后从任务接口恢复，不再靠组件内存里的布尔值。
@@ -415,13 +453,75 @@ export const InterviewPlanTab: React.FC = () => {
     void loadHistory('reset');
   }, [loadHistory]);
 
+  const loadArchives = useCallback(async (
+    mode: 'reset' | 'more' = 'reset',
+    kindOverride?: InterviewArchiveKind,
+  ) => {
+    const targetKind = kindOverride ?? archiveKind;
+    const isMore = mode === 'more';
+    const offset = isMore ? archiveItemsRef.current.length : 0;
+    const token = archiveRequestRef.current + 1;
+    archiveRequestRef.current = token;
+    setArchiveError('');
+    if (isMore) setArchiveMoreLoading(true);
+    else setArchiveLoading(true);
+    try {
+      const res = await fetchInterviewArchives({
+        kind: targetKind,
+        limit: ARCHIVE_PAGE_SIZE,
+        offset,
+      });
+      if (token !== archiveRequestRef.current) return;
+      setArchiveTotal(res.total);
+      if (isMore) {
+        setArchiveItems((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const next = [...prev, ...res.items.filter((item) => !seen.has(item.id))];
+          archiveItemsRef.current = next;
+          return next;
+        });
+      } else {
+        archiveItemsRef.current = res.items;
+        setArchiveItems(res.items);
+      }
+    } catch (err) {
+      if (token !== archiveRequestRef.current) return;
+      if (isMore) {
+        setArchiveError(errText(err, '加载更多档案失败，请稍后重试。'));
+      } else {
+        archiveItemsRef.current = [];
+        setArchiveItems([]);
+        setArchiveTotal(0);
+        setArchiveError(errText(err, '加载资料档案失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === archiveRequestRef.current) {
+        setArchiveLoading(false);
+        setArchiveMoreLoading(false);
+      }
+    }
+  }, [archiveKind]);
+
+  useEffect(() => {
+    loadArchivesRef.current = loadArchives;
+  }, [loadArchives]);
+
+  useEffect(() => {
+    setConfirmArchiveDeleteId(null);
+    void loadArchives('reset');
+  }, [loadArchives]);
+
   // 提交成功、轮询完成或失败后刷新历史，让新记录与状态及时出现。
   const planTerminalId =
     planJob && !isInterviewPlanJobActive(planJob) ? planJob.id : '';
   const jdTerminalId =
     jdJob && !isInterviewPlanJobActive(jdJob) ? jdJob.id : '';
   useEffect(() => {
-    if (planTerminalId || jdTerminalId) void loadHistoryRef.current('reset');
+    if (planTerminalId || jdTerminalId) {
+      void loadHistoryRef.current('reset');
+      // 后台任务成功后会自动归档 JD / 题库，刷新当前档案列表让新档案出现
+      void loadArchivesRef.current('reset');
+    }
   }, [planTerminalId, jdTerminalId]);
 
   // 卸载后让历史/日志/详情请求的迟到响应全部失效。
@@ -429,6 +529,8 @@ export const InterviewPlanTab: React.FC = () => {
     historyRequestRef.current += 1;
     historyActionTokenRef.current += 1;
     logsRequestRef.current += 1;
+    archiveRequestRef.current += 1;
+    archiveActionTokenRef.current += 1;
   }, []);
 
   const expandedLogItem = useMemo(
@@ -844,6 +946,166 @@ export const InterviewPlanTab: React.FC = () => {
     setLogsNonce((value) => value + 1);
   };
 
+  const archiveActionBusy = Boolean(
+    archiveSaving || archiveViewingId || archiveDeletingId,
+  );
+
+  const handleSaveArchive = async (kind: InterviewArchiveKind) => {
+    if (archiveActionBusy) return;
+    if (kind === 'jd' && jd.trim().length < 20) {
+      setArchiveError('JD 内容太短（至少 20 字），无法存档。');
+      return;
+    }
+    if (kind === 'resume' && resume.trim().length < 20) {
+      setArchiveError('简历内容太短（至少 20 字），无法存档。');
+      return;
+    }
+    if (kind === 'bank' && (!plan || plan.questions.length === 0)) {
+      setArchiveError('当前没有可存档的题库，请先生成或载入一份模拟面试计划。');
+      return;
+    }
+    const token = archiveActionTokenRef.current + 1;
+    archiveActionTokenRef.current = token;
+    setArchiveError('');
+    setArchiveSaving(kind);
+    try {
+      let saved: InterviewArchiveItem;
+      if (kind === 'jd') {
+        saved = await saveInterviewArchive({
+          kind: 'jd',
+          company: company.trim(),
+          role: role.trim(),
+          salary: salary.trim(),
+          jd: jd.trim(),
+          extra: extra.trim(),
+        });
+      } else if (kind === 'resume') {
+        saved = await saveInterviewArchive({
+          kind: 'resume',
+          company: company.trim(),
+          role: role.trim(),
+          salary: salary.trim(),
+          resume: resume.trim(),
+          fileName: resumeSourceName.trim(),
+        });
+      } else {
+        saved = await saveInterviewArchive({
+          kind: 'bank',
+          company: (plan?.company || company).trim(),
+          role: (plan?.role || role).trim(),
+          salary: (plan?.salary || salary).trim(),
+          plan: plan as InterviewPlan,
+        });
+      }
+      if (token !== archiveActionTokenRef.current) return;
+      setArchiveKind(kind);
+      void loadArchivesRef.current('reset', kind);
+      setNotice(
+        saved.deduped
+          ? `这份${ARCHIVE_KIND_LABELS[kind]}已在档案中，直接复用已有记录（未重复保存）。`
+          : `已存入${ARCHIVE_KIND_LABELS[kind]}，可在下方「资料档案」随时载入或删除。`,
+      );
+    } catch (err) {
+      if (token === archiveActionTokenRef.current) {
+        setArchiveError(errText(err, `保存${ARCHIVE_KIND_LABELS[kind]}失败，请稍后重试。`));
+      }
+    } finally {
+      if (token === archiveActionTokenRef.current) setArchiveSaving(null);
+    }
+  };
+
+  const handleLoadArchive = async (item: InterviewArchiveItem) => {
+    if (archiveActionBusy) return;
+    const token = archiveActionTokenRef.current + 1;
+    archiveActionTokenRef.current = token;
+    setArchiveError('');
+    setArchiveViewingId(item.id);
+    try {
+      const detail = await fetchInterviewArchive(item.id);
+      if (token !== archiveActionTokenRef.current) return;
+      const content = detail.content ?? {};
+      if (item.kind === 'jd') {
+        if (typeof content.jd !== 'string' || !content.jd.trim()) {
+          setArchiveError('这份 JD 档案内容不完整，无法载入。');
+          return;
+        }
+        setJd(content.jd);
+        setExtra(typeof content.extra === 'string' ? content.extra : '');
+        setJdMeta(content.jdMeta ?? null);
+        if (detail.company) setCompany(detail.company);
+        if (detail.role) setRole(detail.role);
+        if (detail.salary) setSalary(detail.salary);
+        setError('');
+        setNotice('已从 JD 档案载入正文与来源信息，可继续修改或直接生成计划。');
+        window.setTimeout(() => {
+          document.querySelector('.ip-jd-editor')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      } else if (item.kind === 'bank') {
+        const archivedPlan = content.plan;
+        if (!archivedPlan || !Array.isArray(archivedPlan.questions) || archivedPlan.questions.length === 0) {
+          setArchiveError('这份题库档案内容不完整，无法查看。');
+          return;
+        }
+        setPlan(archivedPlan);
+        if (archivedPlan.company) setCompany(archivedPlan.company);
+        if (archivedPlan.role) setRole(archivedPlan.role);
+        if (archivedPlan.salary) setSalary(archivedPlan.salary);
+        if (typeof archivedPlan.durationMinutes === 'number' && Number.isFinite(archivedPlan.durationMinutes)) {
+          setDurationMinutes(Math.max(20, Math.min(180, Math.round(archivedPlan.durationMinutes))));
+        }
+        setError('');
+        setNotice(`已载入题库档案「${detail.title}」（${archivedPlan.questions.length} 道题），可查看、导出或重新生成。`);
+        window.setTimeout(() => {
+          document.getElementById('ip-plan-result')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      } else {
+        if (typeof content.resume !== 'string' || !content.resume.trim()) {
+          setArchiveError('这份简历档案内容不完整，无法载入。');
+          return;
+        }
+        setResume(content.resume);
+        setResumeSourceName(typeof content.fileName === 'string' ? content.fileName : '');
+        setError('');
+        setNotice(`已从简历档案「${detail.title}」载入当前简历，可直接编辑或用于生成计划。`);
+        window.setTimeout(() => {
+          document.querySelector('.ip-resume-editor')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+    } catch (err) {
+      if (token === archiveActionTokenRef.current) {
+        setArchiveError(errText(err, '载入档案失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === archiveActionTokenRef.current) setArchiveViewingId(null);
+    }
+  };
+
+  const handleConfirmArchiveDelete = async (item: InterviewArchiveItem) => {
+    if (archiveActionBusy) return;
+    const token = archiveActionTokenRef.current + 1;
+    archiveActionTokenRef.current = token;
+    setArchiveError('');
+    setArchiveDeletingId(item.id);
+    try {
+      await deleteInterviewArchive(item.id);
+      if (token !== archiveActionTokenRef.current) return;
+      setArchiveItems((prev) => {
+        const next = prev.filter((row) => row.id !== item.id);
+        archiveItemsRef.current = next;
+        return next;
+      });
+      setArchiveTotal((prev) => Math.max(0, prev - 1));
+      setConfirmArchiveDeleteId(null);
+      setNotice(`已删除这份${ARCHIVE_KIND_LABELS[item.kind]}；不会影响当前页面正在编辑的内容。`);
+    } catch (err) {
+      if (token === archiveActionTokenRef.current) {
+        setArchiveError(errText(err, '删除档案失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === archiveActionTokenRef.current) setArchiveDeletingId(null);
+    }
+  };
+
   const handleExportMd = () => {
     if (!plan) return;
     downloadTextFile(
@@ -903,10 +1165,30 @@ export const InterviewPlanTab: React.FC = () => {
     try {
       const result = await parseResumeFile(file);
       setResume(result.text);
+      setResumeSourceName(result.fileName);
       const truncated = result.truncated
         ? `；原文件 ${result.originalChars} 字，超出 12000 字的部分已截断`
         : '';
-      setNotice(`已从「${result.fileName}」解析简历（${result.chars} 字${truncated}），可直接在下方修改。`);
+      let archiveNote = '';
+      if (result.text.trim().length >= 20) {
+        try {
+          const saved = await saveInterviewArchive({
+            kind: 'resume',
+            company: company.trim(),
+            role: role.trim(),
+            salary: salary.trim(),
+            resume: result.text,
+            fileName: result.fileName,
+          });
+          archiveNote = saved.deduped
+            ? '；相同内容已在简历档案中'
+            : '；已自动存入简历档案';
+          void loadArchivesRef.current('reset');
+        } catch {
+          archiveNote = '；自动存入档案失败，可点「存入简历档案」手动保存';
+        }
+      }
+      setNotice(`已从「${result.fileName}」解析简历（${result.chars} 字${truncated}），可直接在下方修改${archiveNote}。`);
     } catch (err) {
       setError(errText(err, '简历文件解析失败，请换一个文件或直接粘贴简历文字。'));
     } finally {
@@ -995,6 +1277,20 @@ export const InterviewPlanTab: React.FC = () => {
               <button
                 type="button"
                 className="ip-btn ip-btn-ghost"
+                onClick={() => { void handleSaveArchive('jd'); }}
+                disabled={
+                  archiveActionBusy || generatingPlan || generatingJd || jd.trim().length < 20
+                }
+                title={jd.trim().length < 20 ? 'JD 至少 20 字才能存档' : '把当前 JD 存入资料档案'}
+              >
+                {archiveSaving === 'jd'
+                  ? <RefreshCw size={14} className="ip-spin" />
+                  : <BookMarked size={14} />}
+                {archiveSaving === 'jd' ? '保存中…' : '存入 JD 档案'}
+              </button>
+              <button
+                type="button"
+                className="ip-btn ip-btn-ghost"
                 onClick={handleResetExample}
                 disabled={generatingPlan || generatingJd}
               >
@@ -1069,6 +1365,18 @@ export const InterviewPlanTab: React.FC = () => {
                 onChange={(event) => { void handleResumeFileChange(event); }}
                 aria-label="上传简历文件"
               />
+              <button
+                type="button"
+                className="ip-btn ip-btn-ghost"
+                onClick={() => { void handleSaveArchive('resume'); }}
+                disabled={archiveActionBusy || resume.trim().length < 20}
+                title={resume.trim().length < 20 ? '简历至少 20 字才能存档' : '把当前简历存入资料档案'}
+              >
+                {archiveSaving === 'resume'
+                  ? <RefreshCw size={14} className="ip-spin" />
+                  : <BookMarked size={14} />}
+                {archiveSaving === 'resume' ? '保存中…' : '存入简历档案'}
+              </button>
               <button
                 type="button"
                 className="ip-btn ip-btn-ghost"
@@ -1196,6 +1504,183 @@ export const InterviewPlanTab: React.FC = () => {
             {generatingPlan ? '正在生成面试计划…' : `生成模拟面试计划（约 ${estimatedCount} 题）`}
           </button>
         </div>
+      </section>
+
+      <section className="ip-history ip-archives" aria-label="面试资料档案">
+        <header className="ip-history-head">
+          <div>
+            <h3><BookMarked size={15} /> 资料档案</h3>
+            <p>
+              JD、生成的题库（模拟面试计划）和考生简历分别存档，按当前账号隔离；
+              AI 生成成功或上传简历文件会自动归档，也可以手动存入；随时载入表单、查看题库或删除。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ip-btn ip-btn-ghost ip-history-refresh"
+            onClick={() => { void loadArchivesRef.current('reset'); }}
+            disabled={archiveLoading}
+          >
+            <RefreshCw size={13} className={archiveLoading ? 'ip-spin' : ''} /> 刷新
+          </button>
+        </header>
+
+        <div className="ip-history-filters">
+          <div className="ip-history-tabs" role="group" aria-label="切换资料档案类型">
+            {(['jd', 'bank', 'resume'] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className={`ip-history-tab ${archiveKind === kind ? 'is-active' : ''}`}
+                aria-pressed={archiveKind === kind}
+                onClick={() => setArchiveKind(kind)}
+              >
+                {ARCHIVE_KIND_LABELS[kind]}
+              </button>
+            ))}
+          </div>
+          <span className="ip-archive-count">
+            当前 {ARCHIVE_KIND_LABELS[archiveKind]} · 共 {archiveTotal} 份
+          </span>
+        </div>
+
+        {archiveError && (
+          <div className="ip-history-error" role="alert">
+            <AlertTriangle size={14} />
+            <span>{archiveError}</span>
+            <button
+              type="button"
+              aria-label="关闭档案错误提示"
+              onClick={() => setArchiveError('')}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {archiveLoading && archiveItems.length === 0 ? (
+          <p className="ip-history-empty">正在加载资料档案…</p>
+        ) : archiveItems.length === 0 ? (
+          <p className="ip-history-empty">{ARCHIVE_EMPTY_HINT[archiveKind]}</p>
+        ) : (
+          <ul className="ip-history-list">
+            {archiveItems.map((item) => {
+              const confirming = confirmArchiveDeleteId === item.id;
+              const viewing = archiveViewingId === item.id;
+              const deleting = archiveDeletingId === item.id;
+              const actionLabel = item.kind === 'jd'
+                ? '载入 JD'
+                : item.kind === 'bank'
+                  ? '查看题库'
+                  : '载入简历';
+              return (
+                <li key={item.id} className="ip-history-item">
+                  <div className="ip-history-row">
+                    <div className="ip-history-main">
+                      <div className="ip-history-tags">
+                        <span className={`ip-history-kind is-${item.kind}`}>
+                          {ARCHIVE_KIND_LABELS[item.kind]}
+                        </span>
+                        <span className={`ip-archive-source ${item.sourceJobId ? 'is-auto' : ''}`}>
+                          {item.sourceJobId ? '生成自动归档' : '手动保存'}
+                        </span>
+                        <span className="ip-history-time">{formatHistoryTime(item.createdAt)}</span>
+                      </div>
+                      <strong className="ip-history-title">
+                        {item.title || `${item.company || '未指定公司'} · ${item.role || '未填写岗位'}`}
+                      </strong>
+                      <p className="ip-history-sub">
+                        {item.company || '未指定公司'} · {item.role || '未填写岗位'}
+                        {item.salary ? ` · ${item.salary}` : ''}
+                        {item.kind === 'bank' && item.questionCount > 0
+                          ? ` · ${item.questionCount} 题`
+                          : ''}
+                      </p>
+                      {item.summary && (
+                        <p className="ip-archive-summary">{item.summary}</p>
+                      )}
+                    </div>
+                    <div className="ip-history-actions">
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm"
+                        onClick={() => { void handleLoadArchive(item); }}
+                        disabled={archiveActionBusy}
+                      >
+                        {viewing
+                          ? <RefreshCw size={13} className="ip-spin" />
+                          : item.kind === 'bank'
+                            ? <Eye size={13} />
+                            : <RotateCcw size={13} />}
+                        {viewing ? '载入中…' : actionLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm ip-history-delete-btn"
+                        onClick={() => setConfirmArchiveDeleteId(item.id)}
+                        disabled={archiveActionBusy}
+                      >
+                        {deleting
+                          ? <RefreshCw size={13} className="ip-spin" />
+                          : <Trash2 size={13} />}
+                        删除
+                      </button>
+                    </div>
+                  </div>
+
+                  {confirming && (
+                    <div
+                      className="ip-history-confirm"
+                      role="group"
+                      aria-label="确认删除资料档案"
+                    >
+                      <AlertTriangle size={14} />
+                      <span>删除后不可恢复；不会影响生成历史与当前页面正在编辑的内容。</span>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-danger ip-btn-sm"
+                        onClick={() => { void handleConfirmArchiveDelete(item); }}
+                        disabled={deleting}
+                      >
+                        {deleting ? '删除中…' : '确认删除'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm"
+                        onClick={() => setConfirmArchiveDeleteId(null)}
+                        disabled={deleting}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {(archiveItems.length > 0 || archiveTotal > 0) && (
+          <footer className="ip-history-foot">
+            <span>
+              共 {archiveTotal} 份
+              {archiveItems.length < archiveTotal ? `，已显示 ${archiveItems.length} 份` : ''}
+            </span>
+            {archiveItems.length < archiveTotal && (
+              <button
+                type="button"
+                className="ip-btn ip-btn-ghost ip-btn-sm"
+                onClick={() => { void loadArchivesRef.current('more'); }}
+                disabled={archiveMoreLoading || archiveLoading}
+              >
+                {archiveMoreLoading
+                  ? <RefreshCw size={13} className="ip-spin" />
+                  : <ChevronDown size={13} />}
+                {archiveMoreLoading ? '加载中…' : '加载更多'}
+              </button>
+            )}
+          </footer>
+        )}
       </section>
 
       <section className="ip-history" aria-label="生成历史记录">
@@ -1522,6 +2007,18 @@ export const InterviewPlanTab: React.FC = () => {
               </div>
             </div>
             <div className="ip-plan-actions">
+              <button
+                type="button"
+                className="ip-btn ip-btn-ghost"
+                onClick={() => { void handleSaveArchive('bank'); }}
+                disabled={archiveActionBusy}
+                title="把当前生成的题库存入资料档案"
+              >
+                {archiveSaving === 'bank'
+                  ? <RefreshCw size={14} className="ip-spin" />
+                  : <BookMarked size={14} />}
+                {archiveSaving === 'bank' ? '保存中…' : '存入题库档案'}
+              </button>
               <button type="button" className="ip-btn ip-btn-ghost" onClick={handlePreviewHtml}>
                 <Eye size={14} /> 预览 HTML
               </button>

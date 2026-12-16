@@ -22,7 +22,7 @@ backend/
   app/
     main.py          FastAPI 装配、中间件、异常处理、静态文件挂载
     database.py      引擎 / Session / ensure_runtime_schema / 健康检查
-    models.py        38 个 ORM 模型
+    models.py        39 个 ORM 模型
     worker.py        RQ SimpleWorker，单可执行入口按 WORKER_QUEUES 消费 ai_jobs / background / interview_plan；带启动恢复与 20s 面试任务对账
     auth.py          密码哈希 / 校验、登录令牌
     routers/         19 个业务路由（前缀见下表）
@@ -62,8 +62,8 @@ backend/
 
 - **检索**：`hybrid_search`（三路召回 + 加权 RRF）、`lexical`（pg_trgm + ILIKE）、`retrieval_meta`（视频级元数据线索）、`vector_store`（HNSW halfvec）、`embedding_pipeline` / `embeddings` / `chunker`、`query_rewrite`（口语剥离与术语中英互认）、`rerank_client`（cross-encoder，失败退 LLM listwise 重排）。
 - **转录与产物**：`file_scanner`、`transcribe_whisper`、`subtitle_corrector`、`subtitle_writer`、`write_md`、`thumbnail_worker`、`sprite`、`ffmpeg_audio`、`video_serialization`。
-- **AI 任务与后台队列**：`ai_jobs`、`ai_job_tasks`、`ai_job_rules`、`admin_ai_queue`、`rq_client`、`background_tasks`、`background_handlers`、`interview_plan_jobs`（含 `InterviewPlanJobLog` 生成事件日志）。
-- **面试与模型调用**：`interview_bank`（题库加载与筛选）、`interview_plan`（JD / 计划生成、动态 `max_tokens`；本地计划 900s / 预算 930s、JD 600s / 630s）、`interview_plan_jobs`（任务表、用户隔离、额度、恢复、持久化事件日志、历史列表/日志查询/删除）、`interview_schedules`（面试安排/复盘、周历 `schedule_items` 联动与用户隔离）、`resume_parser`（MD/TXT/DOCX/PDF 解析，不落盘）、`llm` / `llm_client`（双通道超时与参数版本）、`web_search_mcp`（百炼 WebSearch MCP 联网检索）。
+- **AI 任务与后台队列**：`ai_jobs`、`ai_job_tasks`、`ai_job_rules`、`admin_ai_queue`、`rq_client`、`background_tasks`、`background_handlers`、`interview_plan_jobs`（含 `InterviewPlanJobLog` 生成事件日志）、`interview_archives`（JD / 题库 / 简历资料档案）。
+- **面试与模型调用**：`interview_bank`（题库加载与筛选）、`interview_plan`（JD / 计划生成、动态 `max_tokens`；本地计划 900s / 预算 930s、JD 600s / 630s）、`interview_plan_jobs`（任务表、用户隔离、额度、恢复、持久化事件日志、历史列表/日志查询/删除）、`interview_archives`（JD / 题库 / 简历资料档案，生成成功自动归档，跨用户隔离）、`interview_schedules`（面试安排/复盘、周历 `schedule_items` 联动与用户隔离）、`resume_parser`（MD/TXT/DOCX/PDF 解析，不落盘）、`llm` / `llm_client`（双通道超时与参数版本）、`web_search_mcp`（百炼 WebSearch MCP 联网检索）。
 - **记忆与画像**：`memory`、`memory_extract`、`profile`、`journey`、`learning_context`、`prompts`、`ollama_summarize`。
 - **管理与防护**：`admin_health`、`admin_library`、`admin_settings`、`quota`、`rate_limit`。
 
@@ -79,7 +79,7 @@ backend/
 
 - 主库 PostgreSQL 17 + pgvector，连接串 `DATABASE_URL`（psycopg3）。
 - 迁移机制并存，不能写成「已全部迁到 Alembic」：
-  - Alembic 12 个 revision（当前 head `d4e5f6a7b8c9`，面试任务日志表 `interview_plan_job_logs`；完整链条见 `docs/migrations.md`）。
+  - Alembic 13 个 revision（当前 head `e5f6a7b8c9d0`，面试资料档案表 `interview_archives`；完整链条见 `docs/migrations.md`）。
   - 同时保留 legacy `app/migrations.py` 与 `database.ensure_runtime_schema()`（`create_all` + `ALTER IF NOT EXISTS`）兜底补齐缺表 / 缺列。
   - 加表 / 加列的流程见根目录 `docs/migrations.md`。
 - 向量：halfvec(1024) HNSW；检索单元为 `content_chunks` 语义块；旧的 `segment_embeddings` 碎片表已移除。
@@ -124,7 +124,7 @@ python -m compileall app
 python -m pytest tests -q
 ```
 
-`backend/tests` 共 31 个测试文件，隔离测试库 + Redis DB 1 全量 **185 passed，2 skipped**（2026-12-16 v7.4.0）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py` 与 `test_interview_schedules.py` 已含 API 路由级用例（入队/去重/额度、日志事件链、历史分页/筛选/删除/用户隔离、安排 CRUD、周历联动、复盘、跨用户 404、非法参数 422）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
+`backend/tests` 共 32 个测试文件，隔离测试库 + Redis DB 1 全量 **188 passed，2 skipped**（2026-12-16 v7.5.0）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py`、`test_interview_schedules.py` 与 `test_interview_archives.py` 已含 API 路由级用例（入队/去重/额度、日志事件链、历史分页/筛选/删除/用户隔离、安排 CRUD、周历联动、复盘、资料档案去重/筛选/详情/删除/跨用户 404、非法参数 422）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
 
 回归脚本：
 

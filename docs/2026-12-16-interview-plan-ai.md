@@ -1,6 +1,6 @@
 # P2 面试 Agent：AI 模拟面试计划功能交付报告
 
-> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十三节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖）
+> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十四节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖；v7.5.0 新增第十四节资料档案）
 
 - 日期：2026-12-16
 - 仓库：`C:\SiteYeb`
@@ -245,3 +245,31 @@
 | 产品版本 | `frontend/package.json` / `package-lock.json` 升到 `7.4.0` |
 
 > 旧任务在日志表上线前创建，没有历史日志记录，日志面板显示「这个任务暂时没有日志记录」；v7.4.0 之后新建的任务才有完整事件链。超时参数总览见 `docs/config-tuning-playbook.md`，三套后台机制与日志表说明见 `docs/background-tasks.md`。
+
+## 十四、面试资料档案：JD / 生成题库 / 考生简历（2026-12-16 晚，v7.5.0）
+
+背景：生成历史只记录「每次生成任务」，手动改过的 JD/简历无法沉淀；简历此前仅存在浏览器本地表单，换设备/换账号前没有服务端档案；删除生成任务也会连带丢失结果。v7.5.0 把三类资料抽成独立档案库。
+
+### 14.1 数据模型与接口
+
+- 新表 `interview_archives`（ORM `InterviewArchive`，迁移 `e5f6a7b8c9d0`）：`id`、`user_id`、`kind`（`jd` / `bank` / `resume`）、`title`、`company`、`role`、`salary`、`summary`、`content(JSONB)`、`content_hash`、`source_job_id`、`created_at`、`updated_at`；索引 `(user_id, kind, created_at)`、`(user_id, content_hash)`，唯一索引 `(user_id, source_job_id)`，外键随用户级联删除。与 `interview_plan_jobs` 解耦，删除生成历史不影响档案。
+- 服务 `services/interview_archives.py`：`create_archive`（校验 + 去重 + 兜底并发冲突）、`archive_from_job_result`（后台成功自动归档）、`list_archives_for_user`、`get_archive_for_user`、`delete_archive_for_user`。校验：JD 20–8000 字；简历 20–12000 字；题库 plan 必须含非空 `questions`（存前剥离临时 `quota`）；单份序列化后不超过 800KB。同来源任务或同类型同内容哈希复用已有档案并返回 `deduped=true`。
+- 接口：`POST /api/interview/archives`（201，手动保存）、`GET /api/interview/archives?kind=&limit=&offset=`（列表不含正文，默认 20 条最大 50）、`GET /api/interview/archives/{id}`（详情带正文）、`DELETE /api/interview/archives/{id}`。全部强制 `user_id` 过滤，跨用户查看/删除一律 404；非法内容 400，非法 kind 422。
+- 自动归档：`run_interview_plan_job` 成功路径先生成档案再落 `done`（前端轮询到 done 后刷新档案列表一定能查到）；JD → `jd`（保留联网来源 `jdMeta`），计划 → `bank`（题库），失败只记 warning 不影响任务完成。上传简历解析成功后前端自动调用保存接口归档（同内容去重），手动编辑的 JD/简历/题库可点按钮存入。
+
+### 14.2 前端「资料档案」面板
+
+- 位于配置区与「生成历史」之间：三类标签（JD 档案 / 题库档案 / 简历档案）、刷新、当前类型与总数、每页 8 份 + 加载更多。
+- 每行显示类型标签、来源（生成自动归档 / 手动保存）、时间、标题、公司/岗位/薪资，题库额外显示题目数量与摘要；操作：`载入 JD`（回填 JD 正文、补充要求、联网来源与公司/岗位/薪资）、`查看题库`（把归档 plan 载入结果面板并可导出）、`载入简历`（回填简历正文与文件名）、`删除`（行内二次确认，删除不影响当前编辑内容）。
+- 手动保存入口：JD 编辑器「存入 JD 档案」、简历编辑器「存入简历档案」、计划结果区「存入题库档案」；内容不足 20 字或题库为空时按钮禁用/提示原因。
+- 异步边界：档案列表请求带递增 token 丢弃旧筛选结果；保存/载入/删除共用动作 token 与互斥忙碌态，避免重复副作用；切换用户后请求与状态按用户重新加载。
+
+### 14.3 验证与部署
+
+| 项 | 结果 |
+| --- | --- |
+| 后端全量 pytest（隔离库） | **188 passed，2 skipped**（新增 `test_interview_archives.py` 3 例：手动三类保存/去重/筛选/详情/删除/用户隔离、非法载荷校验、后台自动归档幂等且删任务后档案保留；`test_interview_plan_jobs.py` 增加 worker 成功自动归档题库断言） |
+| 前端全量 Vitest / 构建 | **60 文件 / 458 用例通过**（`interviewPlanQueue.test.tsx` 新增资料档案三类切换、简历载入、题库查看、二次确认删除、手动保存 JD 1 例）；`npm run build` 通过 |
+| 数据库迁移与回填 | 生产库 `alembic current = e5f6a7b8c9d0 (head)`，`interview_archives` 表/索引/外键存在；9 条历史成功任务已回填为 JD/题库档案 |
+| 浏览器验收（Playwright，1706×1090） | 页面显示 `v7.5.0`；题库档案显示自动归档项并能「查看题库」载入 5 题计划；手动保存简历/删除、手动保存 JD/删除均成功，空态与计数正确；无新增接口报错 |
+| 产品版本 | `frontend/package.json` / `package-lock.json` 升到 `7.5.0` |

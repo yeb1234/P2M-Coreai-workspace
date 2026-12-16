@@ -15,6 +15,10 @@ vi.mock('../lib/interviewApi', async (importOriginal) => {
     fetchInterviewPlanHistory: vi.fn(),
     fetchInterviewPlanJobLogs: vi.fn(),
     deleteInterviewPlanJob: vi.fn(),
+    fetchInterviewArchives: vi.fn(),
+    fetchInterviewArchive: vi.fn(),
+    saveInterviewArchive: vi.fn(),
+    deleteInterviewArchive: vi.fn(),
   };
 });
 
@@ -110,8 +114,33 @@ const mockedLatest = vi.mocked(interviewApi.fetchLatestInterviewPlanJob);
 const mockedHistory = vi.mocked(interviewApi.fetchInterviewPlanHistory);
 const mockedJobLogs = vi.mocked(interviewApi.fetchInterviewPlanJobLogs);
 const mockedDeleteJob = vi.mocked(interviewApi.deleteInterviewPlanJob);
+const mockedArchives = vi.mocked(interviewApi.fetchInterviewArchives);
+const mockedArchiveDetail = vi.mocked(interviewApi.fetchInterviewArchive);
+const mockedSaveArchive = vi.mocked(interviewApi.saveInterviewArchive);
+const mockedDeleteArchive = vi.mocked(interviewApi.deleteInterviewArchive);
 
 const emptyHistory = { items: [], total: 0, limit: 8, offset: 0 };
+const emptyArchives = { items: [], total: 0, limit: 8, offset: 0 };
+
+function makeArchiveItem(
+  overrides: Partial<interviewApi.InterviewArchiveItem> = {},
+): interviewApi.InterviewArchiveItem {
+  return {
+    id: 'arc-1',
+    kind: 'jd',
+    kindLabel: 'JD 档案',
+    title: '示例公司 · AI Agent 开发工程师 JD',
+    company: '示例公司',
+    role: 'AI Agent 开发工程师',
+    salary: '20-30K',
+    summary: '负责企业级 Agent 落地',
+    questionCount: 0,
+    sourceJobId: null,
+    createdAt: '2026-12-16T18:30:00+08:00',
+    updatedAt: '2026-12-16T18:30:00+08:00',
+    ...overrides,
+  };
+}
 
 function makeHistoryItem(
   overrides: Partial<interviewApi.InterviewPlanHistoryItem> = {},
@@ -147,11 +176,17 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     mockedHistory.mockReset();
     mockedJobLogs.mockReset();
     mockedDeleteJob.mockReset();
+    mockedArchives.mockReset();
+    mockedArchiveDetail.mockReset();
+    mockedSaveArchive.mockReset();
+    mockedDeleteArchive.mockReset();
     localStorage.clear();
     mockedLatest.mockImplementation(async () => ({ job: null }) as never);
     mockedHistory.mockResolvedValue(emptyHistory);
     mockedJobLogs.mockResolvedValue({ jobId: '', items: [] });
     mockedDeleteJob.mockResolvedValue({ ok: true, deletedId: '' });
+    mockedArchives.mockResolvedValue(emptyArchives);
+    mockedDeleteArchive.mockResolvedValue({ ok: true, deletedId: '' });
   });
 
   afterEach(() => {
@@ -535,5 +570,102 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     expect(resumeBox.value).toContain('历史归档的简历内容');
     expect(screen.getByLabelText('自定义面试时长（分钟）')).toHaveProperty('value', '90');
     expect(screen.getByText(/已载入这条历史任务的参数/)).toBeTruthy();
+  });
+
+  it('资料档案支持三类筛选、载入表单/题库与删除，并可手动保存当前 JD', async () => {
+    const jdArchive = makeArchiveItem({
+      id: 'arc-jd',
+      kind: 'jd',
+      title: '存档 JD',
+      summary: '负责企业级 Agent 落地',
+    });
+    const bankArchive = makeArchiveItem({
+      id: 'arc-bank',
+      kind: 'bank',
+      kindLabel: '题库档案',
+      title: '存档题库',
+      questionCount: 1,
+      sourceJobId: 'job-old-bank',
+      content: undefined,
+    });
+    const resumeArchive = makeArchiveItem({
+      id: 'arc-resume',
+      kind: 'resume',
+      kindLabel: '简历档案',
+      title: '档案简历',
+      company: '',
+      role: 'AI Agent 开发工程师',
+      salary: '',
+    });
+    mockedArchives.mockImplementation(async (input) => {
+      const kind = input?.kind ?? 'jd';
+      const item = kind === 'jd' ? jdArchive : kind === 'bank' ? bankArchive : resumeArchive;
+      return { items: [item], total: 1, limit: 8, offset: 0 };
+    });
+    mockedSaveArchive.mockResolvedValue({ ...jdArchive, deduped: false });
+    mockedArchiveDetail.mockImplementation(async (archiveId) => {
+      if (archiveId === 'arc-resume') {
+        return {
+          ...resumeArchive,
+          content: {
+            resume: '这是从档案载入的候选人简历内容，包含 FastAPI 与 Redis 后台队列项目经验。',
+            fileName: '档案简历.md',
+          },
+        };
+      }
+      if (archiveId === 'arc-bank') {
+        return { ...bankArchive, content: { plan: samplePlan } };
+      }
+      return { ...jdArchive, content: { jd: '存档的 JD 正文', extra: '偏工程落地', jdMeta: null } };
+    });
+    mockedDeleteArchive.mockResolvedValue({ ok: true, deletedId: 'arc-bank' });
+
+    const { container } = render(<InterviewPlanTab />);
+    await flush();
+
+    // 默认展示 JD 档案
+    expect(mockedArchives).toHaveBeenCalledWith(expect.objectContaining({ kind: 'jd', offset: 0, limit: 8 }));
+    expect(screen.getByText('存档 JD')).toBeTruthy();
+
+    // 切换简历档案并载入回候选人简历输入框
+    fireEvent.click(screen.getByRole('button', { name: '简历档案' }));
+    await flush();
+    expect(mockedArchives).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'resume', offset: 0 }));
+    const resumeRow = screen.getByText('档案简历').closest('li') as HTMLLIElement;
+    fireEvent.click(within(resumeRow).getByRole('button', { name: /载入简历/ }));
+    await flush();
+    expect(mockedArchiveDetail).toHaveBeenCalledWith('arc-resume');
+    expect((container.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement).value)
+      .toContain('这是从档案载入的候选人简历内容');
+    expect(screen.getByText(/已从简历档案/)).toBeTruthy();
+
+    // 切换题库档案并查看：结果面板渲染归档的模拟面试计划
+    fireEvent.click(screen.getByRole('button', { name: '题库档案' }));
+    await flush();
+    const bankRow = screen.getByText('存档题库').closest('li') as HTMLLIElement;
+    expect(within(bankRow).getByText('生成自动归档')).toBeTruthy();
+    fireEvent.click(within(bankRow).getByRole('button', { name: /查看题库/ }));
+    await flush();
+    expect(mockedArchiveDetail).toHaveBeenCalledWith('arc-bank');
+    expect(container.querySelector('#ip-plan-result')?.textContent).toContain('队列恢复测试计划');
+
+    // 删除题库档案需二次确认，确认后从列表移除
+    fireEvent.click(within(bankRow).getByRole('button', { name: /删除/ }));
+    expect(within(bankRow).getByText(/删除后不可恢复/)).toBeTruthy();
+    expect(mockedDeleteArchive).not.toHaveBeenCalled();
+    fireEvent.click(within(bankRow).getByRole('button', { name: '确认删除' }));
+    await flush();
+    expect(mockedDeleteArchive).toHaveBeenCalledWith('arc-bank');
+    expect(screen.queryByText('存档题库')).toBeNull();
+    expect(screen.getByText(/已删除这份/)).toBeTruthy();
+
+    // 手动保存当前 JD 到档案
+    fireEvent.click(screen.getByRole('button', { name: /存入 JD 档案/ }));
+    await flush();
+    expect(mockedSaveArchive).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'jd',
+      jd: expect.stringContaining('岗位职责'),
+    }));
+    expect(screen.getByText(/已存入JD 档案/)).toBeTruthy();
   });
 });

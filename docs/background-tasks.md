@@ -6,7 +6,7 @@
 
 | | AI 转写队列 | 通用后台任务 | 面试计划 / JD 队列 |
 |---|---|---|---|
-| 数据表 | `ai_jobs` | `background_tasks` | `interview_plan_jobs` + `interview_plan_job_logs`（任务事件日志） |
+| 数据表 | `ai_jobs` | `background_tasks` | `interview_plan_jobs` + `interview_plan_job_logs`（任务事件日志）+ `interview_archives`（JD / 题库 / 简历资料档案） |
 | RQ 队列 | `ai_jobs` | `background` | `p2:queue:interview_plan`（`interview_plan`） |
 | 触发 | 前端任务中心 / 批量转写 | 转写完成后自动投递、定时扫描兜底、管理接口手动触发 | 面试计划页点击「AI 生成 JD」/「生成模拟面试计划」 |
 | 状态机 | `queued / running / cancelling / completed / failed / cancelled` | `queued / running / done / failed` | `queued / running / done / failed / cancelled`，另有 `stage`：`queued / starting / web_search / bank / generating / retry_wait / done / failed` |
@@ -46,6 +46,7 @@
 - 失败：`attempts < 2` 时回 `queued/retry_wait` 并重投；最终失败调 `_fail_job_and_refund`，用 `quota_refunded` 保证只退一次 `ai_daily` 配额（`quota.refund_ai_daily_quota(user_id)`）。
 - 任务事件日志：`interview_plan_job_logs`（迁移 `d4e5f6a7b8c9`）按 `job_id + user_id` 记录 `submitted / enqueued / enqueue_failed / started / stage / first_output / retry / done / failed / recovered`，同时写标准 JSON 日志（`extra_fields` 带 `job_id/user_id/event`）；日志落库失败只降级为标准日志，不阻断生成。日志只存状态与错误摘要，不存 JD / 简历正文。
 - 历史与删除：`GET /api/interview/plan/jobs` 分页返回当前用户的轻量历史项（不含 result 正文），`GET /api/interview/plan/jobs/{id}/logs` 按时间正序返回日志，`DELETE /api/interview/plan/jobs/{id}` 仅允许删除已结束任务并同步清理日志；`queued/running` 任务删除返回 409，跨用户一律 404。
+- 资料档案：后台任务成功后、落 `done` 之前调用 `archive_from_job_result` 自动归档（计划 → `bank` 题库、JD → `jd`），按 `(user_id, source_job_id)` 与 `(user_id, kind, content_hash)` 去重；归档失败只记 warning，不影响任务完成。档案独立于任务表，删除生成历史不会删除档案。
 - 状态源是 DB 表，Redis 只是管道；任务重入依赖原子更新而非进程内锁，可安全重放。
 
 ## 四、后台任务状态机

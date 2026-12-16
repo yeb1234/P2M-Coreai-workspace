@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
@@ -28,6 +28,15 @@ from app.models import InterviewAttempt, InterviewCardState, InterviewQuestionRe
 from app.services import interview_library
 from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
+from app.services.interview_archives import (
+    InterviewArchiveNotFoundError,
+    InterviewArchiveValidationError,
+    archive_item,
+    create_archive,
+    delete_archive_for_user,
+    get_archive_for_user,
+    list_archives_for_user,
+)
 from app.services.interview_plan_jobs import (
     InterviewJobActiveError,
     InterviewJobNotFoundError,
@@ -102,6 +111,21 @@ class GeneratePlanIn(BaseModel):
     resume: str = Field(min_length=20, max_length=12_000)
     duration_minutes: int = Field(default=60, ge=20, le=180)
     styles: list[str] = Field(default_factory=list)
+
+
+class InterviewArchiveCreateIn(BaseModel):
+    """手动保存一份面试资料档案（JD / 生成题库 / 候选人简历）。"""
+
+    kind: Literal["jd", "bank", "resume"]
+    title: str = Field(default="", max_length=200)
+    company: str = Field(default="", max_length=120)
+    role: str = Field(default="", max_length=120)
+    salary: str = Field(default="", max_length=60)
+    jd: str | None = Field(default=None, max_length=8_000)
+    extra: str = Field(default="", max_length=500)
+    resume: str | None = Field(default=None, max_length=12_000)
+    fileName: str = Field(default="", max_length=240)
+    plan: dict[str, Any] | None = None
 
 
 class ProgressIn(BaseModel):
@@ -556,6 +580,85 @@ def delete_interview_job(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     logger.info("用户删除面试生成历史 user=%s job=%s", user.id, job_id)
     return {"ok": True, "deletedId": job_id}
+
+
+@router.post("/archives", status_code=201)
+def create_interview_archive(
+    payload: InterviewArchiveCreateIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """手动保存 JD / 生成题库（面试计划）/ 简历档案；同内容重复保存复用原档案。"""
+    if payload.kind == "jd":
+        content: dict[str, Any] = {"jd": payload.jd, "extra": payload.extra}
+    elif payload.kind == "bank":
+        content = {"plan": payload.plan}
+    else:
+        content = {"resume": payload.resume, "fileName": payload.fileName}
+    try:
+        row, deduped = create_archive(
+            db,
+            user_id=user.id,
+            kind=payload.kind,
+            title=payload.title,
+            company=payload.company,
+            role=payload.role,
+            salary=payload.salary,
+            content=content,
+        )
+    except InterviewArchiveValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data = archive_item(row, include_content=True)
+    data["deduped"] = deduped
+    return data
+
+
+@router.get("/archives")
+def list_interview_archives(
+    kind: str | None = Query(default=None, pattern="^(jd|bank|resume)$"),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0, le=10000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户的资料档案列表（按时间倒序分页），不返回完整正文。"""
+    rows, total = list_archives_for_user(
+        db, user.id, kind=kind, limit=limit, offset=offset
+    )
+    return {
+        "items": [archive_item(row) for row in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.get("/archives/{archive_id}")
+def get_interview_archive(
+    archive_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """读取单份档案的完整内容（JD 正文 / 面试计划题库 / 简历正文）。"""
+    row = get_archive_for_user(db, user.id, archive_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="档案不存在或无权查看")
+    return archive_item(row, include_content=True)
+
+
+@router.delete("/archives/{archive_id}")
+def delete_interview_archive(
+    archive_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """删除当前用户的单份资料档案；删除后不可恢复，不影响生成任务历史。"""
+    try:
+        delete_archive_for_user(db, user.id, archive_id)
+    except InterviewArchiveNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    logger.info("用户删除面试资料档案 user=%s archive=%s", user.id, archive_id)
+    return {"ok": True, "deletedId": archive_id}
 
 
 @router.get("/kb-baseline")

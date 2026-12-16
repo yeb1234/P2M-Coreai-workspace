@@ -216,6 +216,109 @@ export async function deleteInterviewPlanJob(
   );
 }
 
+export type InterviewArchiveKind = 'jd' | 'bank' | 'resume';
+
+/** 资料档案内容：JD 正文+生成元信息 / 结构化面试计划题库 / 简历正文。 */
+export interface InterviewArchiveContent {
+  jd?: string;
+  extra?: string;
+  jdMeta?: GeneratedInterviewJD | null;
+  plan?: InterviewPlan;
+  resume?: string;
+  fileName?: string;
+}
+
+export interface InterviewArchiveItem {
+  id: string;
+  kind: InterviewArchiveKind;
+  kindLabel: string;
+  title: string;
+  company: string;
+  role: string;
+  salary: string;
+  summary: string;
+  questionCount: number;
+  sourceJobId: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  /** 仅详情/保存接口返回完整正文；列表项不含。 */
+  content?: InterviewArchiveContent;
+  deduped?: boolean;
+}
+
+export interface InterviewArchiveListResponse {
+  items: InterviewArchiveItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** 当前用户的资料档案列表（JD / 题库 / 简历），按时间倒序分页。 */
+export async function fetchInterviewArchives(input?: {
+  kind?: InterviewArchiveKind;
+  limit?: number;
+  offset?: number;
+}): Promise<InterviewArchiveListResponse> {
+  const params = new URLSearchParams();
+  if (input?.kind) params.set('kind', input.kind);
+  if (input?.limit != null) params.set('limit', String(input.limit));
+  if (input?.offset != null) params.set('offset', String(input.offset));
+  const query = params.toString();
+  return apiFetch<InterviewArchiveListResponse>(
+    `/api/interview/archives${query ? `?${query}` : ''}`,
+    { cacheTtlMs: 0, timeoutMs: 30000 },
+  );
+}
+
+/** 读取单份档案的完整内容（用于载入表单或查看题库）。 */
+export async function fetchInterviewArchive(archiveId: string): Promise<InterviewArchiveItem> {
+  return apiFetch<InterviewArchiveItem>(
+    `/api/interview/archives/${encodeURIComponent(archiveId)}`,
+    { cacheTtlMs: 0, timeoutMs: 30000 },
+  );
+}
+
+/** 手动保存一份档案；同类型同内容后端会复用已有记录并返回 deduped=true。 */
+export async function saveInterviewArchive(input: {
+  kind: InterviewArchiveKind;
+  title?: string;
+  company?: string;
+  role?: string;
+  salary?: string;
+  jd?: string;
+  extra?: string;
+  resume?: string;
+  fileName?: string;
+  plan?: InterviewPlan;
+}): Promise<InterviewArchiveItem> {
+  return apiFetch<InterviewArchiveItem>('/api/interview/archives', {
+    method: 'POST',
+    body: JSON.stringify({
+      kind: input.kind,
+      title: input.title ?? '',
+      company: input.company ?? '',
+      role: input.role ?? '',
+      salary: input.salary ?? '',
+      jd: input.jd,
+      extra: input.extra ?? '',
+      resume: input.resume,
+      fileName: input.fileName ?? '',
+      plan: input.plan,
+    }),
+    timeoutMs: 30000,
+  });
+}
+
+/** 删除当前用户的单份资料档案（不影响生成任务历史）。 */
+export async function deleteInterviewArchive(
+  archiveId: string,
+): Promise<{ ok: boolean; deletedId: string }> {
+  return apiFetch<{ ok: boolean; deletedId: string }>(
+    `/api/interview/archives/${encodeURIComponent(archiveId)}`,
+    { method: 'DELETE', timeoutMs: 30000 },
+  );
+}
+
 export async function evaluateInterviewAnswer(input: {
   questionId: string;
   question: string;
