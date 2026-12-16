@@ -164,7 +164,7 @@ python -m compileall app
 pytest
 ```
 
-Current baseline (2026-12-16): 60 frontend files / 454 test cases; backend 184 passed, 2 skipped (isolated test DB + Redis DB 1); `npm run build` passes. The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
+Current baseline (2026-12-16): 60 frontend files / 455 test cases; backend 184 passed, 2 skipped (isolated test DB + Redis DB 1); `npm run build` passes. The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
 
 ## Operations and troubleshooting
 

@@ -105,10 +105,10 @@ MAX_RESUME_CHARS = 8000
 # 测试阶段：本地模型等待时间整体放宽。
 # 120 分钟模拟面试约 20 题，本机 35B 模型跑完常常要 5–10 分钟，
 # 旧的 230s 会在问题列表输出到一半时被 ReadTimeout 打断。
-LOCAL_PLAN_TIMEOUT_S = 900
-LOCAL_PLAN_BUDGET_S = 930
-LOCAL_JD_TIMEOUT_S = 600
-LOCAL_JD_BUDGET_S = 630
+LOCAL_PLAN_TIMEOUT_S = 1800
+LOCAL_PLAN_BUDGET_S = 1830
+LOCAL_JD_TIMEOUT_S = 1200
+LOCAL_JD_BUDGET_S = 1230
 
 
 class InterviewPlanError(RuntimeError):
@@ -672,18 +672,62 @@ def _plan_prompt(
 }}"""
 
 
-def _invoke_jd(provider: str, prompt: str) -> tuple[str, str]:
+def _local_stream_text(
+    model: Any,
+    prompt: str,
+    on_delta: Callable[[str], None] | None = None,
+) -> str:
+    """本地通道统一走流式：首 token 就建立长连接，避免 Strata 非流式约 300s 断流返回 502。
+
+    on_delta 收到的是增量片段（不是累计全文），回调异常只记日志，不能影响生成。
+    """
+    parts: list[str] = []
+
+    def _emit(piece: str) -> None:
+        if on_delta is None:
+            return
+        try:
+            on_delta(piece)
+        except Exception:  # noqa: BLE001 —— 进度上报失败不影响主生成
+            logger.warning("面试计划流式进度回调失败", exc_info=True)
+
+    for chunk in model.stream(prompt):
+        piece = _content_to_text(getattr(chunk, "content", ""))
+        if not piece:
+            continue
+        parts.append(piece)
+        _emit(piece)
+    return "".join(parts)
+
+
+def _invoke_jd(
+    provider: str,
+    prompt: str,
+    *,
+    on_delta: Callable[[str], None] | None = None,
+) -> tuple[str, str]:
     config = resolve_config(provider, 0.35)
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
     timeout_s = LOCAL_JD_TIMEOUT_S if provider == "local" else 60
-    model = build_chat_model(provider, temperature=0.35, max_tokens=1800, timeout_s=timeout_s)  # type: ignore[arg-type]
+    # 注意：LangChain 1.x 里如果构造时显式 streaming=False，
+    # model.stream() 会直接退化回 invoke（仍是非流式）；本地通道必须显式 streaming=True。
+    model = build_chat_model(  # type: ignore[arg-type]
+        provider,
+        temperature=0.35,
+        max_tokens=1800,
+        timeout_s=timeout_s,
+        streaming=provider == "local",
+    )
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
     if suffix:
         final_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
-    message = model.invoke(final_prompt)
-    text = _content_to_text(getattr(message, "content", ""))
+    if provider == "local":
+        text = _local_stream_text(model, final_prompt, on_delta)
+    else:
+        message = model.invoke(final_prompt)
+        text = _content_to_text(getattr(message, "content", ""))
     if not text.strip():
         raise InterviewPlanError(f"{provider} 通道返回空内容")
     cleaned = _strip_fence(text)
@@ -714,6 +758,7 @@ def generate_jd(
     salary: str = "",
     extra: str = "",
     progress: Callable[[str], None] | None = None,
+    on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     role = _clean_str(role, 80)
     salary = _clean_str(salary, 40)
@@ -734,7 +779,7 @@ def generate_jd(
     for provider in fallback_order():
         try:
             jd, model_name = call_with_retry(
-                lambda: _invoke_jd(provider, prompt),
+                lambda: _invoke_jd(provider, prompt, on_delta=on_delta),
                 provider=provider,
                 model=f"interview-plan-jd:{provider}",
                 max_attempts=1 if provider == "local" else None,
@@ -778,19 +823,32 @@ def _invoke_plan(
     prompt: str,
     *,
     target_question_count: int = 0,
+    on_delta: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, Any], str]:
     config = resolve_config(provider, 0.4)
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
     timeout_s = LOCAL_PLAN_TIMEOUT_S if provider == "local" else 120
     max_tokens = _plan_max_tokens(provider, target_question_count)
-    model = build_chat_model(provider, temperature=0.4, max_tokens=max_tokens, timeout_s=timeout_s)  # type: ignore[arg-type]
+    # streaming=True 必须显式传：否则 ChatOpenAI 构造时带着 streaming=False，
+    # BaseChatModel.stream() 会走 invoke 回退，282s 后照样被 Strata 502 掐断。
+    model = build_chat_model(  # type: ignore[arg-type]
+        provider,
+        temperature=0.4,
+        max_tokens=max_tokens,
+        timeout_s=timeout_s,
+        streaming=provider == "local",
+    )
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
     if suffix:
         final_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
-    message = model.invoke(final_prompt)
-    text = _content_to_text(getattr(message, "content", ""))
+    if provider == "local":
+        # 120 分钟约 20 题输出很长，非流式会卡在上游约 300s 的断流阈值；流式既保活又能回传预览。
+        text = _local_stream_text(model, final_prompt, on_delta)
+    else:
+        message = model.invoke(final_prompt)
+        text = _content_to_text(getattr(message, "content", ""))
     if not text.strip():
         raise InterviewPlanError(f"{provider} 通道返回空内容")
     return parse_json_object(text), config.model
@@ -806,6 +864,7 @@ def generate_plan(
     duration_minutes: int = 60,
     styles: list[str] | None = None,
     progress: Callable[[str], None] | None = None,
+    on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     role = _clean_str(role, 80)
     jd = _clean_str(jd, MAX_JD_CHARS)
@@ -860,7 +919,10 @@ def generate_plan(
         try:
             raw_plan, model_name = call_with_retry(
                 lambda: _invoke_plan(
-                    provider, prompt, target_question_count=target_question_count
+                    provider,
+                    prompt,
+                    target_question_count=target_question_count,
+                    on_delta=on_delta,
                 ),
                 provider=provider,
                 model=f"interview-plan:{provider}",

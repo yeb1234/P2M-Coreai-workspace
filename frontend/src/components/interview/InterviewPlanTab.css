@@ -583,6 +583,52 @@
   color: #1d6fb8;
   line-height: 1.6;
 }
+.ip-loading > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.ip-stream-preview {
+  margin-top: 12px;
+  border: 1px solid rgba(43, 132, 214, 0.24);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f2238;
+}
+.ip-stream-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: rgba(43, 132, 214, 0.18);
+  color: #cfe6ff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ip-stream-head span:last-child {
+  font-weight: 500;
+  color: #8fc4f5;
+}
+.ip-stream-body {
+  margin: 0;
+  padding: 12px;
+  max-height: 240px;
+  overflow: auto;
+  color: #e6f2ff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ip-stream-foot {
+  margin: 0 !important;
+  padding: 7px 12px 9px;
+  border-top: 1px solid rgba(143, 196, 245, 0.14);
+  color: #8fb4d6 !important;
+  font-size: 11px !important;
+  line-height: 1.5;
+}
 
 /* ── 淡蓝计划面板 ── */
 .ip-plan {

@@ -10,7 +10,7 @@
 | RQ 队列 | `ai_jobs` | `background` | `p2:queue:interview_plan`（`interview_plan`） |
 | 触发 | 前端任务中心 / 批量转写 | 转写完成后自动投递、定时扫描兜底、管理接口手动触发 | 面试计划页点击「AI 生成 JD」/「生成模拟面试计划」 |
 | 状态机 | `queued / running / cancelling / completed / failed / cancelled` | `queued / running / done / failed` | `queued / running / done / failed / cancelled`，另有 `stage`：`queued / starting / web_search / bank / generating / retry_wait / done / failed` |
-| 重试 / 超时 | 见 `services/ai_jobs.py`（转写 4h） | `MAX_ATTEMPTS=3`、`TASK_TIMEOUT_SECONDS=1800` | `INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60` |
+| 重试 / 超时 | 见 `services/ai_jobs.py`（转写 4h） | `MAX_ATTEMPTS=3`、`TASK_TIMEOUT_SECONDS=1800` | `INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=40*60` |
 | 状态恢复 | worker 启动 `requeue_interrupted_ai_jobs` + 列表接口 `reconcile_stuck_ai_jobs` | worker 启动 `requeue_stale_tasks` + 运行期 `reconcile_background_tasks` | `interview-worker` 启动 `requeue_stale_interview_jobs` + 每 20s `reconcile_interview_plan_jobs` |
 | 用户隔离 | 按任务所属用户 / 管理员列表 | 全局 `(kind,target_id)` 去重，无独立用户字段 | 强制 `user_id` 过滤；同 `user_id + kind` 仅一个活跃任务（部分唯一索引） |
 | 前端入口 | 前端 AI 任务中心（`useAiJobCenter` / `VideoAiJobCenter`），轮询 `GET /api/ai-jobs`（管理员） | 无独立任务中心；进度经 `/api/admin/embeddings/*`、`/api/admin/thumbnails/*` 查看 | 面试页「AI 面试计划」：提交拿 `job_id`，2s 轮询 `GET /api/interview/plan/jobs/{id}`，刷新按 `/jobs/latest` 恢复 |
@@ -42,7 +42,7 @@
 ### 面试计划 / JD（`interview-plan-job`，走 `interview_plan` 队列）
 
 - 提交：`services/interview_plan_jobs.submit_interview_job(db, user, kind, payload)` 先查该用户同 kind 的 `queued/running` 活跃任务；命中直接返回 `(job, deduped=True)` 且不扣额度。否则扣 `ai_daily` 配额、写 `interview_plan_jobs`，再由 `_push_interview_job` 以 `rq_job_id = ivplan-{job_id}-{rand}` 入队；唯一索引冲突时退回额度并返回已有任务。
-- 执行：`run_interview_plan_job(job_id)` 用 `UPDATE ... WHERE status='queued'` 原子抢单（`attempts+1`、`running/starting`），调用 `generate_plan` / `generate_jd`，通过 `progress` 回调把 `web_search → bank/generating` 写入 `stage`；成功写 `result` 与 `done`。
+- 执行：`run_interview_plan_job(job_id)` 用 `UPDATE ... WHERE status='queued'` 原子抢单（`attempts+1`、`running/starting`），调用 `generate_plan` / `generate_jd`，通过 `progress` 回调把 `web_search → bank/generating` 写入 `stage`；本地流式生成时 `on_delta` 按 1.5s / 240 字符节流把累计输出尾部（最多 24000 字符）写入 `progress_text`，`job_to_dict` 返回 `progressText` 供前端显示实时输出；成功写 `result` 与 `done`，完成/失败/重试时清空 `progress_text`。
 - 失败：`attempts < 2` 时回 `queued/retry_wait` 并重投；最终失败调 `_fail_job_and_refund`，用 `quota_refunded` 保证只退一次 `ai_daily` 配额（`quota.refund_ai_daily_quota(user_id)`）。
 - 状态源是 DB 表，Redis 只是管道；任务重入依赖原子更新而非进程内锁，可安全重放。
 
@@ -105,7 +105,7 @@ def handle_chunk_index(task: BackgroundTask) -> None:
 - 面试计划一直排队或状态不更新：
   1. `docker ps` 确认 `p2-siteyeb-interview-worker-1` 在运行；
   2. `docker logs --tail 100 p2-siteyeb-interview-worker-1` 看是否有 `worker ready` 与 `interview-plan-reconciler` 异常；
-  3. 查 DB：`select id,user_id,kind,status,stage,attempts,rq_job_id,error from interview_plan_jobs order by created_at desc limit 10;`
+  3. 查 DB：`select id,user_id,kind,status,stage,attempts,length(progress_text) as progress_len,rq_job_id,error from interview_plan_jobs order by created_at desc limit 10;`（生成本地计划时可看到 `progress_len` 持续增长）
   4. Redis 看队列键 `p2:queue:interview_plan` 是否积压；若 worker 正常但任务卡 queued，下一轮 20s 对账应自动补投。
 - 注意：`ops/start.bat` / `ops/start.sh` 的「Restart backend only」分支目前只重建 `backend worker`，**未包含新的 `interview-worker`**；改了面试计划相关后端代码后，需手动补 `docker compose --env-file .env -f infra/docker-compose.yml up -d --build --force-recreate backend worker interview-worker`（或后续把脚本补上，见 `docs/docs-refresh-2026-12-16.md` 待跟进项）。
 

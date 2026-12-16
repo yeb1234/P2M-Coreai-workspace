@@ -15,10 +15,20 @@
 
 ### 2026-12-16
 
+#### 面试计划本地模型流式输出（长任务可先看内容、跨过 300s 网关上限）
+
+- **改了什么**：本地通道 `ChatOpenAI` 显式 `streaming=True`，`_local_stream_text` 走 `model.stream()` 收增量；worker 把增量按 1.5s / 240 字符节流写入 `interview_plan_jobs.progress_text`（尾部最多 24000 字符）；前端轮询展示尾部 5000 字符实时预览。计划本地超时 1800s / 预算 1830s，JD 1200s / 1230s，队列 job timeout 40 分钟。
+- **优化前**：即使调用 `.stream()`，因构造时 `streaming=False` 仍退化非流式 `invoke()`，Strata 网关约 300s 报 `502 - fetch failed`，120 分钟 / 20 题无法完成，生成期间页面只有阶段文案。
+- **优化后实测**（本地 `qwen4-35b-a3b-compact`）：
+  - 真实短请求：1.05s 收到首块，5.5s 内 55 个增量块 / 127 字符。
+  - 真实 120 分钟 / 20 题：4.9s 首个增量，65s 时 811 块 / 2024 字符，206s 时 2895 块 / 7188 字符，**304.1s 成功完成 20 题**，跨过 300s 无 502、无超时。
+- **结构收益**：进度落库后刷新不丢「正在输出」内容；最终结果仍只以 `result` 为准，`progress_text` 在完成/失败/重试时清空。
+- **依据**：`docs/2026-12-16-interview-plan-ai.md` 第十二节；测试基线后端 184 passed / 2 skipped、前端 60 文件 / 455 用例。
+
 #### 模拟面试计划改为 RQ 后台队列（长任务与浏览器请求解耦）
 
 - **改了什么**：`POST /api/interview/plan/generate`、`/plan/jd` 从同步等 LLM 返回改为 202 入队 `interview_plan_jobs`，独立 `interview-worker` 消费 `p2:queue:interview_plan`；前端 2s 轮询阶段并支持刷新恢复。
-- **优化前**：同步 HTTP 请求占用浏览器连接与 nginx 超时窗口，120 分钟 20 题在本地 Qwen4 下会被 180/220s 截断报 `local: Request timed out`；刷新页面任务与结果全丢。优化后前后端超时放宽（本地计划 900s / 预算 930s、`max_tokens` 20 题=10200）并由 25 分钟队列作业承载。
+- **优化前**：同步 HTTP 请求占用浏览器连接与 nginx 超时窗口，120 分钟 20 题在本地 Qwen4 下会被 180/220s 截断报 `local: Request timed out`；刷新页面任务与结果全丢。优化后前后端超时放宽（本地计划 900s / 预算 930s、`max_tokens` 20 题=10200）并由 25 分钟队列作业承载（后续同日晚已升级为 1800s / 1830s 与 40 分钟队列作业，见上一条）。
 - **优化后实测**（本地 `qwen4-35b-a3b-compact`，`local_only`）：
   - 20 分钟 3 题：提交到 done 共 **66s**（3s 内进入 running/generating）。
   - 120 分钟约 20 题：**296s** 完成，输出 **19 题**，`attempts=1`；生成期间刷新页面后恢复显示同一任务，完成后页面自动渲染结果。

@@ -1,6 +1,6 @@
 # 数据库迁移机制
 
-> 状态：事实已核实（2026-12-16 复核：版本链 10 个 revision，当前 head `b2c3d4e5f6a7`；ORM 模型 37 个）
+> 状态：事实已核实（2026-12-16 晚复核：版本链 11 个 revision，当前 head `c3d4e5f6a7b8`；ORM 模型 37 个）
 
 ## 一、两套机制并存（2026-11-16 现状，不是「已全部迁完」）
 
@@ -26,9 +26,10 @@ PostgreSQL 上同时存在两套结构管理机制，启动时按顺序都跑：
 | `e8f9a0b1c2d3` | `versions/2026_11_21_0100-e8f9a0b1c2d3_asset_registry.py` | 配置资产 DB 原生版本库（`d7e8f9a0b1c2`） |
 | `f9a0b1c2d3e4` | `versions/2026_12_13_1500-f9a0b1c2d3e4_memory_governance.py` | 记忆治理字段（`e8f9a0b1c2d3`） |
 | `a1b2c3d4e5f7` | `versions/2026_12_16_1200-a1b2c3d4e5f7_interview_plan_jobs.py` | 面试计划/JD 后台任务表 `interview_plan_jobs`、索引与部分唯一索引 `uq_interview_plan_jobs_active`（`f9a0b1c2d3e4`） |
-| `b2c3d4e5f6a7` | `versions/2026_12_16_1500-b2c3d4e5f6a7_interview_schedules.py` | **当前 head**：面试安排 `interview_schedules`、复盘 `interview_reviews` 与索引/唯一约束（`a1b2c3d4e5f7`）；DDL 全部 `IF NOT EXISTS`，可兼容启动时 `create_all` 先建表 |
+| `b2c3d4e5f6a7` | `versions/2026_12_16_1500-b2c3d4e5f6a7_interview_schedules.py` | 面试安排 `interview_schedules`、复盘 `interview_reviews` 与索引/唯一约束（`a1b2c3d4e5f7`）；DDL 全部 `IF NOT EXISTS`，可兼容启动时 `create_all` 先建表 |
+| `c3d4e5f6a7b8` | `versions/2026_12_16_1630-c3d4e5f6a7b8_interview_job_progress.py` | **当前 head**：面试计划/JD 任务表增加 `progress_text` 列，保存本地流式生成的实时输出进度（`b2c3d4e5f6a7`）；`ADD COLUMN IF NOT EXISTS`，可重复执行 |
 
-baseline revision 写死在 `database.py` 的 `BASELINE_REVISION`，发布后凝固。此前 2026-12-16 核对生产库 `alembic_version = a1b2c3d4e5f7`；本轮重建 `backend/frontend/worker/interview-worker` 后核对生产库 `alembic_version = b2c3d4e5f6a7`，`interview_schedules` / `interview_reviews` 两张表已存在。
+baseline revision 写死在 `database.py` 的 `BASELINE_REVISION`，发布后凝固。此前 2026-12-16 核对生产库 `alembic_version = a1b2c3d4e5f7`；面试安排交付后推进到 `b2c3d4e5f6a7`；本地流式修复重建后已推进到 `c3d4e5f6a7b8`，`interview_plan_jobs.progress_text` 列存在。
 
 ### 运行时补齐（migrations.py）
 

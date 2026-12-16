@@ -303,6 +303,8 @@ def test_local_plan_timeouts_and_tokens_cover_120_minutes():
 def test_generate_plan_reports_progress_stages_for_background_job(monkeypatch):
     # 后台任务靠 progress 回调把阶段写进 interview_plan_jobs.stage，前端轮询显示步骤
     stages: list[str] = []
+    deltas: list[str] = []
+    build_kwargs: dict = {}
     monkeypatch.setattr(
         plan,
         "search_for_job",
@@ -319,15 +321,17 @@ def test_generate_plan_reports_progress_stages_for_background_job(monkeypatch):
         ),
     )
     monkeypatch.setattr(plan, "provider_prompt_suffix", lambda provider: "")
-    monkeypatch.setattr(
-        plan,
-        "build_chat_model",
-        lambda *a, **k: SimpleNamespace(
-            invoke=lambda prompt: SimpleNamespace(
-                content=json.dumps({"title": "后台任务测试计划", "questions": [{"question": "第一题"}]})
-            )
-        ),
-    )
+
+    def fake_stream(prompt):
+        # 本地通道必须走 stream（首 token 建连），不能再退回 invoke 长时间干等
+        yield SimpleNamespace(content='{"title":')
+        yield SimpleNamespace(content=' "后台任务测试计划", "questions": [{"question": "第一题"}]}')
+
+    def fake_build(*a, **k):
+        build_kwargs.update(k)
+        return SimpleNamespace(stream=fake_stream)
+
+    monkeypatch.setattr(plan, "build_chat_model", fake_build)
 
     result = plan.generate_plan(
         company="示例公司",
@@ -338,8 +342,11 @@ def test_generate_plan_reports_progress_stages_for_background_job(monkeypatch):
         duration_minutes=60,
         styles=["project"],
         progress=stages.append,
+        on_delta=deltas.append,
     )
 
     assert stages == ["web_search", "bank", "generating"]
+    assert build_kwargs.get("streaming") is True
+    assert "".join(deltas) == '{"title": "后台任务测试计划", "questions": [{"question": "第一题"}]}'
     assert result["questions"][0]["question"] == "第一题"
     assert result["provider"] == "local"

@@ -211,6 +211,51 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     expect(mockedSubmitPlan).not.toHaveBeenCalled();
   });
 
+  it('生成中轮询到 progressText 时先展示模型实时输出预览，完成后收起', async () => {
+    const partial = '{"title":"120 分钟计划","questions":[{"question":"第 1 题：讲讲 P2 后台任务队列"';
+    const active = makePlanJob({
+      id: 'job-stream-12345678',
+      status: 'running',
+      stage: 'generating',
+      attempts: 1,
+      progressText: partial,
+      startedAt: '2026-12-16T12:00:01+08:00',
+    });
+    mockedLatest.mockImplementation(async (kind) => {
+      if (kind === 'plan') return { job: active } as never;
+      return { job: null } as never;
+    });
+    mockedFetchJob
+      .mockResolvedValueOnce(active)
+      .mockResolvedValueOnce(
+        makePlanJob({
+          id: 'job-stream-12345678',
+          status: 'done',
+          stage: 'done',
+          result: samplePlan,
+          progressText: '',
+          attempts: 1,
+        }),
+      );
+
+    render(<InterviewPlanTab />);
+    await flush();
+
+    const preview = screen.getByTestId('interview-plan-stream-preview');
+    expect(preview).toBeTruthy();
+    expect(screen.getByText('模型实时输出')).toBeTruthy();
+    expect(screen.getByText(`已输出 ${partial.length.toLocaleString()} 字符`)).toBeTruthy();
+    expect(preview.textContent).toContain('第 1 题：讲讲 P2 后台任务队列');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await flush();
+
+    expect(screen.getByText('队列恢复测试计划')).toBeTruthy();
+    expect(screen.queryByTestId('interview-plan-stream-preview')).toBeNull();
+  });
+
   it('任务失败时显示错误并恢复生成按钮，不再持有生成中状态', async () => {
     mockedSubmitPlan.mockResolvedValue(makePlanJob({ id: 'job-fail-12345678' }));
     mockedFetchJob.mockResolvedValue(

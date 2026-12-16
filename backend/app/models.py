@@ -773,6 +773,8 @@ class InterviewPlanJob(Base):
     stage = Column(String(24), nullable=False, default="queued")
     payload = Column(JsonColumn, nullable=False, default=dict)
     result = Column(JsonColumn, nullable=True)
+    # 生成中的本地模型流式输出预览（只保留当前尝试的累计文本，完成/失败/重试时清空）
+    progress_text = Column(Text, nullable=True)
     error = Column(Text, nullable=True)
     attempts = Column(Integer, nullable=False, default=0)
     # 提交时扣的每日 AI 配额，失败时按 quota_refunded 只退一次

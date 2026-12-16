@@ -202,3 +202,5 @@ WHERE idx_scan = 0 ORDER BY pg_relation_size(indexrelid) DESC LIMIT 10;
 4. **轮询接口不能被 GET 缓存**：`apiFetch` 默认 2.5s GET 缓存，轮询任务状态必须 `cacheTtlMs: 0`；同时页面当前标签也要按账号持久化，否则刷新被弹回别的 Tab，用户以为任务没了。
 5. **测试期放宽要写成临时策略**：本地测试下限 300s / 默认 600s 解决了 120 分钟计划被 220s 截断，但会让轻任务失败时等到几分钟才报错。生产要按功能分档收紧，不要把测试下限永久当生产配置。
 6. **max_tokens 要跟输出规模走**：20 道题的计划固定 3400/4600 token 必然中途截断 JSON，改为按题量线性计算（20 题 10200，上限 12000）后才稳定出结果。
+7. **流式不是调用了 `.stream()` 就成立**：LangChain 构造 `ChatOpenAI` 时显式 `streaming=False` 会让 `.stream()` 静默退化回非流式 `invoke()`，仍被上游约 300s 的 fetch 超时掐断。本地通道必须显式 `streaming=True`，并用 mock SSE 或真实短请求验证「请求体 `stream=true` + 收到多个增量 chunk」。
+8. **长任务先看到输出靠「进度落库 + 轮询」**：`on_delta` 按时间/字符节流写 `progress_text` 尾部窗口，页面刷新也能从轮询恢复实时输出；进度只作展示，任务完成/失败/重试时清空，最终结果仍以 `result` 为准。

@@ -1,6 +1,6 @@
 # P2 面试 Agent：AI 模拟面试计划功能交付报告
 
-> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十、十一节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖）
+> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十二节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖）
 
 - 日期：2026-12-16
 - 仓库：`C:\SiteYeb`
@@ -158,7 +158,7 @@
 - 服务 `services/interview_plan_jobs.py`：
   - `submit_interview_job` 先查同用户同 kind 活跃任务，有则返回 `(job, deduped=True)` 且不重复扣额度；否则扣 `ai_daily` 配额、建项，唯一索引冲突时退额度并返回已有任务。
   - `run_interview_plan_job` 用 `UPDATE ... WHERE status='queued'` 原子抢单，写 `attempts+1`、`running/starting`；调用 `generate_plan` / `generate_jd` 并把 `web_search → bank/generating` 写入 `stage`；成功写 `result/done`。
-  - 失败且 `attempts < 2` 回 `queued/retry_wait` 并重投；最终失败由 `_fail_job_and_refund` 退额度（`quota_refunded` 保证只退一次）。任务常量：`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60`、`INTERVIEW_JOB_MAX_ATTEMPTS=2`。
+  - 失败且 `attempts < 2` 回 `queued/retry_wait` 并重投；最终失败由 `_fail_job_and_refund` 退额度（`quota_refunded` 保证只退一次）。任务常量：`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60`、`INTERVIEW_JOB_MAX_ATTEMPTS=2`（第十二节已提升为 40 分钟，并补 `progress_text` 流式进度）。
   - `requeue_stale_interview_jobs`（启动恢复，Redis 锁 `ivplan:recovery:lock` TTL 120s）把 `running` 重置为 `queued` 并重投，超重试上限置 failed 退额度；`reconcile_interview_plan_jobs`（运行期对账）检查 RQ job 是否仍为 `QUEUED/STARTED`，孤儿则补投。
   - `latest_job_for_user`、`get_job_for_user` 强制带 `user_id`；`job_to_dict` 合并 `quota: {used, limit}`。
 - `quota.py` 新增 `AI_DAILY_QUOTA_NAME = "ai_daily"` 与 `refund_ai_daily_quota(user_id)` 供 worker 退配额。
@@ -182,6 +182,34 @@
 | 真实浏览器 120 分钟（20 题） | 点击生成后刷新：页面自动保持在「AI 面试计划」并显示「后台队列任务 88e648be · 正在生成题目」；约 **296s** 完成后页面自动切到结果面板，共 **19 道题 / 120 分钟**，无 timeout；`attempts=1` |
 | 部署 | 迁移已应用到生产库（`alembic_version=a1b2c3d4e5f7`），`backend` / `worker` / `interview-worker` 重建运行；提交 `e5cde73` 已推送 main |
 
-> 注：上表为 2026-12-16 面试计划/队列这轮交付时点的基线。同日后续新增「面试安排 + 复盘助手」后，现行全量为后端 31 文件 **184 passed / 2 skipped**、前端 **60 文件 / 454 用例**，Alembic head 推进到 `b2c3d4e5f6a7`（已随容器重建应用到生产库），详见 `docs/2026-12-16-interview-schedule.md`。
+> 注：上表为 2026-12-16 面试计划/队列这轮交付时点的基线。同日后续新增「面试安排 + 复盘助手」后，现行全量为后端 31 文件 **184 passed / 2 skipped**、前端 **60 文件 / 454 用例**，Alembic head 推进到 `b2c3d4e5f6a7`（已随容器重建应用到生产库），详见 `docs/2026-12-16-interview-schedule.md`；再后的 v7.3.1 流式修复把前端基线更新为 **60 文件 / 455 用例**、Alembic head 推进到 `c3d4e5f6a7b8`，见第十二节。
 >
 > 本轮参数与阈值总览见 `docs/config-tuning-playbook.md`；后台任务三套机制见 `docs/background-tasks.md`。
+
+## 十二、本地模型真正流式输出与 120 分钟真实验收（2026-12-16 晚，v7.3.1）
+
+背景：把超时放大到 900s 后，120 分钟 / 20 题在本地模型仍会约 300 秒报 `local: Error code: 502 - fetch failed`；同时用户希望生成时先看到模型正在输出的内容，而不是干等队列跑完。
+
+### 12.1 两处根因与修复
+
+1. **上游网关约 300 秒掐断非流式请求**：Strata 网关 `http://host.docker.internal:47832/v1` 的 Node/undici `fetch` 对非流式响应约 300s 超时，引擎日志显示约 301s 仅生成 ~4777 tokens 即被取消，P2 的 900s 超时救不了。
+2. **LangChain 1.8.10 的 `streaming=False` 会让 `.stream()` 退化回 `invoke()`**：`build_chat_model` 原来显式传 `streaming=False`；`BaseChatModel._streaming_disabled` 检测到构造时显式关闭流式后，即使调用 `model.stream()` 也直接走非流式 `invoke()`，所以表面改了流式，实际请求体仍不是 `stream=true`，依旧被网关在 300s 掐断。用本地 mock SSE 探针验证：`streaming=False` 不产生增量；`streaming=True` 时请求体 `stream=true` 且按 chunk 增量返回。
+3. **修复**：`_invoke_plan` 与 `_invoke_jd` 调 `build_chat_model` 时显式传 `streaming=provider == "local"`（外部通道保持原行为）；`_local_stream_text(model, prompt, on_delta)` 改调 `model.stream(prompt)` 并在每个增量回调 `on_delta` 累加进度。
+4. **实时进度落库**：`interview_plan_jobs.progress_text`（迁移 `c3d4e5f6a7b8`）保存当前尝试的累计输出；worker 的 `on_delta` 按 1.5s 或 240 字符节流写库、只保留尾部 24000 字符；`web_search / bank / generating` 阶段切换与任务完成/失败/重试时清空；`job_to_dict` 返回 `progressText`；前端 `InterviewPlanTab` 轮询时展示尾部 5000 字符实时预览「模型实时输出」并自动滚到底。
+5. **超时分层再对齐**：本地计划单次 1800s / 总预算 1830s，JD 1200s / 1230s；`INTERVIEW_JOB_TIMEOUT_SECONDS=40*60`。前端轮询与刷新恢复逻辑不变。
+
+### 12.2 验证结果
+
+| 项 | 结果 |
+| --- | --- |
+| LangChain mock SSE 探针 | `streaming=False` 时 `.stream()` 不产生增量；`streaming=True` 时 0.06s / 0.56s / 1.06s 分别收到 A/B/C 三块且请求体 `stream=true` |
+| 真实短请求（本地 Qwen4） | 第 1.05s 收到首块，5.5s 内 55 个增量块、127 字符 |
+| 真实 120 分钟 / 20 题验收（独立脚本，不写 DB / 不扣额度） | 4.9s 首个增量；65s 时 811 块 / 2024 字符；206s 时 2895 块 / 7188 字符；**304.1s 成功完成 20 题**，跨过 300s 未再 502，无超时 |
+| 后端全量 pytest | **184 passed，2 skipped**（`test_interview_plan.py` / `test_interview_plan_jobs.py` 补 `streaming=True`、进度写库与清理断言） |
+| 前端全量 Vitest / 构建 | **60 文件 / 455 用例通过**；`npm run build` 通过 |
+| 数据库迁移 | 生产库 `alembic_version=c3d4e5f6a7b8`，`interview_plan_jobs.progress_text` 列存在 |
+
+### 12.3 同轮界面修复
+
+- 右侧「灵境小助手」展开后主内容区变窄时，共享 `PageTitle` 把标题与副标题压成左侧一列竖排单字，操作区横占一行。已调整 `PageTitle.tsx` 与全局样式：标题区在 `>=640px` 保留 `flex: 1 1 320px` 最小可读宽度、操作区允许整体换行且 `max-width:100%`；`InterviewPage.css` 的 `.iv-title-actions` 同步允许收缩换行。实测 1706×1090、右侧助手展开时标题横向两行可读，操作按钮换到下一行。
+- 产品版本升到 `7.3.1`，重新构建后的构建戳同步更新。

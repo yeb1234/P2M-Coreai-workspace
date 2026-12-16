@@ -203,6 +203,7 @@ export const InterviewPlanTab: React.FC = () => {
   const [jdJobId, setJdJobId] = useState<string | null>(initial.jdJobId);
   const [parsingResume, setParsingResume] = useState(false);
   const resumeFileRef = useRef<HTMLInputElement | null>(null);
+  const streamPreviewRef = useRef<HTMLPreElement | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [previewHtml, setPreviewHtml] = useState('');
@@ -212,6 +213,20 @@ export const InterviewPlanTab: React.FC = () => {
   const generatingJd = isInterviewPlanJobActive(jdJob);
   const activePlanJobId = generatingPlan && planJob ? planJob.id : null;
   const activeJdJobId = generatingJd && jdJob ? jdJob.id : null;
+  // 本地模型流式输出预览：只截取尾部 5000 字展示，避免长计划把 DOM 拖重；完整结果仍等 done 后解析。
+  const activeProgressText = generatingPlan
+    ? (planJob?.progressText ?? '')
+    : generatingJd
+      ? (jdJob?.progressText ?? '')
+      : '';
+  const progressPreview = activeProgressText.length > 5000
+    ? activeProgressText.slice(-5000)
+    : activeProgressText;
+
+  useEffect(() => {
+    const el = streamPreviewRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activeProgressText]);
 
   const estimatedCount = useMemo(
     () => estimatePlanQuestionCount(durationMinutes, styles),
@@ -886,6 +901,18 @@ export const InterviewPlanTab: React.FC = () => {
             <p className="ip-loading-queue-note">
               后台队列任务 {activeJobShortId} · {activeStageLabel}。任务由独立 worker 执行，刷新或关闭页面不会丢，回来会自动恢复进度。
             </p>
+            {activeProgressText && (
+              <div className="ip-stream-preview" data-testid="interview-plan-stream-preview">
+                <div className="ip-stream-head">
+                  <span>模型实时输出</span>
+                  <span>已输出 {activeProgressText.length.toLocaleString()} 字符</span>
+                </div>
+                <pre ref={streamPreviewRef} className="ip-stream-body">{progressPreview}</pre>
+                <p className="ip-stream-foot">
+                  先在下面预览模型正在写的内容；完成后会自动解析为结构化题目并替换为正式计划。
+                </p>
+              </div>
+            )}
           </div>
         </section>
       )}

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
 from datetime import datetime
 from typing import Any
@@ -56,10 +57,16 @@ INTERVIEW_JOB_KIND_LABELS = {"plan": "模拟面试计划", "jd": "面试 JD 生�
 # 再多重试会让用户干等半小时，且每次失败都要重新检索、重新生成。
 INTERVIEW_JOB_MAX_ATTEMPTS = 2
 # RQ 单次尝试超时：必须盖住本地计划 930s budget + 联网检索 + 入库余量。
-INTERVIEW_JOB_TIMEOUT_SECONDS = 25 * 60
+INTERVIEW_JOB_TIMEOUT_SECONDS = 40 * 60
 # 结果已经写进 DB，Redis 里的 RQ 记录只留几分钟供对账看状态即可。
 INTERVIEW_JOB_RESULT_TTL_SECONDS = 300
 INTERVIEW_JOB_FAILURE_TTL_SECONDS = 600
+
+# 本地模型流式输出进度写库节流：按时间或字符数触发，避免每个 token 都开一次事务
+INTERVIEW_JOB_PROGRESS_FLUSH_SECONDS = 1.5
+INTERVIEW_JOB_PROGRESS_FLUSH_CHARS = 240
+# 预览文本最多保留的字符数（保留尾部最新内容；完整结果仍以 result 为准）
+INTERVIEW_JOB_PROGRESS_MAX_CHARS = 24000
 
 # 阶段常量（worker 写入 stage，前端按这个显示步骤进度）
 STAGE_QUEUED = "queued"
@@ -103,6 +110,7 @@ def job_to_dict(job: InterviewPlanJob) -> dict[str, Any]:
         "createdAt": _iso(job.created_at),
         "startedAt": _iso(job.started_at),
         "finishedAt": _iso(job.finished_at),
+        "progressText": job.progress_text or "",
         "result": result,
     }
 
@@ -294,6 +302,7 @@ def run_interview_plan_job(job_id: str) -> None:
                     InterviewPlanJob.started_at: now,
                     InterviewPlanJob.finished_at: None,
                     InterviewPlanJob.error: None,
+                    InterviewPlanJob.progress_text: None,
                     InterviewPlanJob.updated_at: now,
                 },
                 synchronize_session=False,
@@ -312,8 +321,38 @@ def run_interview_plan_job(job_id: str) -> None:
     finally:
         db.close()
 
+    stream_parts: list[str] = []
+    stream_chars = 0
+    flushed_chars = 0
+    last_flush = 0.0
+
     def progress(stage: str) -> None:
-        _set_job_fields(job_id, stage=stage, updated_at=datetime.now())
+        fields: dict[str, Any] = {"stage": stage, "updated_at": datetime.now()}
+        # 刚进入生成阶段先清空上一轮/上一步的预览，留空等首个 token 到达
+        if stage in (STAGE_WEB_SEARCH, STAGE_BANK, STAGE_GENERATING):
+            fields["progress_text"] = None
+        _set_job_fields(job_id, **fields)
+
+    def on_delta(piece: str) -> None:
+        nonlocal stream_chars, flushed_chars, last_flush
+        if not piece:
+            return
+        stream_parts.append(piece)
+        stream_chars += len(piece)
+        now_m = time.monotonic()
+        if (
+            last_flush
+            and now_m - last_flush < INTERVIEW_JOB_PROGRESS_FLUSH_SECONDS
+            and stream_chars - flushed_chars < INTERVIEW_JOB_PROGRESS_FLUSH_CHARS
+        ):
+            return
+        # 直接在增量回调里写库：worker 是同步进程，延迟 <2s，可接受
+        preview = "".join(stream_parts)
+        if len(preview) > INTERVIEW_JOB_PROGRESS_MAX_CHARS:
+            preview = preview[-INTERVIEW_JOB_PROGRESS_MAX_CHARS:]
+        _set_job_fields(job_id, progress_text=preview, updated_at=datetime.now())
+        last_flush = now_m
+        flushed_chars = stream_chars
 
     try:
         if kind == "jd":
@@ -323,6 +362,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 salary=str(payload.get("salary") or ""),
                 extra=str(payload.get("extra") or ""),
                 progress=progress,
+                on_delta=on_delta,
             )
         elif kind == "plan":
             result = generate_plan(
@@ -334,6 +374,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 duration_minutes=int(payload.get("duration_minutes") or 60),
                 styles=list(payload.get("styles") or []),
                 progress=progress,
+                on_delta=on_delta,
             )
         else:
             raise RuntimeError(f"未知的面试任务类型 kind={kind}")
@@ -348,6 +389,7 @@ def run_interview_plan_job(job_id: str) -> None:
         stage=STAGE_DONE,
         result=result,
         error=None,
+        progress_text=None,
         finished_at=now,
         updated_at=now,
     )
@@ -369,6 +411,7 @@ def _handle_job_failure(job_id: str, attempts: int, exc: Exception) -> None:
             status="queued",
             stage=STAGE_RETRY_WAIT,
             error=message,
+            progress_text=None,
             finished_at=None,
             rq_job_id=None,
             updated_at=datetime.now(),
@@ -403,6 +446,7 @@ def _fail_job_and_refund(job_id: str, message: str) -> None:
         job.status = "failed"
         job.stage = STAGE_FAILED
         job.error = message
+        job.progress_text = None
         job.finished_at = now
         job.updated_at = now
         if job.quota_used and not job.quota_refunded:

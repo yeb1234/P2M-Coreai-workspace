@@ -47,6 +47,8 @@ export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD
   createdAt: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /** 本地模型流式生成中的累计原始输出（完成/失败/重试后清空）。 */
+  progressText?: string;
   result: TResult | null;
   /** 仅提交接口返回：命中了同用户同类型的活跃任务，没有重复扣额度。 */
   deduped?: boolean;

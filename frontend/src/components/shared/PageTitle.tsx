@@ -10,8 +10,8 @@ interface PageTitleProps {
 
 export const PageTitle: React.FC<PageTitleProps> = React.memo(({ title, subtitle, icon, action, dev }) => {
   return (
-    <div className="page-title mb-5 flex flex-col gap-3 border-b border-[color-mix(in_srgb,var(--border-light)_72%,transparent)] pb-4 pt-1 sm:flex-row sm:items-center sm:justify-between md:pt-0">
-      <div className="flex min-w-0 items-center gap-3.5">
+    <div className="page-title mb-5 flex flex-col gap-3 border-b border-[color-mix(in_srgb,var(--border-light)_72%,transparent)] pb-4 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between md:pt-0">
+      <div className="page-title-main flex min-w-0 items-center gap-3.5">
         {icon && (
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border border-[color-mix(in_srgb,var(--accent)_16%,var(--border-light))] bg-[var(--accent-bg)] text-[var(--accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
             {icon}
@@ -36,7 +36,7 @@ export const PageTitle: React.FC<PageTitleProps> = React.memo(({ title, subtitle
           )}
         </div>
       </div>
-      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+      {action && <div className="page-title-action flex min-w-0 max-w-full items-center gap-2">{action}</div>}
     </div>
   );
 });

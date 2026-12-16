@@ -136,6 +136,13 @@ def test_worker_success_runs_progress_and_persists_result(job_env, monkeypatch):
         stages.append("bank")
         kwargs["progress"]("generating")
         stages.append("generating")
+        # 流式增量回调：首个片段立即写库，前端轮询能先看到原始输出
+        kwargs["on_delta"]('{"title": "120')
+        with Session() as db:
+            preview_row = db.query(InterviewPlanJob).filter_by(id=job_id).one()
+            assert preview_row.progress_text == '{"title": "120'
+            assert jobs.job_to_dict(preview_row)["progressText"] == '{"title": "120'
+        kwargs["on_delta"](' 分钟 Agent 面试计划"}')
         assert kwargs["duration_minutes"] == 120
         return {
             "title": "120 分钟 Agent 面试计划",
@@ -165,6 +172,9 @@ def test_worker_success_runs_progress_and_persists_result(job_env, monkeypatch):
     assert data["result"]["title"] == "120 分钟 Agent 面试计划"
     assert data["result"]["quota"] == {"used": 1, "limit": 50}
     assert data["stage"] == "done"
+    # 完成后清空流式预览，避免把中间 JSON 一直挂在任务接口上
+    assert row.progress_text is None
+    assert data["progressText"] == ""
 
     # 已完成的任任务重复投递会被原子抢单拦截，不会重跑
     jobs.run_interview_plan_job(holder["id"])

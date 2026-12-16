@@ -29,7 +29,7 @@ backend/
     services/        70 个服务模块（检索 / 转录 / 记忆 / Agent / 面试 / 管理）
     agents/          chat_agent、plan_agent、tools
     core/            CSRF、异常处理、观测等中间件
-  alembic/           迁移版本（10 个 revision，链见「数据与迁移」）
+  alembic/           迁移版本（11 个 revision，链见「数据与迁移」）
   tests/             31 个测试文件
   scripts/           回填 / 建块 / 去重 / 迁移 / 回归脚本
 ```
@@ -73,13 +73,13 @@ backend/
 - worker 启动命令：`python -m app.worker`。compose 里起两个容器：`worker`（消费 `ai_jobs` / `background`）与 `interview-worker`（`WORKER_QUEUES=interview_plan`、`WORKER_SECONDARY=1`、`WORKER_NAME=interview-worker`、`WORKER_FORCE_REGISTER=1`、`LOG_FILE_NAME=interview-worker`），避免几小时转写堵住面试任务。
 - 任务状态：AI 任务 `queued / running / cancelling / completed / failed / cancelled`；面试计划任务 `queued / running / done / failed`，阶段 `queued → starting → web_search → bank → generating`（可进 `retry_wait`）。
 - 重启续跑：启动时 `requeue_interrupted_ai_jobs` 把中断任务重投；运行期列表接口触发 `reconcile_stuck_ai_jobs` 自愈（扫 `queued` + `running`，以 RQ 真实状态为准）。面试计划任务启动时做一次恢复，运行期每 20s 对账（锁 `ivplan:reconcile:lock`）。
-- 面试任务硬约束：`INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60`、结果 / 失败缓存 TTL 300s / 600s；最终失败只退一次额度（`quota_refunded`）。机制细节见 `docs/background-tasks.md`，参数预算见 `docs/config-tuning-playbook.md`。
+- 面试任务硬约束：`INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=40*60`、结果 / 失败缓存 TTL 300s / 600s；本地流式生成的实时进度落库在 `progress_text`（1.5s / 240 字符节流，尾部 24000 字符）；最终失败只退一次额度（`quota_refunded`）。机制细节见 `docs/background-tasks.md`，参数预算见 `docs/config-tuning-playbook.md`。
 
 ## 数据与迁移
 
 - 主库 PostgreSQL 17 + pgvector，连接串 `DATABASE_URL`（psycopg3）。
 - 迁移机制并存，不能写成「已全部迁到 Alembic」：
-  - Alembic 10 个 revision（当前 head `b2c3d4e5f6a7`，面试安排与复盘表；完整链条见 `docs/migrations.md`）。
+  - Alembic 11 个 revision（当前 head `c3d4e5f6a7b8`，面试任务 `progress_text` 实时进度列；完整链条见 `docs/migrations.md`）。
   - 同时保留 legacy `app/migrations.py` 与 `database.ensure_runtime_schema()`（`create_all` + `ALTER IF NOT EXISTS`）兜底补齐缺表 / 缺列。
   - 加表 / 加列的流程见根目录 `docs/migrations.md`。
 - 向量：halfvec(1024) HNSW；检索单元为 `content_chunks` 语义块；旧的 `segment_embeddings` 碎片表已移除。

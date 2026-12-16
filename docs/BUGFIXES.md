@@ -116,6 +116,10 @@
 
 ### 2026-12-16
 
+- **[P1] 120 分钟面试计划放大超时后仍约 300 秒报 `502 - fetch failed`，且生成时看不到输出** —— 本地 Strata 模型下，即便把 P2 超时调到 900s，120 分钟 / 20 题仍在约 300s 失败。
+  根因有两层：① Strata 网关的 Node/undici 非流式 fetch 约 300s 超时，引擎约 301s 仅生成 ~4777 tokens 即被取消；② LangChain 1.8.10 的 `ChatOpenAI` 在构造时显式传了 `streaming=False`，`BaseChatModel._streaming_disabled` 会让 `model.stream()` 静默退化回非流式 `invoke()`，所以请求仍未走流式，依旧被网关掐断。
+  修法：`_invoke_plan` / `_invoke_jd` 对本地通道显式传 `streaming=provider == "local"`，`_local_stream_text` 用 `model.stream()` 收增量；新增 `interview_plan_jobs.progress_text`（迁移 `c3d4e5f6a7b8`）按 1.5s / 240 字符落库由前端轮询预览；计划本地超时 1800s / 预算 1830s、JD 1200s / 1230s、队列 job timeout 40 分钟。真实 120 分钟 / 20 题 304.1s 完成，4.9s 见首段增量，跨过 300s 无 502。
+
 - **[P1] 120 分钟模拟面试计划在本地模型下必超时** —— 页面报 `面试计划生成服务暂时不可用：local: Request timed out.`，20 题（约 120 分钟）在本地 Qwen4 下生成到一半被掐断。
   根因：本地通道默认 `timeout_s=180`、业务侧 `timeout_s=220`、`max_tokens=3400` 对 20 题长 JSON 输出不够，且重试总耗时没有预算概念。
   修法：`llm.py` 增加测试阶段下限 `LOCAL_TEST_TIMEOUT_FLOOR_S=300`，本地通道取 `max(显式值, local_timeout_s, 300)`；`local_timeout_s` 默认与生产库值调到 600；`interview_plan.py` 本地计划 900s / 预算 930s、JD 600s / 预算 630s；`_plan_max_tokens()` 按题量算（20 题=10200，上限 12000）；前端 / nginx 超时同步对齐。实测 120 分钟计划 296s 完成 19 题。`dda9ec7`
@@ -313,6 +317,10 @@
 ## P2 一般
 
 ### 2026-12-16
+
+- **[P2] 右侧助手展开挤窄内容区时，面试页标题被压成竖排单字** —— 1706px 窗口同时打开左侧导航与右侧「灵境小助手」后，主区仅约 930px；`PageTitle` 标题/副标题被压成最左一列逐字换行，操作按钮横占一行，首屏英雄区被推出屏幕。
+  根因：共享 `PageTitle` 外层 `sm:flex-row` 未允许换行；左侧标题容器没有 `flex-1` 最小基准宽度，右侧 action 包裹 `shrink-0`；`InterviewPage.css` 的 `.iv-title-actions` 虽有 `flex-wrap`，但父级不收缩且媒体查询只看 viewport，不感知右侧面板挤压。
+  修法：`PageTitle.tsx` 外层加 `sm:flex-wrap`，标题区在 `>=640px` 设 `flex: 1 1 320px`，操作区去掉 `shrink-0` 改为 `min-w-0 max-w-full`；全局 CSS 与 `.iv-title-actions` 允许换行对齐。实测右侧助手展开标题可读、按钮换行。
 
 - **[P2] 填 20–30K 但 AI 生成 JD 仍写 10–20K** —— 用户把薪资改到 20–30K，生成结果标题与薪资仍是「10–20K 初级/中级」。
   根因：JD prompt 写死了「10–20K」岗位级别约束，没有按用户输入动态校准。

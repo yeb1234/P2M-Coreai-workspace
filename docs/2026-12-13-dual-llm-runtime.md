@@ -245,3 +245,4 @@ Windows 宿主连不到 compose 里的 Postgres（5432 未映射），在宿主�
 - **实测**：20 分钟 3 题队列任务 66s 完成；120 分钟（约 20 题）在本地 `qwen4-35b-a3b-compact` 下 **296s 完成 19 题**，刷新页面后自动恢复并最终自动渲染，无 timeout。
 - **自动化基线**：后端 **180 passed，2 skipped**；前端 **59 文件 / 451 用例通过**；`npm run build` 通过。
 - **文档入口**：详细经历见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节；参数清单与调优原则见 `docs/config-tuning-playbook.md`；任务机制见 `docs/background-tasks.md`。
+- **同日再更新（v7.3.1）**：本地计划超时提升到 1800s / 预算 1830s、JD 1200s / 1230s、队列 timeout 40 分钟；本地通道构造模型显式 `streaming=True` 修复 LangChain `.stream()` 退化回 `invoke()`，新增 `progress_text` 实时进度（迁移 `c3d4e5f6a7b8`）；真实 120 分钟 / 20 题 304.1s 完成，前端基线 60 文件 / 455 用例、后端 184 passed / 2 skipped。详见 `docs/2026-12-16-interview-plan-ai.md` 第十二节。
