@@ -579,6 +579,10 @@
   font-size: 11px;
   color: var(--text-muted);
 }
+.ip-loading p.ip-loading-queue-note {
+  color: #1d6fb8;
+  line-height: 1.6;
+}
 
 /* ── 淡蓝计划面板 ── */
 .ip-plan {

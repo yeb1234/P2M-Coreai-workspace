@@ -32,14 +32,40 @@ export async function parseResumeFile(file: File): Promise<ParsedResumeUpload> {
   });
 }
 
-/** 生成 JD：后端先走百炼 WebSearch MCP，再交给当前 LLM。 */
-export async function generateInterviewJD(input: {
+export type InterviewPlanJobKind = 'plan' | 'jd';
+export type InterviewPlanJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+
+/** 面试计划 / JD 生成后台任务：刷新页面后靠 id 或 latest 接口按用户恢复。 */
+export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD> {
+  id: string;
+  kind: InterviewPlanJobKind;
+  status: InterviewPlanJobStatus;
+  /** queued / starting / web_search / bank / generating / retry_wait / done / failed */
+  stage: string;
+  error: string;
+  attempts: number;
+  createdAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  result: TResult | null;
+  /** 仅提交接口返回：命中了同用户同类型的活跃任务，没有重复扣额度。 */
+  deduped?: boolean;
+}
+
+export function isInterviewPlanJobActive(
+  job: Pick<InterviewPlanJob, 'status'> | null | undefined,
+): boolean {
+  return job?.status === 'queued' || job?.status === 'running';
+}
+
+/** 提交 JD 生成任务：后端入队后立即返回 job，耗时生成在 interview-worker 里跑。 */
+export async function submitInterviewJDJob(input: {
   company: string;
   role: string;
   salary: string;
   extra?: string;
-}): Promise<GeneratedInterviewJD> {
-  return apiFetch<GeneratedInterviewJD>('/api/interview/plan/jd', {
+}): Promise<InterviewPlanJob<GeneratedInterviewJD>> {
+  return apiFetch<InterviewPlanJob<GeneratedInterviewJD>>('/api/interview/plan/jd', {
     method: 'POST',
     body: JSON.stringify({
       company: input.company,
@@ -47,13 +73,13 @@ export async function generateInterviewJD(input: {
       salary: input.salary,
       extra: input.extra ?? '',
     }),
-    // 测试阶段本地模型放宽等待：后端 JD 生成可到 600s，前端多留余量
-    timeoutMs: 720000,
+    // 只负责入队（真正的生成最多 10 分钟在后台），60s 足够覆盖建任务与投递
+    timeoutMs: 60000,
   });
 }
 
-/** 生成模拟面试计划：第一阶段固定调用联网搜索 MCP。 */
-export async function generateInterviewPlan(input: {
+/** 提交模拟面试计划任务：后端入队后立即返回 job，刷新页面不会把任务冲散。 */
+export async function submitInterviewPlanJob(input: {
   company: string;
   role: string;
   salary: string;
@@ -61,8 +87,8 @@ export async function generateInterviewPlan(input: {
   resume: string;
   durationMinutes: number;
   styles: InterviewPlanStyle[];
-}): Promise<InterviewPlan> {
-  return apiFetch<InterviewPlan>('/api/interview/plan/generate', {
+}): Promise<InterviewPlanJob<InterviewPlan>> {
+  return apiFetch<InterviewPlanJob<InterviewPlan>>('/api/interview/plan/generate', {
     method: 'POST',
     body: JSON.stringify({
       company: input.company,
@@ -73,9 +99,28 @@ export async function generateInterviewPlan(input: {
       duration_minutes: input.durationMinutes,
       styles: input.styles,
     }),
-    // 120 分钟计划约 20 题，本地模型可能要生成 10 分钟以上；后端 900s + 联网检索
-    timeoutMs: 1200000,
+    timeoutMs: 60000,
   });
+}
+
+/** 轮询单个任务状态。必须关闭 GET 短缓存，否则 2.5s 内会拿到旧状态。 */
+export async function fetchInterviewPlanJob<T = InterviewPlan | GeneratedInterviewJD>(
+  jobId: string,
+): Promise<InterviewPlanJob<T>> {
+  return apiFetch<InterviewPlanJob<T>>(`/api/interview/plan/jobs/${encodeURIComponent(jobId)}`, {
+    cacheTtlMs: 0,
+    timeoutMs: 30000,
+  });
+}
+
+/** 当前登录用户在该类型下最新的任务，用于页面刷新/重开后恢复进度或结果。 */
+export async function fetchLatestInterviewPlanJob<T = InterviewPlan | GeneratedInterviewJD>(
+  kind: InterviewPlanJobKind,
+): Promise<{ job: InterviewPlanJob<T> | null }> {
+  return apiFetch<{ job: InterviewPlanJob<T> | null }>(
+    `/api/interview/plan/jobs/latest?kind=${encodeURIComponent(kind)}`,
+    { cacheTtlMs: 0, timeoutMs: 30000 },
+  );
 }
 
 export async function evaluateInterviewAnswer(input: {

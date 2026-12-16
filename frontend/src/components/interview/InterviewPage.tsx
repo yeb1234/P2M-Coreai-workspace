@@ -54,7 +54,19 @@ const InterviewPlanTab = React.lazy(() =>
 
 type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'plan' | 'books' | 'knowledge';
 
+const TAB_KEYS: TabKey[] = ['all', 'project', 'handwrite', 'mock', 'plan', 'books', 'knowledge'];
+
 const STORAGE_KEY = 'p2.interview.progress.v1';
+const TAB_STORAGE_KEY = 'p2.interview.tab.v1';
+
+/** 刷新后回到上次停留的标签页（按账号隔离存储），避免生成中刷新被弹回常规题。 */
+function readLocalTab(): TabKey {
+  try {
+    const raw = userScopedStorage.getItem(TAB_STORAGE_KEY);
+    if (raw && (TAB_KEYS as string[]).includes(raw)) return raw as TabKey;
+  } catch { /* ignore */ }
+  return 'all';
+}
 
 const emptyState = (questionId: string): InterviewState => ({
   questionId,
@@ -86,7 +98,7 @@ function verdictLabel(score: number | null): string {
 }
 
 export const InterviewPage: React.FC = () => {
-  const [tab, setTab] = useState<TabKey>('all');
+  const [tab, setTab] = useState<TabKey>(readLocalTab);
   const [progress, setProgress] = useState<Record<string, InterviewState>>(readLocalProgress);
   const [stats, setStats] = useState<InterviewStats | null>(null);
   const [attempts, setAttempts] = useState<InterviewAttempt[]>([]);
@@ -112,6 +124,12 @@ export const InterviewPage: React.FC = () => {
       (tab === 'books' && bookTarget ? bookQuestion : null),
     [selectedQuestion, assistantQuestion, tab, mockQuestion, bookTarget, bookQuestion],
   );
+
+  useEffect(() => {
+    try {
+      userScopedStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch { /* ignore */ }
+  }, [tab]);
 
   useEffect(() => {
     let alive = true;

@@ -18,7 +18,7 @@ import logging
 import re
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from app.services.interview_library import question_count, select_plan_bank_references
 from app.services.llm import (
@@ -697,17 +697,29 @@ def _invoke_jd(provider: str, prompt: str) -> tuple[str, str]:
     return jd, config.model
 
 
+def _notify_progress(progress: Callable[[str], None] | None, stage: str) -> None:
+    """给后台任务的阶段回调：todo/上报失败都不能影响生成本身。"""
+    if progress is None:
+        return
+    try:
+        progress(stage)
+    except Exception:  # noqa: BLE001
+        logger.warning("面试计划进度回调失败 stage=%s", stage, exc_info=True)
+
+
 def generate_jd(
     *,
     company: str = "",
     role: str,
     salary: str = "",
     extra: str = "",
+    progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     role = _clean_str(role, 80)
     salary = _clean_str(salary, 40)
     if len(role) < 2:
         raise InterviewPlanError("请先填写目标岗位名称")
+    _notify_progress(progress, "web_search")
     web_result = search_for_job(company, role, salary)
     prompt = _jd_prompt(
         _clean_str(company, 80),
@@ -716,6 +728,7 @@ def generate_jd(
         _clean_str(extra, 500),
         format_sources_block(web_result.get("sources") or []),
     )
+    _notify_progress(progress, "generating")
     started = time.perf_counter()
     errors: list[str] = []
     for provider in fallback_order():
@@ -792,6 +805,7 @@ def generate_plan(
     resume: str,
     duration_minutes: int = 60,
     styles: list[str] | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     role = _clean_str(role, 80)
     jd = _clean_str(jd, MAX_JD_CHARS)
@@ -807,8 +821,10 @@ def generate_plan(
     target_question_count = estimate_question_count(duration, keys)
 
     # 第一阶段：先联网检索岗位资料（百炼 WebSearch MCP）
+    _notify_progress(progress, "web_search")
     web_result = search_for_job(company, role, salary)
     # 同时从本应用的个人题库里检索高匹配题，作为参考题源（同源功能联动）。
+    _notify_progress(progress, "bank")
     try:
         bank_refs = select_plan_bank_references(
             jd=jd,
@@ -822,6 +838,7 @@ def generate_plan(
         bank_refs = []
     started = time.perf_counter()
     errors: list[str] = []
+    _notify_progress(progress, "generating")
     for provider in fallback_order():
         compact = provider == "local"
         prompt = _plan_prompt(

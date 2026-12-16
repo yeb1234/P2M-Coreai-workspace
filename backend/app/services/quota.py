@@ -109,9 +109,17 @@ def search_quota_for(role: str | None) -> DailyQuota:
     return DailyQuota("search", settings.quota_search_daily * _admin_multiplier(role))
 
 
+AI_DAILY_QUOTA_NAME = "ai_daily"
+
+
 def ai_daily_quota_for(role: str | None) -> DailyQuota:
     """今日 AI 便签按天限额，避免一个用户反复点按钮烧 LLM。"""
-    return DailyQuota("ai_daily", settings.quota_ai_daily * _admin_multiplier(role))
+    return DailyQuota(AI_DAILY_QUOTA_NAME, settings.quota_ai_daily * _admin_multiplier(role))
+
+
+def refund_ai_daily_quota(user_id: int, cost: int = 1) -> None:
+    """后台任务失败时退还一次每日 AI 额度（worker 进程里没有用户角色也能退）。"""
+    DailyQuota(AI_DAILY_QUOTA_NAME, 1).refund(user_id, cost)
 
 
 def quota_exceeded_detail(used: int, limit: int, what: str) -> str:

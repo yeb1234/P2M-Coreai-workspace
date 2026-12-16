@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookMarked,
@@ -36,7 +36,15 @@ import {
   DEFAULT_RESUME_VERSION_LABEL,
   isLegacyDefaultResume,
 } from '../../data/interview/planDefaults';
-import { generateInterviewJD, generateInterviewPlan, parseResumeFile } from '../../lib/interviewApi';
+import {
+  fetchInterviewPlanJob,
+  fetchLatestInterviewPlanJob,
+  isInterviewPlanJobActive,
+  parseResumeFile,
+  submitInterviewJDJob,
+  submitInterviewPlanJob,
+  type InterviewPlanJob,
+} from '../../lib/interviewApi';
 import {
   DEFAULT_PLAN_STYLES,
   PLAN_STYLE_OPTIONS,
@@ -55,6 +63,41 @@ const STORAGE_KEY = 'p2.interview.plan.v1';
 const DURATION_OPTIONS = [30, 45, 60, 90, 120];
 const RESUME_ACCEPT = '.md,.markdown,.txt,.docx,.pdf';
 const RESUME_MAX_BYTES = 5 * 1024 * 1024;
+const PLAN_JOB_POLL_MS = 2000;
+const PLAN_JOB_POLL_RETRY_MS = 3000;
+const PLAN_JOB_MAX_POLL_FAILURES = 5;
+
+/** 后台任务阶段 → 页面步骤条下标（0/1/2） */
+const PLAN_STAGE_STEP: Record<string, number> = {
+  queued: 0,
+  starting: 0,
+  web_search: 0,
+  bank: 1,
+  generating: 2,
+  retry_wait: 0,
+};
+const JD_STAGE_STEP: Record<string, number> = {
+  queued: 0,
+  starting: 0,
+  web_search: 0,
+  generating: 1,
+  retry_wait: 0,
+};
+const PLAN_STAGE_LABEL: Record<string, string> = {
+  queued: '已进入队列，等待后台面试计划 worker 接单',
+  starting: '后台 worker 已接单，准备开始生成',
+  web_search: '① 联网检索岗位资料',
+  bank: '② 检索个人题库参考题',
+  generating: '③ 本地 LLM 正在生成结构化题目（120 分钟约 20 题通常需要 4~10 分钟）',
+  retry_wait: '上一次尝试失败，已自动重新排队重试',
+};
+const JD_STAGE_LABEL: Record<string, string> = {
+  queued: '已进入队列，等待后台面试计划 worker 接单',
+  starting: '后台 worker 已接单，准备开始生成',
+  web_search: '① 联网检索岗位职责与技能要求',
+  generating: '② 本地 LLM 正在生成 Markdown JD',
+  retry_wait: '上一次尝试失败，已自动重新排队重试',
+};
 
 interface SavedPlanState {
   company: string;
@@ -67,6 +110,9 @@ interface SavedPlanState {
   styles: InterviewPlanStyle[];
   plan: InterviewPlan | null;
   jdMeta: GeneratedInterviewJD | null;
+  /** 最近一次提交/恢复的后台任务 id（按用户隔离存 localStorage，用于刷新后判断是否已应用过） */
+  planJobId: string | null;
+  jdJobId: string | null;
 }
 
 function defaultState(): SavedPlanState {
@@ -81,6 +127,8 @@ function defaultState(): SavedPlanState {
     styles: [...DEFAULT_PLAN_STYLES],
     plan: null,
     jdMeta: null,
+    planJobId: null,
+    jdJobId: null,
   };
 }
 
@@ -112,6 +160,8 @@ function readSavedState(): SavedPlanState {
           ? parsed.plan
           : null,
       jdMeta: parsed.jdMeta && typeof parsed.jdMeta === 'object' ? parsed.jdMeta : null,
+      planJobId: typeof parsed.planJobId === 'string' ? parsed.planJobId : null,
+      jdJobId: typeof parsed.jdJobId === 'string' ? parsed.jdJobId : null,
     };
   } catch {
     return fallback;
@@ -147,14 +197,21 @@ export const InterviewPlanTab: React.FC = () => {
   const [plan, setPlan] = useState<InterviewPlan | null>(initial.plan);
   const [jdMeta, setJdMeta] = useState<GeneratedInterviewJD | null>(initial.jdMeta);
 
-  const [generatingJd, setGeneratingJd] = useState(false);
-  const [generatingPlan, setGeneratingPlan] = useState(false);
+  const [planJob, setPlanJob] = useState<InterviewPlanJob<InterviewPlan> | null>(null);
+  const [jdJob, setJdJob] = useState<InterviewPlanJob<GeneratedInterviewJD> | null>(null);
+  const [planJobId, setPlanJobId] = useState<string | null>(initial.planJobId);
+  const [jdJobId, setJdJobId] = useState<string | null>(initial.jdJobId);
   const [parsingResume, setParsingResume] = useState(false);
   const resumeFileRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [loadingStep, setLoadingStep] = useState(0);
   const [previewHtml, setPreviewHtml] = useState('');
+
+  // 生成中状态完全由后台任务驱动：刷新后从任务接口恢复，不再靠组件内存里的布尔值。
+  const generatingPlan = isInterviewPlanJobActive(planJob);
+  const generatingJd = isInterviewPlanJobActive(jdJob);
+  const activePlanJobId = generatingPlan && planJob ? planJob.id : null;
+  const activeJdJobId = generatingJd && jdJob ? jdJob.id : null;
 
   const estimatedCount = useMemo(
     () => estimatePlanQuestionCount(durationMinutes, styles),
@@ -192,24 +249,186 @@ export const InterviewPlanTab: React.FC = () => {
           styles,
           plan,
           jdMeta,
+          planJobId,
+          jdJobId,
         } satisfies SavedPlanState),
       );
     } catch {
       // 存储配额满或隐私模式下忽略：不影响本次生成与导出。
     }
-  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, plan, jdMeta]);
+  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, plan, jdMeta, planJobId, jdJobId]);
 
-  useEffect(() => {
-    if (!generatingJd && !generatingPlan) {
-      setLoadingStep(0);
-      return undefined;
+  const applyPlanJob = useCallback((job: InterviewPlanJob<InterviewPlan>) => {
+    setPlanJob(job);
+    if (job.status === 'done') {
+      const result = job.result;
+      if (result && Array.isArray(result.questions) && result.questions.length > 0) {
+        setPlan(result);
+        setError('');
+        setNotice(
+          result.webSearch?.used
+            ? `面试计划已生成：联网搜索 MCP 提供了 ${result.sources.length} 条来源，共 ${result.questions.length} 道题。`
+            : `面试计划已生成，但本次联网检索未返回来源，请留意核对时效性信息。`,
+        );
+        window.setTimeout(() => {
+          document.getElementById('ip-plan-result')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      } else {
+        setError('任务已完成，但没有返回有效的面试计划，请重新生成。');
+      }
+    } else if (job.status === 'failed' || job.status === 'cancelled') {
+      setError(job.error || '面试计划生成失败，请稍后重试。');
     }
-    setLoadingStep(0);
-    const timer = window.setInterval(() => {
-      setLoadingStep((step) => Math.min(step + 1, 2));
-    }, 4500);
-    return () => window.clearInterval(timer);
-  }, [generatingJd, generatingPlan]);
+  }, []);
+
+  const applyJdJob = useCallback((job: InterviewPlanJob<GeneratedInterviewJD>) => {
+    setJdJob(job);
+    if (job.status === 'done') {
+      const result = job.result;
+      if (result && typeof result.jd === 'string' && result.jd.trim()) {
+        setJd(result.jd);
+        setJdMeta(result);
+        setError('');
+        const count = result.sources?.length ?? 0;
+        setNotice(
+          result.webSearch?.used
+            ? `JD 已生成：先通过 ${result.webSearch.provider || '联网搜索 MCP'} 检索到 ${count} 条岗位资料，再结合资料生成。`
+            : `JD 已生成，但联网检索没有返回来源${result.webSearch?.error ? `（${result.webSearch.error}）` : ''}，建议人工核对。`,
+        );
+      } else {
+        setError('任务已完成，但没有返回有效的 JD，请重新生成。');
+      }
+    } else if (job.status === 'failed' || job.status === 'cancelled') {
+      setError(job.error || 'JD 生成失败，请稍后重试。');
+    }
+  }, []);
+
+  // 页面加载/刷新时按当前登录用户恢复后台任务：进行中就继续轮询，刚完成就补回结果。
+  useEffect(() => {
+    let cancelled = false;
+    const saved = initialRef.current;
+
+    const recoverPlan = async () => {
+      try {
+        const { job } = await fetchLatestInterviewPlanJob<InterviewPlan>('plan');
+        if (cancelled || !job) return;
+        if (isInterviewPlanJobActive(job)) {
+          setPlanJob(job);
+          setPlanJobId(job.id);
+          setError('');
+          setNotice('');
+          return;
+        }
+        if (job.status === 'done' && job.result) {
+          const alreadyShown = job.id === (saved?.planJobId ?? null) && Boolean(saved?.plan);
+          if (!alreadyShown) {
+            applyPlanJob(job);
+            setPlanJobId(job.id);
+          }
+        } else if (job.status === 'failed' && job.id === (saved?.planJobId ?? null)) {
+          setError(job.error || '上次的面试计划生成失败，请重新生成。');
+        }
+      } catch {
+        // 恢复失败不阻塞页面：任务本身仍在后台，重新点生成会命中同一个活跃任务。
+      }
+    };
+
+    const recoverJd = async () => {
+      try {
+        const { job } = await fetchLatestInterviewPlanJob<GeneratedInterviewJD>('jd');
+        if (cancelled || !job) return;
+        if (isInterviewPlanJobActive(job)) {
+          setJdJob(job);
+          setJdJobId(job.id);
+          setError('');
+          setNotice('');
+          return;
+        }
+        if (job.status === 'done' && job.result) {
+          const alreadyShown = job.id === (saved?.jdJobId ?? null) && Boolean(saved?.jdMeta);
+          if (!alreadyShown) {
+            applyJdJob(job);
+            setJdJobId(job.id);
+          }
+        } else if (job.status === 'failed' && job.id === (saved?.jdJobId ?? null)) {
+          setError(job.error || '上次的 JD 生成失败，请重新生成。');
+        }
+      } catch {
+        // 同上：静默失败，用户可手动重新提交
+      }
+    };
+
+    void recoverPlan();
+    void recoverJd();
+    return () => { cancelled = true; };
+  }, [applyPlanJob, applyJdJob]);
+
+  // 轮询面试计划任务，直到 done / failed / cancelled。卸载或任务结束即停。
+  useEffect(() => {
+    if (!activePlanJobId) return undefined;
+    let stopped = false;
+    let timer: number | undefined;
+    let failures = 0;
+    const tick = async () => {
+      try {
+        const job = await fetchInterviewPlanJob<InterviewPlan>(activePlanJobId);
+        if (stopped) return;
+        failures = 0;
+        applyPlanJob(job);
+        if (isInterviewPlanJobActive(job)) {
+          timer = window.setTimeout(() => { void tick(); }, PLAN_JOB_POLL_MS);
+        }
+      } catch {
+        if (stopped) return;
+        failures += 1;
+        if (failures >= PLAN_JOB_MAX_POLL_FAILURES) {
+          // 任务仍在后台跑；清掉本地生成态让按钮可点，用户再点会命中同一个活跃任务。
+          setPlanJob(null);
+          setError('查询后台任务进度失败：任务仍会在后台继续，重新点「生成模拟面试计划」或刷新页面即可恢复。');
+          return;
+        }
+        timer = window.setTimeout(() => { void tick(); }, PLAN_JOB_POLL_RETRY_MS);
+      }
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activePlanJobId, applyPlanJob]);
+
+  // 轮询 JD 生成任务（同一套后台队列机制）。
+  useEffect(() => {
+    if (!activeJdJobId) return undefined;
+    let stopped = false;
+    let timer: number | undefined;
+    let failures = 0;
+    const tick = async () => {
+      try {
+        const job = await fetchInterviewPlanJob<GeneratedInterviewJD>(activeJdJobId);
+        if (stopped) return;
+        failures = 0;
+        applyJdJob(job);
+        if (isInterviewPlanJobActive(job)) {
+          timer = window.setTimeout(() => { void tick(); }, PLAN_JOB_POLL_MS);
+        }
+      } catch {
+        if (stopped) return;
+        failures += 1;
+        if (failures >= PLAN_JOB_MAX_POLL_FAILURES) {
+          setJdJob(null);
+          setError('查询后台任务进度失败：任务仍会在后台继续，重新点「AI 生成 JD」或刷新页面即可恢复。');
+          return;
+        }
+        timer = window.setTimeout(() => { void tick(); }, PLAN_JOB_POLL_RETRY_MS);
+      }
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeJdJobId, applyJdJob]);
 
   const toggleStyle = (key: InterviewPlanStyle) => {
     setStyles((prev) => {
@@ -229,26 +448,20 @@ export const InterviewPlanTab: React.FC = () => {
     }
     setError('');
     setNotice('');
-    setGeneratingJd(true);
     try {
-      const result = await generateInterviewJD({
+      const job = await submitInterviewJDJob({
         company: company.trim(),
         role: role.trim(),
         salary: salary.trim(),
         extra: extra.trim(),
       });
-      setJd(result.jd);
-      setJdMeta(result);
-      const count = result.sources?.length ?? 0;
-      setNotice(
-        result.webSearch?.used
-          ? `JD 已生成：先通过 ${result.webSearch.provider || '联网搜索 MCP'} 检索到 ${count} 条岗位资料，再结合资料生成。`
-          : `JD 已生成，但联网检索没有返回来源${result.webSearch?.error ? `（${result.webSearch.error}）` : ''}，建议人工核对。`,
-      );
+      setJdJob(job);
+      setJdJobId(job.id);
+      if (job.deduped && isInterviewPlanJobActive(job)) {
+        setNotice('检测到你有正在生成的 JD 任务，已直接恢复该任务进度（不会重复扣额度）。');
+      }
     } catch (err) {
       setError(errText(err, 'JD 生成失败，请稍后重试。'));
-    } finally {
-      setGeneratingJd(false);
     }
   };
 
@@ -267,9 +480,8 @@ export const InterviewPlanTab: React.FC = () => {
     }
     setError('');
     setNotice('');
-    setGeneratingPlan(true);
     try {
-      const result = await generateInterviewPlan({
+      const job = await submitInterviewPlanJob({
         company: company.trim(),
         role: role.trim(),
         salary: salary.trim(),
@@ -278,19 +490,13 @@ export const InterviewPlanTab: React.FC = () => {
         durationMinutes,
         styles: normalizePlanStyles(styles),
       });
-      setPlan(result);
-      setNotice(
-        result.webSearch?.used
-          ? `面试计划已生成：联网搜索 MCP 提供了 ${result.sources.length} 条来源，共 ${result.questions.length} 道题。`
-          : `面试计划已生成，但本次联网检索未返回来源，请留意核对时效性信息。`,
-      );
-      window.setTimeout(() => {
-        document.getElementById('ip-plan-result')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
+      setPlanJob(job);
+      setPlanJobId(job.id);
+      if (job.deduped && isInterviewPlanJobActive(job)) {
+        setNotice('检测到你有正在生成的面试计划任务，已直接恢复该任务进度（不会重复扣额度）。');
+      }
     } catch (err) {
       setError(errText(err, '面试计划生成失败，请稍后重试。'));
-    } finally {
-      setGeneratingPlan(false);
     }
   };
 
@@ -374,6 +580,14 @@ export const InterviewPlanTab: React.FC = () => {
         '① 调用联网搜索 MCP（阿里云百炼 WebSearch）检索岗位职责与技能要求',
         '② 结合检索资料生成 Markdown JD',
       ];
+  const activeStage = generatingPlan ? (planJob?.stage ?? 'queued') : (jdJob?.stage ?? 'queued');
+  const activeStageStep = generatingPlan
+    ? (PLAN_STAGE_STEP[activeStage] ?? 0)
+    : (JD_STAGE_STEP[activeStage] ?? 0);
+  const activeStageLabel = generatingPlan
+    ? (PLAN_STAGE_LABEL[activeStage] ?? activeStage)
+    : (JD_STAGE_LABEL[activeStage] ?? activeStage);
+  const activeJobShortId = ((generatingPlan ? planJob?.id : jdJob?.id) ?? '').slice(0, 8);
   const bankRefs = plan?.bankReferences ?? [];
   const bankCited = plan?.bankCitedCount ?? plan?.questions.filter((q) => q.bankQuestionId).length ?? 0;
 
@@ -660,16 +874,18 @@ export const InterviewPlanTab: React.FC = () => {
             <h3>{generatingPlan ? '正在编排你的模拟面试计划' : '正在联网检索并生成 JD'}</h3>
             <ul>
               {loadingSteps.map((step, index) => {
-                const state = index < loadingStep ? 'is-done' : index === loadingStep ? 'is-active' : '';
+                const state = index < activeStageStep ? 'is-done' : index === activeStageStep ? 'is-active' : '';
                 return (
                   <li key={step} className={state}>
-                    <span className="ip-step-dot">{index < loadingStep ? '✓' : index + 1}</span>
+                    <span className="ip-step-dot">{index < activeStageStep ? '✓' : index + 1}</span>
                     {step}
                   </li>
                 );
               })}
             </ul>
-            <p>本地 Qwen4 生成较长 JSON 可能需要几十秒，请勿关闭页面。</p>
+            <p className="ip-loading-queue-note">
+              后台队列任务 {activeJobShortId} · {activeStageLabel}。任务由独立 worker 执行，刷新或关闭页面不会丢，回来会自动恢复进度。
+            </p>
           </div>
         </section>
       )}

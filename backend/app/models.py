@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -727,6 +728,63 @@ class InterviewQuestionReport(Base):
     status = Column(String, nullable=False, default="open", index=True)
     created_at = Column(DateTime, default=datetime.now, index=True)
     resolved_at = Column(DateTime, nullable=True)
+
+
+class InterviewPlanJob(Base):
+    """模拟面试计划 / JD 生成任务（后台队列）。
+
+    以前这两个接口是同步等本地 LLM（120 分钟计划要 4~10 分钟），
+    用户一刷新浏览器连接就断，结果直接丢，额度还白扣。
+    现在改成「提交即返回 job → worker 消费 → 前端轮询」：
+
+      queued → running → done
+                   ↓ 失败且还有重试次数
+                queued（retry_wait）
+                   ↓ 次数用尽
+                failed（退配额）
+
+    区分用户：user_id 是必填归属，查询/去重都带 user_id；同用户同 kind
+    只允许一个 queued/running 任务（部分唯一索引兜底并发重复提交）。
+    """
+
+    __tablename__ = "interview_plan_jobs"
+    __table_args__ = (
+        Index("ix_interview_plan_jobs_user_kind_created", "user_id", "kind", "created_at"),
+        Index("ix_interview_plan_jobs_user_status", "user_id", "status"),
+        Index("ix_interview_plan_jobs_status", "status"),
+        # 同一用户同一类任务最多一个活跃任务；PostgreSQL 与 SQLite 都支持部分索引。
+        Index(
+            "uq_interview_plan_jobs_active",
+            "user_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+            sqlite_where=text("status IN ('queued', 'running')"),
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # plan（面试计划生成） / jd（AI 生成 JD）
+    kind = Column(String(16), nullable=False, default="plan")
+    # queued / running / done / failed / cancelled
+    status = Column(String(16), nullable=False, default="queued")
+    # 粗粒度阶段：queued / starting / web_search / bank / generating / retry_wait / done / failed
+    stage = Column(String(24), nullable=False, default="queued")
+    payload = Column(JsonColumn, nullable=False, default=dict)
+    result = Column(JsonColumn, nullable=True)
+    error = Column(Text, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    # 提交时扣的每日 AI 配额，失败时按 quota_refunded 只退一次
+    quota_used = Column(Integer, nullable=True)
+    quota_limit = Column(Integer, nullable=True)
+    quota_refunded = Column(Boolean, nullable=False, default=False)
+    # 最近一次投递到 RQ 的 job id，供运行期对账判断任务是否还活着
+    rq_job_id = Column(String(120), nullable=True)
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
 # ─────────────────────────────────────────────────────────────

@@ -27,7 +27,13 @@ from app.models import InterviewAttempt, InterviewCardState, InterviewQuestionRe
 from app.services import interview_library
 from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
-from app.services.interview_plan import InterviewPlanError, generate_jd, generate_plan
+from app.services.interview_plan_jobs import (
+    InterviewJobQuotaError,
+    get_job_for_user,
+    job_to_dict,
+    latest_job_for_user,
+    submit_interview_job,
+)
 from app.services.resume_parser import (
     MAX_RESUME_UPLOAD_BYTES,
     ResumeParseError,
@@ -325,69 +331,101 @@ async def parse_interview_resume(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/plan/jd")
+def _submit_interview_job_or_raise(
+    db: Session,
+    *,
+    user: User,
+    kind: str,
+    payload: dict,
+) -> dict:
+    """提交面试后台任务；把额度不足转 429、建任务异常转 503。
+
+    真正耗时的 LLM 生成在 interview-worker 里跑，这里只负责扣额度、落库、
+    投递 RQ 并立刻返回 job。刷新/关闭页面后前端可按用户查回任务进度与结果。
+    """
+    try:
+        job, deduped = submit_interview_job(db, user=user, kind=kind, payload=payload)
+    except InterviewJobQuotaError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("创建面试后台任务失败 user=%s kind=%s", user.id, kind)
+        raise HTTPException(status_code=503, detail="后台任务队列暂时不可用，请稍后重试") from exc
+    body = job_to_dict(job)
+    body["deduped"] = deduped
+    return body
+
+
+@router.post("/plan/jd", status_code=202)
 def generate_interview_jd(
     payload: GenerateJDIn,
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """根据公司/岗位/薪资生成 JD：第一步先调用百炼 WebSearch MCP 检索资料。"""
+    """提交 JD 生成任务：先入队，再由 interview-worker 联网检索 + 调 LLM。"""
     allowed, _ = ai_daily_limiter.hit(f"user:{user.id}")
     if not allowed:
         raise HTTPException(status_code=429, detail="请求太频繁，缓一分钟再试")
-    quota = ai_daily_quota_for(user.role)
-    ok, used, limit = quota.consume(user.id)
-    if not ok:
-        raise HTTPException(status_code=429, detail=quota_exceeded_detail(used, limit, "面试 JD 生成"))
-    try:
-        result = generate_jd(
-            company=payload.company,
-            role=payload.role,
-            salary=payload.salary,
-            extra=payload.extra,
-        )
-    except InterviewPlanError as exc:
-        quota.refund(user.id)
-        logger.warning("JD 生成失败 user=%s: %s", user.id, exc)
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        quota.refund(user.id)
-        logger.exception("JD 生成异常 user=%s", user.id)
-        raise HTTPException(status_code=502, detail="JD 生成服务异常，请稍后重试") from exc
-    return {**result, "quota": {"used": used, "limit": limit}}
+    return _submit_interview_job_or_raise(
+        db,
+        user=user,
+        kind="jd",
+        payload={
+            "company": payload.company,
+            "role": payload.role,
+            "salary": payload.salary,
+            "extra": payload.extra,
+        },
+    )
 
 
-@router.post("/plan/generate")
+@router.post("/plan/generate", status_code=202)
 def generate_interview_plan_endpoint(
     payload: GeneratePlanIn,
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """生成模拟面试计划：必须先联网检索岗位资料，再由 LLM 输出结构化计划。"""
+    """提交模拟面试计划任务：返回 job，耗时的联网检索 + LLM 排题在后台 worker 跑。"""
     allowed, _ = ai_daily_limiter.hit(f"user:{user.id}")
     if not allowed:
         raise HTTPException(status_code=429, detail="请求太频繁，缓一分钟再试")
-    quota = ai_daily_quota_for(user.role)
-    ok, used, limit = quota.consume(user.id)
-    if not ok:
-        raise HTTPException(status_code=429, detail=quota_exceeded_detail(used, limit, "模拟面试计划"))
-    try:
-        result = generate_plan(
-            company=payload.company,
-            role=payload.role,
-            salary=payload.salary,
-            jd=payload.jd,
-            resume=payload.resume,
-            duration_minutes=payload.duration_minutes,
-            styles=payload.styles,
-        )
-    except InterviewPlanError as exc:
-        quota.refund(user.id)
-        logger.warning("面试计划生成失败 user=%s: %s", user.id, exc)
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        quota.refund(user.id)
-        logger.exception("面试计划生成异常 user=%s", user.id)
-        raise HTTPException(status_code=502, detail="面试计划生成服务异常，请稍后重试") from exc
-    return {**result, "quota": {"used": used, "limit": limit}}
+    return _submit_interview_job_or_raise(
+        db,
+        user=user,
+        kind="plan",
+        payload={
+            "company": payload.company,
+            "role": payload.role,
+            "salary": payload.salary,
+            "jd": payload.jd,
+            "resume": payload.resume,
+            "duration_minutes": payload.duration_minutes,
+            "styles": list(payload.styles),
+        },
+    )
+
+
+@router.get("/plan/jobs/latest")
+def latest_interview_job(
+    kind: str = Query(default="plan", pattern="^(plan|jd)$"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户在该类型下最新的任务；刷新页面后靠它恢复进度/结果。"""
+    job = latest_job_for_user(db, user.id, kind)
+    return {"job": job_to_dict(job) if job is not None else None}
+
+
+@router.get("/plan/jobs/{job_id}")
+def get_interview_job(
+    job_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """轮询单个任务状态；任务必须属于当前登录用户，别人的 id 一律当作不存在。"""
+    job = get_job_for_user(db, user.id, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="任务不存在或无权查看")
+    return job_to_dict(job)
 
 
 @router.get("/kb-baseline")

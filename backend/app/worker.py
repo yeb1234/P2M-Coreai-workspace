@@ -14,7 +14,17 @@ from app.services.admin_ai_queue import sync_db_queue_to_rq
 from app.services.ai_jobs import requeue_interrupted_ai_jobs
 from app.services.background_tasks import reconcile_background_tasks, requeue_stale_tasks
 from app.services.background_handlers import register_all as _register_bg_handlers
-from app.services.rq_client import ai_jobs_queue, background_queue, get_redis_connection, summary_jobs_queue
+from app.services.interview_plan_jobs import (
+    reconcile_interview_plan_jobs,
+    requeue_stale_interview_jobs,
+)
+from app.services.rq_client import (
+    ai_jobs_queue,
+    background_queue,
+    get_redis_connection,
+    interview_plan_queue,
+    summary_jobs_queue,
+)
 from rq.worker import DequeueStrategy, SimpleWorker
 
 logger = logging.getLogger(__name__)
@@ -180,6 +190,49 @@ def _start_background_reconciler(redis_conn, interval: int = 30) -> None:
     ).start()
 
 
+def _start_interview_reconciler(redis_conn, interval: int = 20) -> None:
+    """常驻校对 interview_plan_jobs，自动补投 RQ 里已经丢掉的面试任务。
+
+    只有消费 interview_plan 的 worker 才会启动；Redis 锁保证多实例时
+    同一时间只有一个进程在补投。
+    """
+    token = f"{os.getpid()}:{uuid.uuid4().hex}"
+    lock_key = "ivplan:reconcile:lock"
+
+    def loop() -> None:
+        while _running:
+            try:
+                acquired = bool(
+                    redis_conn.set(lock_key, token, nx=True, ex=interval * 2)
+                )
+                if acquired:
+                    try:
+                        result = reconcile_interview_plan_jobs()
+                        if result.get("requeued") or result.get("failed"):
+                            logger.warning(
+                                "interview_plan 自动补投 %d 条，置失败 %d 条（检查 %d，仍活着 %d）",
+                                result.get("requeued", 0),
+                                result.get("failed", 0),
+                                result.get("checked", 0),
+                                result.get("alive", 0),
+                            )
+                    finally:
+                        try:
+                            if redis_conn.get(lock_key) == token.encode():
+                                redis_conn.delete(lock_key)
+                        except Exception:
+                            pass
+            except Exception:
+                logger.exception("interview_plan 自动校对循环异常")
+            time.sleep(interval)
+
+    threading.Thread(
+        target=loop,
+        name="interview-plan-reconciler",
+        daemon=True,
+    ).start()
+
+
 def main() -> None:
     # worker 之前完全没配日志，跑的全是 RQ 的纯文本。
     # 而它是转写/建块这些长任务待的地方，恰恰最需要结构化日志。
@@ -228,6 +281,7 @@ def main() -> None:
     queue = ai_jobs_queue()
     bg_queue = background_queue()
     summary_queue = summary_jobs_queue()
+    iv_queue = interview_plan_queue()
 
     # Clean stale worker registrations so this new process can register
     _clean_dead_workers(redis_conn)
@@ -248,6 +302,8 @@ def main() -> None:
         queues = [summary_queue]
     elif queues_mode == "summary_jobs,background":
         queues = [summary_queue, bg_queue]
+    elif queues_mode == "interview_plan":
+        queues = [iv_queue]
     else:
         queues = [queue, bg_queue]
 
@@ -283,6 +339,16 @@ def main() -> None:
     # 不依赖重启：vector-worker 被 kill 后留下的 queued 任务会被自动补投。
     if any(q.name == bg_queue.name for q in queues):
         _start_background_reconciler(redis_conn, interval=30)
+
+    # 面试计划专用 worker：只有真正消费 interview_plan 的进程才做启动恢复，
+    # 避免转写 worker 重启时把另一个正在跑面试任务的 worker 误判成崩溃。
+    # 恢复逻辑假设单实例 interview-worker；多实例时需要改成按 worker 名区分。
+    if any(q.name == iv_queue.name for q in queues):
+        try:
+            requeue_stale_interview_jobs()
+        except Exception:
+            logger.exception("interview_plan 启动恢复失败，继续消费队列")
+        _start_interview_reconciler(redis_conn, interval=20)
 
     # On Windows RQ uses SimpleWorker which runs jobs in the same process.
     # When a job is force-killed the worker process itself dies; the user

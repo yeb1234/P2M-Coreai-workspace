@@ -492,12 +492,33 @@ services:
       - ../backend/app/services/ai_job_tasks.py:/app/app/services/ai_job_tasks.py:ro
       - ../backend/app/services/rq_client.py:/app/app/services/rq_client.py:ro
       - ../backend/app/services/background_tasks.py:/app/app/services/background_tasks.py:ro
+      - ../backend/app/services/interview_plan_jobs.py:/app/app/services/interview_plan_jobs.py:ro
+      - ../backend/app/services/interview_plan.py:/app/app/services/interview_plan.py:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # 镜像自带的 HEALTHCHECK 探的是 8000 端口（uvicorn）——
     # worker 不提供 HTTP，继承下来会一直 unhealthy，必须关掉。
     healthcheck:
       disable: true
+
+  # ─────────────────────────────────────────────────────────────
+  # 面试计划 / JD 生成专用队列消费者
+  #
+  # 和转写 worker 共用镜像与挂载，只换消费队列（WORKER_QUEUES=interview_plan）。
+  # 单独拆出来是为了互不堵车：转写任务可能跑几小时，面试计划等本地 LLM
+  # 的 3~15 分钟不能被它堵在后面；反过来也不占转写队列。
+  # 任务状态源在 interview_plan_jobs 表（按 user_id 隔离），Redis 只是管道。
+  # ─────────────────────────────────────────────────────────────
+  interview-worker:
+    extends:
+      service: worker
+    environment:
+      WORKER_QUEUES: interview_plan
+      # 只消费面试队列：跳过转写启动恢复，避免和主 worker 抢同一套恢复流程
+      WORKER_SECONDARY: "1"
+      WORKER_NAME: interview-worker
+      WORKER_FORCE_REGISTER: "1"
+      LOG_FILE_NAME: interview-worker
 
   frontend:
     # 本机开发：直接挂宿主机 dist，省掉「改完前端要重建镜像」这一环。

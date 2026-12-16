@@ -56,6 +56,7 @@ _redis_conn: redis.Redis | None = None
 _ai_jobs_queue: Queue | None = None
 _summary_jobs_queue: Queue | None = None
 _background_queue: Queue | None = None
+_interview_plan_queue: Queue | None = None
 
 
 def get_redis_connection() -> redis.Redis:
@@ -123,3 +124,19 @@ def background_queue() -> Queue:
     if _background_queue is None:
         _background_queue = Queue(p2_key("queue:background"), connection=get_redis_connection())
     return _background_queue
+
+
+def interview_plan_queue() -> Queue:
+    """面试计划 / JD 生成专用队列。
+
+    单独一条队列 + 独立 interview-worker（docker-compose 里的
+    interview-worker 服务）：转写任务可能跑几小时，不能把等本地 LLM
+    的面试计划堵在它后面；反过来面试计划的 3~15 分钟等待也不该占着
+    转写队列。Redis 只是管道，真实状态在 interview_plan_jobs 表里。
+    """
+    global _interview_plan_queue
+    if _interview_plan_queue is None:
+        _interview_plan_queue = Queue(
+            p2_key("queue:interview_plan"), connection=get_redis_connection()
+        )
+    return _interview_plan_queue

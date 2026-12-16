@@ -1,0 +1,325 @@
+"""面试计划 / JD 后台任务队列回归。
+
+覆盖：
+- 提交按用户隔离、同用户同类型去重、额度只扣一次；
+- worker 成功写结果（含阶段回调）、失败重试、最终失败只退一次配额；
+- 启动恢复把崩溃的 running 重置为 queued，把重试耗尽的标失败并退配额；
+- 路由层刷新恢复接口（latest / jobs/{id}）严格按登录用户过滤。
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.routers.interview as interview_router
+from app.auth import get_current_user
+from app.database import Base, get_db
+from app.models import InterviewPlanJob, User
+from app.services import interview_plan_jobs as jobs
+
+
+class FakeQuota:
+    """内存配额：只记录谁扣过、谁退过，够验证去重与失败退款。"""
+
+    def __init__(self, limit: int = 50):
+        self.limit = limit
+        self.consumed: list[int] = []
+        self.refunded: list[int] = []
+
+    def consume(self, user_id: int, cost: int = 1):
+        self.consumed.append(int(user_id))
+        return True, len(self.consumed), self.limit
+
+    def refund(self, user_id: int, cost: int = 1):
+        self.refunded.append(int(user_id))
+
+
+@pytest.fixture()
+def job_env(monkeypatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    with Session() as db:
+        db.add_all(
+            [
+                User(id=1, username="job-u1", password_hash="x", role="member"),
+                User(id=2, username="job-u2", password_hash="x", role="member"),
+            ]
+        )
+        db.commit()
+
+    quota = FakeQuota()
+    pushes: list[str] = []
+    refunds: list[int] = []
+
+    monkeypatch.setattr(jobs, "SessionLocal", Session)
+    monkeypatch.setattr(jobs, "ai_daily_quota_for", lambda role: quota)
+    monkeypatch.setattr(jobs, "refund_ai_daily_quota", lambda user_id, cost=1: refunds.append(int(user_id)))
+    monkeypatch.setattr(jobs, "_push_interview_job", lambda job_id: pushes.append(job_id) or True)
+    yield SimpleNamespace(Session=Session, quota=quota, pushes=pushes, refunds=refunds)
+
+
+def _user(user_id: int):
+    return SimpleNamespace(id=user_id, role="member", username=f"u{user_id}")
+
+
+def test_submit_dedupes_same_user_kind_and_isolates_users(job_env):
+    Session = job_env.Session
+    quota = job_env.quota
+    pushes = job_env.pushes
+    with Session() as db:
+        job1, deduped = jobs.submit_interview_job(
+            db, user=_user(1), kind="plan", payload={"role": "AI Agent 开发工程师"}
+        )
+        assert deduped is False
+        assert job1.status == "queued" and job1.stage == "queued"
+        assert job1.user_id == 1 and job1.kind == "plan"
+
+        again, deduped2 = jobs.submit_interview_job(
+            db, user=_user(1), kind="plan", payload={"role": "AI Agent 开发工程师"}
+        )
+        assert deduped2 is True
+        assert again.id == job1.id
+        assert quota.consumed == [1]
+        assert pushes == [job1.id]
+
+        # 不同用户各自独立：用户 2 的活跃任务不会被用户 1 的挡住
+        other, deduped3 = jobs.submit_interview_job(
+            db, user=_user(2), kind="plan", payload={"role": "AI Agent 开发工程师"}
+        )
+        assert deduped3 is False and other.id != job1.id and other.user_id == 2
+        assert quota.consumed == [1, 2]
+
+        # 同用户的另一类任务（jd）互不阻塞
+        jd_job, deduped4 = jobs.submit_interview_job(
+            db, user=_user(1), kind="jd", payload={"role": "AI Agent 开发工程师"}
+        )
+        assert deduped4 is False and jd_job.kind == "jd"
+        assert quota.consumed == [1, 2, 1]
+
+
+def test_submit_quota_exceeded_does_not_create_job(job_env, monkeypatch):
+    Session = job_env.Session
+    monkeypatch.setattr(job_env.quota, "consume", lambda user_id, cost=1: (False, 9, 9))
+    with Session() as db:
+        with pytest.raises(jobs.InterviewJobQuotaError, match="额度用完"):
+            jobs.submit_interview_job(db, user=_user(1), kind="plan", payload={})
+        assert db.query(InterviewPlanJob).count() == 0
+    assert job_env.pushes == []
+
+
+def test_worker_success_runs_progress_and_persists_result(job_env, monkeypatch):
+    Session = job_env.Session
+    stages: list[str] = []
+    holder: dict[str, str] = {}
+
+    def fake_generate_plan(**kwargs):
+        job_id = holder["id"]
+        with Session() as db:
+            assert db.query(InterviewPlanJob).filter_by(id=job_id).one().stage == "starting"
+        kwargs["progress"]("web_search")
+        stages.append("web_search")
+        with Session() as db:
+            assert db.query(InterviewPlanJob).filter_by(id=job_id).one().stage == "web_search"
+        kwargs["progress"]("bank")
+        stages.append("bank")
+        kwargs["progress"]("generating")
+        stages.append("generating")
+        assert kwargs["duration_minutes"] == 120
+        return {
+            "title": "120 分钟 Agent 面试计划",
+            "questions": [{"question": "讲讲 P2 的任务队列"}],
+            "provider": "local",
+        }
+
+    monkeypatch.setattr(jobs, "generate_plan", fake_generate_plan)
+    with Session() as db:
+        job, _ = jobs.submit_interview_job(
+            db,
+            user=_user(1),
+            kind="plan",
+            payload={"role": "AI Agent 开发工程师", "duration_minutes": 120},
+        )
+        holder["id"] = job.id
+
+    jobs.run_interview_plan_job(holder["id"])
+
+    with Session() as db:
+        row = db.query(InterviewPlanJob).filter_by(id=holder["id"]).one()
+        data = jobs.job_to_dict(row)
+    assert row.status == "done" and row.stage == "done"
+    assert row.attempts == 1 and row.started_at is not None and row.finished_at is not None
+    assert row.error is None
+    assert stages == ["web_search", "bank", "generating"]
+    assert data["result"]["title"] == "120 分钟 Agent 面试计划"
+    assert data["result"]["quota"] == {"used": 1, "limit": 50}
+    assert data["stage"] == "done"
+
+    # 已完成的任任务重复投递会被原子抢单拦截，不会重跑
+    jobs.run_interview_plan_job(holder["id"])
+    with Session() as db:
+        assert db.query(InterviewPlanJob).filter_by(id=holder["id"]).one().attempts == 1
+
+
+def test_worker_retries_then_fails_and_refunds_once(job_env, monkeypatch):
+    Session = job_env.Session
+    pushes = job_env.pushes
+    refunds = job_env.refunds
+
+    def boom(**kwargs):
+        raise RuntimeError("local: Request timed out.")
+
+    monkeypatch.setattr(jobs, "generate_plan", boom)
+    with Session() as db:
+        job, _ = jobs.submit_interview_job(db, user=_user(1), kind="plan", payload={})
+        job_id = job.id
+    assert pushes == [job_id]
+
+    jobs.run_interview_plan_job(job_id)
+    with Session() as db:
+        row = db.query(InterviewPlanJob).filter_by(id=job_id).one()
+        assert row.status == "queued" and row.stage == "retry_wait"
+        assert row.attempts == 1 and row.finished_at is None
+        assert "Request timed out" in (row.error or "")
+    # 失败且还有重试次数：重新投递一次
+    assert pushes == [job_id, job_id]
+    assert refunds == []
+
+    jobs.run_interview_plan_job(job_id)
+    with Session() as db:
+        row = db.query(InterviewPlanJob).filter_by(id=job_id).one()
+        data = jobs.job_to_dict(row)
+    assert row.status == "failed" and row.stage == "failed"
+    assert row.attempts == 2 and row.quota_refunded is True
+    assert row.finished_at is not None
+    assert data["result"] is None and "Request timed out" in data["error"]
+    assert refunds == [1]
+
+    # 再调用一次失败收口，也不会重复退额度
+    jobs._fail_job_and_refund(job_id, "again")
+    assert refunds == [1]
+
+
+def test_requeue_stale_resets_running_and_fails_exhausted(job_env, monkeypatch):
+    Session = job_env.Session
+    pushes = job_env.pushes
+    refunds = job_env.refunds
+    monkeypatch.setattr(jobs, "_acquire_recovery_lock", lambda: "test-token")
+    monkeypatch.setattr(jobs, "_release_recovery_lock", lambda token: None)
+
+    with Session() as db:
+        db.add_all(
+            [
+                InterviewPlanJob(
+                    id="crash-1",
+                    user_id=1,
+                    kind="plan",
+                    status="running",
+                    stage="generating",
+                    payload={},
+                    attempts=1,
+                    quota_used=1,
+                    quota_limit=50,
+                    quota_refunded=False,
+                ),
+                InterviewPlanJob(
+                    id="exhausted-1",
+                    user_id=2,
+                    kind="plan",
+                    status="running",
+                    stage="generating",
+                    payload={},
+                    attempts=2,
+                    quota_used=1,
+                    quota_limit=50,
+                    quota_refunded=False,
+                ),
+            ]
+        )
+        db.commit()
+
+    result = jobs.requeue_stale_interview_jobs()
+    assert result == {"skipped": 0, "requeued": 1, "failed": 1}
+    assert pushes == ["crash-1"]
+    assert refunds == [2]
+    with Session() as db:
+        crashed = db.query(InterviewPlanJob).filter_by(id="crash-1").one()
+        assert crashed.status == "queued" and crashed.stage == "queued"
+        assert crashed.started_at is None
+        exhausted = db.query(InterviewPlanJob).filter_by(id="exhausted-1").one()
+        assert exhausted.status == "failed" and exhausted.quota_refunded is True
+        assert exhausted.finished_at is not None
+
+
+def test_routes_scope_jobs_by_user_and_support_latest(job_env, monkeypatch):
+    Session = job_env.Session
+    current = {"user": _user(1)}
+
+    app = FastAPI()
+    app.include_router(interview_router.router)
+    app.dependency_overrides[get_current_user] = lambda: current["user"]
+
+    def _override_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _override_db
+    monkeypatch.setattr(interview_router.ai_daily_limiter, "hit", lambda key: (True, 0))
+    client = TestClient(app)
+
+    payload = {
+        "company": "示例公司",
+        "role": "AI Agent 开发工程师",
+        "salary": "20-30K",
+        "jd": "负责企业级 AI Agent 落地，要求熟悉 Python、FastAPI、RAG 与任务队列。",
+        "resume": "5 年海外项目经验，做过 FastAPI + Redis 后台任务队列和本地 LLM 推理链路。",
+        "duration_minutes": 120,
+        "styles": ["scenario", "project"],
+    }
+
+    resp = client.post("/api/interview/plan/generate", json=payload)
+    assert resp.status_code == 202
+    job = resp.json()
+    assert job["kind"] == "plan" and job["status"] == "queued"
+    assert job["stage"] == "queued" and job["result"] is None
+    assert job["deduped"] is False
+    job_id = job["id"]
+
+    # 同用户双击/刷新后再次提交：返回同一个活跃任务，不重复扣额度
+    resp2 = client.post("/api/interview/plan/generate", json=payload)
+    assert resp2.status_code == 202
+    assert resp2.json()["id"] == job_id
+    assert resp2.json()["deduped"] is True
+    assert job_env.quota.consumed == [1]
+
+    # 本人可查单任务与最新任务
+    assert client.get(f"/api/interview/plan/jobs/{job_id}").json()["id"] == job_id
+    latest = client.get("/api/interview/plan/jobs/latest?kind=plan").json()
+    assert latest["job"]["id"] == job_id
+    assert client.get("/api/interview/plan/jobs/latest?kind=jd").json() == {"job": None}
+
+    # 换用户 2：看不到用户 1 的任务，最新任务也是空的，自己能提交自己的
+    current["user"] = _user(2)
+    assert client.get(f"/api/interview/plan/jobs/{job_id}").status_code == 404
+    assert client.get("/api/interview/plan/jobs/latest?kind=plan").json() == {"job": None}
+    resp3 = client.post("/api/interview/plan/generate", json=payload)
+    assert resp3.status_code == 202
+    assert resp3.json()["id"] != job_id
+    assert resp3.json()["deduped"] is False
+
+    # 参数校验：kind 只接受 plan / jd
+    assert client.get("/api/interview/plan/jobs/latest?kind=video").status_code == 422
