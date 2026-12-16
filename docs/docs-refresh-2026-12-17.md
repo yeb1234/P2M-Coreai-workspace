@@ -1,6 +1,6 @@
 # 2026-12-17 文档同步记录（模型快捷选型、退避策略与检索限流）
 
-> 状态：现行（2026-12-17）。对应工程提交 `e344afb`（聊天/面试出题快捷模型选型与外部模型预设）、`aa59ca7`（SiliconFlow embedding/rerank 共享限流退避与用量估算），以及本轮纯文档同步。
+> 状态：现行（2026-12-17；晚间追加 7800XT 全量实测与 `local_first` 参数记录，见第 6 节）。对应工程提交 `e344afb`（聊天/面试出题快捷模型选型与外部模型预设）、`aa59ca7`（SiliconFlow embedding/rerank 共享限流退避与用量估算），以及本轮纯文档同步。
 
 ## 做了什么
 
@@ -31,7 +31,7 @@
 ## 口径依据
 
 - 代码：`backend/app/services/llm.py`、`chat_agent.py`、`interview_plan.py`、`interview_ai.py`、`note_ai.py`、`routers/assistant.py`、`upstream_rate_limit.py`、`embeddings.py`、`rerank_client.py`、`interview_generation_cache.py`。
-- 生产库 2026-12-17 实测（隐藏密钥）：`local_timeout_s=600`、`local_max_attempts=2`、`external_timeout_s=120`、`external_max_attempts=3`、退避 `1.0→8.0s`、`llm_usage_policy=local_only`、外部模型 `deepseek-v4.1-flash-1017`、本地 `qwen4-35b-a3b-compact`。
+- 生产库 2026-12-17 早间实测（隐藏密钥）：`local_timeout_s=600`、`local_max_attempts=2`、`external_timeout_s=120`、`external_max_attempts=3`、退避 `1.0→8.0s`、`llm_usage_policy=local_only`、外部模型 `deepseek-v4.1-flash-1017`、本地 `qwen4-35b-a3b-compact`（晚间策略已切 `local_first`，见第 6 节）。
 - 数据量：`videos=14369`、`content_chunks=98473`、`subtitle_segments=5664806`；`content_chunks` 缺向量 0；总字符 55,733,853，平均约 566 字/块。
 - 测试：2026-12-17 `backend/tests/test_upstream_rate_limit.py` 14 例通过；模型选型定向验证后端 49 passed / 前端 22 passed（前序记录）；最近全量基线为 2026-12-16 v7.6.1 后端 191 passed / 2 skipped、前端 61 文件 / 463 用例；本轮未重跑全量。
 
@@ -40,3 +40,8 @@
 - `docs/interview/demo-prep*.html` 与 `docs/demo/*` 产品演示页保留原冻结内容，未逐条改历史数字；面试引用以 `docs/interview/01–04` 新版增补与 `docs/2026-12-17-model-backoff-strategy.md` 为准。
 - 历史验收报告（12-13 / 12-16）正文保留原叙述，只在文头与末尾加「后续变化」注记，不改写历史结果。
 - `note_ai.extract_note_actions` 未走统一 `call_with_retry`；LLM 指数退避无 jitter；`ProviderThrottle` 共享冷却单次 10s 与 429 计算上限 30s 仍是两层独立参数；这些均在新总章第 8 节如实列出。
+
+## 6. 晚间追加（2026-12-17）
+
+- 新增 [2026-12-17-local-llm-full-test-7800xt.md](2026-12-17-local-llm-full-test-7800xt.md)：记录 v7.6.1 / `bab276a`、RX 7800 XT 驱动与本地/外部模型实测、全量测试（后端 228 passed / 2 skipped、前端 61 文件 / 469 用例）、真实双向兜底验证、已保存 `local_first` 参数与参数版本 `7800XT本地优先外部兜底-2026-12-17-v7.6.1`（id `aec4a760`）。
+- 同步更新 `docs/README.md`、`docs/2026-17-model-backoff-strategy.md`、`backend/README.md`、`docs/config-tuning-playbook.md`、`docs/testing-workflow.md`、`docs/2026-12-13-dual-llm-runtime.md`、`docs/2026-12-16-local-llm-presets-report.md`、`docs/interview/01–04` 与 `docs/interview/index.html` 的当前策略和测试基线。

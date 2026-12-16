@@ -1,6 +1,6 @@
 # P2 模型退避策略（LLM 通道 + Embedding / Reranker 上游限流）
 
-> 状态：现行专项说明（最后校对 2026-12-17）。
+> 状态：现行专项说明（最后校对 2026-12-17）。2026-12-17 晚生产库策略已从 `local_only` 切为 `local_first`（本地优先、外部兜底），全量测试与兜底实测见 [2026-12-17-local-llm-full-test-7800xt.md](2026-12-17-local-llm-full-test-7800xt.md)。
 > 本文只讲“模型调用失败、变慢、被上游限流时，P2 怎么等、怎么重试、怎么降级”。所有参数取自当前代码默认值与生产库 `assistant_runtime_settings`（2026-12-17 实测），上游限流口径与官方来源另见 [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md)。
 
 ## 1. 当前模型通道一览
@@ -88,10 +88,10 @@ flowchart LR
 
 | 策略 | 顺序 | 适用 |
 | --- | --- | --- |
-| `local_only` | `[local]` | 当前生产库实测值（2026-12-17），只走本地 |
+| `local_only` | `[local]` | 断网演示 / 全量测试（12-16 版本 `df6b8b05` 仍保留） |
 | `external_only` | `[external]` | 只走外部，避免本地抢占 |
-| `local_first` | `[local, external]` | 本地失败后再用外部（费用敏感场景慎用） |
-| `external_first` | `[external, local]` | 历史默认，外部限流/断网时落本地 |
+| `local_first` | `[local, external]` | **当前生产库值（2026-12-17 晚设定）**：本地失败后再用外部，外部调用按量计费 |
+| `external_first` | `[external, local]` | 质量/速度优先；外部限流/断网时落本地（本轮已验证反向兜底） |
 
 - 设置页里选 `auto` 时按系统策略走 `fallback_order`；**快捷选型里显式点“本地 LLM”或“外部 LLM”时严格单通道，不跨通道切换**，避免用户以为在调本地却偷偷计费外部。
 - 跨通道降级会返回 `CallMeta`：`provider / degraded / degraded_from / attempts / elapsed_ms / last_error / errors / degraded_notice`，前端据此展示“已切换到 xx 通道”提示。
@@ -161,7 +161,7 @@ flowchart LR
 | --- | --- | --- |
 | 本地/外部 LLM 地址、模型、密钥 | `app_settings.assistant_runtime_settings`（设置页 → 灵境小助手） | 本地 `qwen4-35b-a3b-compact` @ Strata 47832；外部 `deepseek-v4.1-flash-1017` @ 端砚 |
 | LLM 超时 / 尝试次数 / 退避基数与上限 | 同上（`local_*` / `external_*` 字段） | 本地 600s / 2 / 1.0→8.0s；外部 120s / 3 / 1.0→8.0s |
-| LLM 跨通道策略 | 同上 `llm_usage_policy` | 生产库实测 `local_only` |
+| LLM 跨通道策略 | 同上 `llm_usage_policy` | 生产库实测 `local_first`（12-17 晚；12-16 `local_only` 版本仍保留） |
 | LLM 429 退避计算上限 | `llm.py` 常量 `RATE_LIMIT_MAX_WAIT_S` | 30s（写入 provider 共享冷却时再受单次 10s 上限约束） |
 | Embedding 限流 | `.env` / compose 环境变量 `EMBEDDING_*` | 300 RPM / 150k TPM / 5 次 / 1→30s / 120s |
 | Reranker 限流 | `.env` / compose 环境变量 `RERANK_*` | 300 RPM / 100k TPM / 4 次 / 1→20s / 12s |
@@ -181,6 +181,6 @@ flowchart LR
 1. LLM 指数退避无 jitter，多并发同时遇到 5xx 时可能同步重试；目前外部通道有 0.3s 最小间隔且大部分调用来自单用户任务，暂未引入抖动。后续可加 ±20% jitter。
 2. LLM 429 计算等待上限 30s，但 `ProviderThrottle.block_for` 单次冷却上限 10s；这是两层独立参数，如果以后希望“严格等满 30s”，需要同步改 `_max_sleep_s` 而不是只看 `call_with_retry`。
 3. `note_ai.extract_note_actions` 没有走统一 `call_with_retry`，是无重试的单次跨 provider 尝试；如果后续笔记动作抽取变关键路径，应统一进来。
-4. 当前生产策略 `local_only` 时，本地模型挂了不会自动切外部；这是费用/断网控制选择，不是遗漏。
+4. 当前生产策略 `local_first`（2026-12-17 晚设定）：本地模型挂了会自动切外部并带费用提示；如果做断网演示，可在设置页/参数版本切回 `local_only`（版本 `df6b8b05`）。显式快捷选型仍严格单通道，不跨通道。
 5. 上游限流参数是客户端软上限，不是硬 SLA；官方文档说明 SiliconFlow 限流可能动态调整，遇到新口径应改 `EMBEDDING_*` / `RERANK_*` 环境变量并回看 [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md)。
 6. 切换 `Qwen3-Embedding-8B` 属于向量模型迁移，不能当普通配置热切换；需要重新生成全部 98,473 条 chunk 向量并同步 4096 维 schema。

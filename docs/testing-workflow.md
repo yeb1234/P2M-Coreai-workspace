@@ -1,6 +1,6 @@
 # 灵境项目测试流程指南
 
-> 状态：部分现行（最后校对 2026-12-17）。命令与流程仍成立；第 0 节、3.1、3.3 已换成 2026-12-16 的测试盘点与实测基线，12-17 追加 `test_upstream_rate_limit.py` 14 例（后端 35 个测试文件，全量未重跑），历史 11-20 数字仅作对照。
+> 状态：现行（最后校对 2026-12-17 晚）。第 0 节、3.1、3.3 已换成 2026-12-17 晚实测基线：后端 35 个测试文件 **228 passed / 2 skipped**、前端 61 个文件 **469 个用例通过**（本地 Qwen4 + SiliconFlow 方案，RX 7800 XT）；详见 `docs/2026-12-17-local-llm-full-test-7800xt.md`，历史 11-20 / 12-16 数字仅作对照。
 
 本文档记录项目推荐的测试方法与执行流程，覆盖从代码修改到上线前的完整验证链路。
 
@@ -10,9 +10,9 @@
 |---|---|---|---|
 | 前端单元/组件 | `frontend/src/__tests__/` | **60** 个 `.test.ts` / `.test.tsx` | Vitest + jsdom；覆盖 store、工具函数、关键组件与页面交互 |
 | 前端契约回归 | `frontend/tests/contracts/` | **1** 个 `.test.ts` | Vitest，`vitest.config.ts` 的 `include` 同时覆盖 `src/**/*.test.ts(x)` 与 `tests/contracts/**/*.test.ts` |
-| 前端合计 | `src/__tests__` + `tests/contracts` | **61 个文件 / 463 个用例** | 2026-12-16 `npx vitest run` 全通过（v7.6.1），含 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复/流式预览/历史/日志/删除/复用/资料档案保存载入删除）、`interviewScheduleTab.test.tsx`（面试安排/复盘 3 例）、`assistantPageContext.test.ts` / `chatIntent.test.ts` 的生成计划题号定位与「第N题」意图断言，以及新增 `appErrorBoundary.test.tsx`（4 例：错误边界兜底与预加载自动刷新冷却） |
+| 前端合计 | `src/__tests__` + `tests/contracts` | **61 个文件 / 469 个用例** | 2026-12-17 晚 `npm run test` 全通过（v7.6.1，RX 7800 XT / 本地 Qwen4 + SiliconFlow），含 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复/流式预览/历史/日志/删除/复用/资料档案保存载入删除）、`interviewScheduleTab.test.tsx`（面试安排/复盘 3 例）、`assistantPageContext.test.ts` / `chatIntent.test.ts` 的生成计划题号定位与「第N题」意图断言，以及 `appErrorBoundary.test.tsx`（4 例：错误边界兜底与预加载自动刷新冷却） |
 | 前端 E2E | `frontend/tests/e2e/` | **4 个 spec 文件**（`ai-job-batch-preview` / `layout` / `playlist-resize` / `real-backend-smoke`） | Playwright，3 个 Chromium 项目；2026-12-16 本轮未重跑，历史结果见 `docs/demo/evaluation.md` |
-| 后端单元/路由 | `backend/tests/` | **35** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）基线 **191 passed，2 skipped**（v7.6.1 前 33 文件）；`d5de91f` 新增 `test_interview_generation_cache.py` 9 例（缓存 / 指纹 / 退额度 / 事件日志 / 版本 / 管理路由），定向回归 85 项通过；2026-12-17 新增 `test_upstream_rate_limit.py` 14 例（RPM/TPM 窗口、429 原因分类与 `Retry-After`、jitter 边界、共享冷却、embedding/rerank 重试与 4xx 不重试），14 项通过；全量未重跑 |
+| 后端单元/路由 | `backend/tests/` | **35** 个 `test_*.py` 文件 | 2026-12-17 晚隔离测试库（`p2learning_test` + Redis DB 1）+ 本地 Qwen4 / `local_first` 环境全量 **228 passed，2 skipped**（19.72s）；历史 12-16 基线为 191 passed / 2 skipped；`d5de91f` 新增缓存/版本/日志测试，12-17 新增 `test_upstream_rate_limit.py` 14 例（RPM/TPM 窗口、429 原因分类与 `Retry-After`、jitter 边界、共享冷却、embedding/rerank 重试与 4xx 不重试）。大部分单测仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖 |
 | 后端在线校验脚本 | `backend/scripts/verify_fixes.py` | 1 个 | 起容器后用 `urllib` 打本机 API 的针对性校验脚本，**不是** pytest 套件 |
 | 手动多账号脚本 | `backend/scripts/test_multi_user.py` | 1 个 | 手动脚本，不在自动测试链路里 |
 
@@ -96,7 +96,7 @@ npm run test:watch
 - **框架**：Vitest + jsdom + `@testing-library/react`
 - **覆盖范围**：工具函数、store 逻辑、组件渲染
 - **策略**：核心工具函数必须覆盖，UI 组件以关键交互为主
-- **盘点**：`src/__tests__/` 60 个文件 + `tests/contracts/` 1 个，合计 61 个文件、463 个用例（2026-12-16 v7.6.1 口径）；口径与清单见第 0 节
+- **盘点**：`src/__tests__/` 60 个文件 + `tests/contracts/` 1 个，合计 61 个文件、469 个用例（2026-12-17 晚 v7.6.1 口径）；口径与清单见第 0 节
 
 ### 3.2 E2E 测试（Playwright）
 
@@ -120,7 +120,7 @@ python -m pytest tests -q
 # Windows 本机：backend\.venv311\Scripts\python.exe -m pytest tests -q
 ```
 
-- **现状（2026-12-16）**：34 个 `test_*.py`。v7.6.0 全量基线为 191 passed / 2 skipped（33 文件）；`d5de91f` 新增 `test_interview_generation_cache.py` 9 例，覆盖 `cache_store` 读写 / TTL / 统计 / 超限、出题指纹规范化与用户 / 路由 / 提示词版本隔离、提交缓存命中不扣额度不入队并自动归档、worker 缓存命中退额度且不调用模型、版本与 `package.json` 防漂移、事件日志脱敏与落库、管理端 `/api/admin/versions` 与 `/event-logs`、运行时设置快照读取。本轮定向回归 85 项通过（`test_interview_plan_jobs.py` / `test_interview_library.py` / `test_api_cache.py` 33 项 + 档案 / 安排 / 计划 / 助手上下文 / 管理健康 / ops / LLM 缓存 / 检索缓存 / 记忆缓存 43 项 + 新文件 9 项），全量套件本轮未重跑。其他覆盖：`test_interview_assistant_context.py` 覆盖面试页有效意图与 12000 字上下文、项目状态/题库真实状态注入、个人档案按用户隔离；`test_interview_archives.py` 覆盖资料档案手动保存/去重/筛选/详情/删除/用户隔离/校验/后台自动归档及删历史后档案保留。推荐用隔离测试库与 Redis DB，避免碰生产库：
+- **现状（2026-12-17 晚）**：35 个 `test_*.py`，全量 **228 passed / 2 skipped**（19.72s，隔离测试库 + Redis DB1，`OPENAI_BASE_URL=http://127.0.0.1:47832/v1`、`LLM_USAGE_POLICY=local_first`）。仍成立的历史说明：v7.6.0 基线为 191 passed / 2 skipped（33 文件）；`d5de91f` 新增缓存/版本/日志测试，`test_upstream_rate_limit.py` 新增限流退避 14 例。全量基线详情见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。其他覆盖：`test_interview_assistant_context.py` 覆盖面试页有效意图与 12000 字上下文、项目状态/题库真实状态注入、个人档案按用户隔离；`test_interview_archives.py` 覆盖资料档案手动保存/去重/筛选/详情/删除/用户隔离/校验/后台自动归档及删历史后档案保留。推荐用隔离测试库与 Redis DB，避免碰生产库：
   ```powershell
   # Windows PowerShell（仓库 backend 目录）
   $env:DATABASE_URL='postgresql+psycopg://p2user:p2user@127.0.0.1:12502/p2learning_test'

@@ -207,7 +207,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [eval/](eval/) | 检索评估资产：`p2_retrieval_cases.json`、`p2_retrieval_eval.py`、结果 JSON 与 2.94 评估报告 | 现行 | 2026-11-16 |
 | [2026-12-13-qwen4-local-offline-eval.md](2026-12-13-qwen4-local-offline-eval.md) | P2 切本机 Strata Qwen4 的离线评估：16K 稳定性、延迟、工具路由、RAG 退化与测试结果 | 现行 | 2026-12-13 |
 | [2026-12-13-lmstudio-qwen4-3070ti-report.md](2026-12-13-lmstudio-qwen4-3070ti-report.md) | P2 切 LM Studio Qwen4 + bge-m3 的 3070 Ti 8G / 48G 实测（12-13 时点；12-16 已切回 Strata 47832） | 历史参考 | 2026-12-16 |
-| [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收；第十一节补 12-16 超时与队列变化；第十二节补 12-17 快捷选型、生产库实测值（`local_only` / 外部 `deepseek-v4.1-flash-1017`）与退避链接 | 部分现行 | 2026-12-17 |
+| [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收；第十一节补 12-16 超时与队列变化；第十二节补 12-17 快捷选型、生产库实测值（12-17 晚 `local_first`，`local_only` 保留版本 `df6b8b05`；外部 `deepseek-v4.1-flash-1017`）与退避链接 | 部分现行 | 2026-12-17 |
 | [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试与双通道参数版本：字段隔离、密钥策略、验收与风险；第 9 节更正测试数与超时默认 600；第 10 节补 12-17 检索模型、快捷选型与退避 | 部分现行 | 2026-12-17 |
 | [2026-12-16-interview-question-bank-refresh.md](2026-12-16-interview-question-bank-refresh.md) | 面试题库拆成三条线的过程记录（390→422→428）；现行分布见第 9 节：428 题 / 18 项目组 / SHA `e4396203b49a` | 部分现行 | 2026-12-16 |
 | [2026-12-16-interview-bank-blog-update.md](2026-12-16-interview-bank-blog-update.md) | 面试题库并入博客 32 题和新项目追问的记录；文末更正为 428 题与最新测试口径 | 部分现行 | 2026-12-16 |
@@ -217,6 +217,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [2026-12-16-interview-schedule.md](2026-12-16-interview-schedule.md) | 面试安排与复盘助手：两条新表与迁移 `b2c3d4e5f6a7`、7 个接口、`schedule_items` 周历联动、复盘与下一轮预填、规则版复盘助手与验证基线 | 现行 | 2026-12-16 |
 | [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md) | 硅基流动 embedding / reranker 官方限流口径、客户端 RPM/TPM 滑动窗口、429/5xx 退避与共享冷却、环境变量与每日用量估算；第 6 节对照整体模型退避策略 | 现行 | 2026-12-17 |
 | [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md) | **模型退避策略总章**：LLM 九类错误分类、provider 节流与共享冷却、指数退避 / 429 `Retry-After` / 总预算、跨通道与显式单通道规则、各业务调用矩阵、embedding / rerank 上游限流、配置 / 日志 / 已知边界 | 现行 | 2026-12-17 |
+| [2026-12-17-local-llm-full-test-7800xt.md](2026-12-17-local-llm-full-test-7800xt.md) | **RX 7800 XT 全量实测记录**：v7.6.1 / `bab276a`；后端 228 passed / 2 skipped、前端 61 文件 / 469 用例、真实模型与检索探活、本地↔外部双向兜底验证、已保存的 `local_first` 参数与版本 `aec4a760` | 现行 | 2026-12-17 |
 | [reports/](reports/) | 2026-11-17 专项报告 12 份：DB 索引清理、多用户架构复核、性能审计、字幕清洗 / 重转写、向量版本 | 历史参考 | 2026-11-17 |
 
 ### 变更与校对记录

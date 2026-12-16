@@ -40,11 +40,11 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 
 **R（25 秒）**
 
-当前库（2026-12-17 实测）14,369 个视频、98,473 个语义块、566 万条字幕。最近全量测试基线（2026-12-16 v7.6.1）后端 191 passed / 2 skipped，前端 61 个文件 463 个用例；2026-12-17 新增 embedding/rerank 限流单测 14 例通过，全量未重跑。
+当前库（2026-12-17 实测）14,369 个视频、98,473 个语义块、566 万条字幕。最近全量测试基线（2026-12-17 晚 v7.6.1，RX 7800 XT + 本地 Qwen4 + SiliconFlow）后端 228 passed / 2 skipped（35 个测试文件），前端 61 个文件 469 个用例通过；详见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。
 
 2026-12-16/17 口径：本地 120 分钟 20 题面试计划 304.1 秒完成；真实检索返回 `cross_encoder`、无降级；模型快捷选型定向测试后端 49 passed、前端 22 passed。
 
-限制我也说清楚：外部 discovery 网关 429 很密，现在靠错误分类 + 退避 + 预算兜底；当前生产策略是 `local_only`，本地挂了不会自动切外部；本地策略会跳过外部 rerank，排序质量下降；检索评估还停在旧版本，是下一步要补的。
+限制我也说清楚：外部 discovery 网关 429 很密，现在靠错误分类 + 退避 + 预算兜底；2026-12-17 晚生产策略是 `local_first`（本地优先、外部兜底），真实本地/真实外部双向兜底已验证，外部调用会按量计费并提示；显式选本地/外部仍是单通道；检索评估还停在旧版本，是下一步要补的。
 
 ## 五个必答问题
 
@@ -128,7 +128,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 - 两条 OpenAI 兼容通道同时保存在 `app_settings.assistant_runtime_settings`。
 - 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，默认 DeepSeek V4.1 Flash（`deepseek-v4.1-flash-1017`）。
 - 每条通道独立保存：超时、最大尝试、首次退避/退避上限、no reasoning、系统提示追加、报错提示、降级提示（支持 `{from}` / `{to}`）。
-- 四种策略：`local_first`、`external_first`、`local_only`、`external_only`；2026-12-17 生产库实测为 `local_only`。聊天/面试出题快捷显式选本地或外部时严格单通道，不跨通道；只有 `auto` 才按 `fallback_order` 兜底。
+- 四种策略：`local_first`、`external_first`、`local_only`、`external_only`；2026-12-17 晚生产库实测为 `local_first`（本地优先、外部兜底；`local_only` 版本 `df6b8b05` 保留作断网演示）。聊天/面试出题快捷显式选本地或外部时严格单通道，不跨通道；只有 `auto` 才按 `fallback_order` 兜底。
 - 当前值（2026-12-17 生产库）：本地 600s / 2 次；外部 120s / 3 次；退避 1.0→8.0s；两通道 no reasoning=true。
 
 **调用与重试**
@@ -150,7 +150,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 **重任务的特殊边界**
 
 - 面试计划/JD 是长结构化输出：本地计划单次 900s / 总预算 930s，JD 600s / 630s，本地 `max_attempts=1`；模拟面试评估本地预算 330s / 1 次尝试；外部按设置 3 次。
-- 模型重试耗尽后才走 `interview_plan_jobs` 最多 2 次 job 级重试，每次 20 分钟、重新入队；当前策略 `local_only` 下本地失败不自动切外部。
+- 模型重试耗尽后才走 `interview_plan_jobs` 最多 2 次 job 级重试，每次 20 分钟、重新入队；当前策略 `local_first` 下本地失败会按 `auto` 兜底切外部，显式选本地则不跨通道。
 - 修复前本地评估可能等 302/384 秒才 502；现在用功能预算与本地不重试控制边界，面试计划实测 120 分钟 / 20 题 304.1 秒完成。
 
 **历史实测快照（2026-12-13，3070Ti / 48G）**
@@ -163,7 +163,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 | 面试答案评估 | 13.8–19.9s，score=62 | 45.12s 超时，502（当时本地 45s 超时） |
 | 混合检索 | 0.77–1.63s，3 条 | 0.55s，3 条 |
 
-- 双向 SSE 兜底在 12-13 验证过：外部坏地址 → 本地 16.455s，`provider=local`、`degraded_from=external`；本地坏地址 → 外部 1.068s，`provider=external`、`degraded_from=local`。12-17 起当前生产策略为 `local_only`，显式快捷选型不走跨通道。
+- 双向 SSE 兜底在 12-13 验证过：外部坏地址 → 本地 16.455s，`provider=local`、`degraded_from=external`；本地坏地址 → 外部 1.068s，`provider=external`、`degraded_from=local`。12-17 晚在 RX 7800 XT 上用真实本地/真实外部复验 `call_with_fallback` 两个方向均成功；当前生产策略为 `local_first`（本地优先、外部兜底），显式快捷选型不走跨通道。
 
 **面试可以这样收：**
 
@@ -237,7 +237,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 **要诚实讲的边界：**
 
 - 外部 discovery 网关 429 很密，办公生产不能假设“云端永远可用”，要有队列、退避、熔断和本地/备用模型；P2 现在已有统一错误分类、`Retry-After`、共享冷却与跨通道策略。
-- 本地 35B 现在能完成 20 题计划（304.1 秒），但不是高可用集群；当前 `local_only` 下本地失败不自动切外部，显式选型也严格单通道。办公里关键长任务要接受“人工切换/队列重试”，不能假装本地和云端等价。
+- 本地 35B 现在能完成 20 题计划（304.1 秒），但不是高可用集群；当前 `local_first` 下 `auto` 请求本地失败会自动切外部并提示计费，显式选型仍严格单通道；办公里关键长任务仍要接受通道切换/队列重试，不能假装本地和云端等价。
 - 本地策略跳过 rerank 会让检索排序退化；办公里如果要求高准确率，重排要么用专用 reranker（SiliconFlow 免费档已有 RPM/TPM 保护与 429 退避），要么接受外部调用成本。
 - 多租户权限、数据隔离、审计合规是 P2 个人项目没有完全覆盖的，面试时要主动说“这是个人项目边界，不是企业级已经做完”。
 
@@ -293,7 +293,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 - **检索上游**：SiliconFlow embedding / rerank 共享 RPM+TPM 限流、429 退避 + 共享冷却；失败退纯词法 / LLM listwise。
 - **观测**：`request_id` → `run_id` → Langfuse trace → `segment_id/video_id`；worker 用 `job_id` 关联。
 - **评估**：最近全量 2026-12-16 v7.6.1 后端 191 passed / 2 skipped、前端 61 文件 / 463 用例；12-17 新增限流单测 14 例通过、全量未重跑；检索评估仍是旧版本，不要吹成最新。
-- **边界**：外部 429 密、当前 `local_only` 不自动切外部、本地策略跳过 rerank、无多租户 ACL。
+- **边界**：外部 429 密、`local_first` 下 `auto` 兜底到外部会按量计费、显式选型仍单通道、检索评估还没到新口径、无多租户 ACL。
 
 ## 职责边界
 
@@ -308,5 +308,5 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 3. HITL checkpoint 非持久化，重启靠审计兜底。
 4. 没有 token 成本聚合与告警。
 5. 硬沙箱没做，现有只是应用层策略约束。
-6. 外部网关 429 密；当前生产策略 `local_only`，本地挂了不会自动切外部；本地策略跳过 rerank 会降排序质量。
+6. 外部网关 429 密；`local_first` 下 `auto` 本地失败会自动切外部并提示计费，显式选型仍单通道；本地/外部是可用性兜底不是等价替换。
 7. Trace 没有做跨进程 W3C 传播，worker 是独立根 trace。

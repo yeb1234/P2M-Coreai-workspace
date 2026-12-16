@@ -78,7 +78,7 @@ P2 的模型保护分两条独立链路，完整策略见 `docs/2026-12-17-model
 | LLM 通道 | `services/llm.py`、`chat_agent`、`interview_plan`、`interview_ai`、`note_ai` | 九类错误分类（`network / auth / not_found / rate_limit / quota / upstream / bad_response / config / unknown`）；关闭 SDK 内层重试；外部最小间隔 0.3s、本地串行；默认本地 2 次 / 外部 3 次，指数退避 1.0→8.0s；429 计算 `max(5s, Retry-After, 指数退避)` 封顶 30s，provider 共享冷却单次封顶 10s；支持总预算 `budget_s` | 按 `fallback_order` 切另一通道；聊天/出题快捷显式选 local 或 external 时严格单通道 |
 | Embedding / Reranker | `services/upstream_rate_limit.py`、`embeddings.py`、`rerank_client.py` | 进程内按 URL 复用 RPM+TPM 60s 滑动窗口（默认 embedding 300/150k、rerank 300/100k）；429 解析 `Retry-After` 与原因，无头时指数退避 ±20% jitter（embedding 1→30s / rerank 1→20s）并写共享冷却；总尝试 embedding 5 次 / rerank 4 次；其余 4xx 不重试；Session 锁只包单次 POST | embedding 抛 `EmbeddingError` → 纯词法检索；rerank 返回 `None` → LLM listwise |
 
-设置页 `assistant_runtime_settings` 保存每通道超时、尝试次数、退避基数/上限与 `llm_usage_policy`；生产库 2026-12-17 实测为本地 600s/2 次、外部 120s/3 次、基数 1.0s、上限 8.0s、策略 `local_only`。
+设置页 `assistant_runtime_settings` 保存每通道超时、尝试次数、退避基数/上限与 `llm_usage_policy`；生产库 2026-12-17 实测为本地 600s/2 次、外部 120s/3 次、基数 1.0s、上限 8.0s、策略 `local_first`（本地优先、外部兜底；`local_only` 保留为参数版本 `df6b8b05`）。实测见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。
 
 ## 队列与任务
 

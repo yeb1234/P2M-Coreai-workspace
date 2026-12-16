@@ -168,8 +168,8 @@
 
 ### 8.4 2026-12-17 增补（模型快捷选型、退避策略与检索限流）
 
-- **测试口径**：后端测试文件增至 **35 个**（新增 `test_upstream_rate_limit.py` 14 例，覆盖 RPM/TPM 滑动窗口等待、429 原因分类、`Retry-After` header/body 解析、±20% jitter 边界、共享冷却、embedding/rerank 4xx 不重试与 5xx/网络重试耗尽）；14 例通过。模型快捷选型定向验证：后端 **49 passed**、前端 Vitest **22 passed**。最近一次全量基线仍是 2026-12-16 v7.6.1（后端 191 passed / 2 skipped、前端 61 文件 / 463 用例）；12-17 全量未重跑。
+- **测试口径**：后端测试文件 **35 个**（含 `test_upstream_rate_limit.py` 14 例，覆盖 RPM/TPM 滑动窗口等待、429 原因分类、`Retry-After` header/body 解析、±20% jitter 边界、共享冷却、embedding/rerank 4xx 不重试与 5xx/网络重试耗尽）。2026-12-17 晚 RX 7800 XT 全量实测：后端 **228 passed / 2 skipped**（19.72s），前端 **61 文件 / 469 用例通过**（29.61s），`npm run build` 通过；详见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。历史 12-16 基线为后端 191 passed / 2 skipped、前端 463 用例。
 - **检索链路真实校验**：后端镜像重建重启后真实检索返回 `cross_encoder`、无降级；SiliconFlow `BAAI/bge-m3` 1024 维 + `BAAI/bge-reranker-v2-m3` 已生效。
 - **模型选型验收（Playwright 路由拦截 Mock，不产生真实外部费用）**：聊天助手可切本地/外部与具体模型，外部默认 `deepseek-v4.1-flash-1017`，改选 `qwen3.8-27b` 请求体正确；面试计划三枚推荐 chips 可见，快捷外部出题提交 `llm_provider=external`、`llm_model=deepseek-v4.1-flash-1017`；设置页外部常用模型 chips 可见；桌面与 390px 无横向溢出、无 pageerror。截图 `.ui-audit/chat-model-picker.png`、`.ui-audit/settings-external-chips.png`、`.ui-audit/plan-model-presets.png`。
-- **参数现况（2026-12-17 生产库）**：本地 600s / 2 次，外部 120s / 3 次，退避基数 1.0s、上限 8.0s，`llm_usage_policy=local_only`；面试计划 / JD 与模拟面试评估本地 `max_attempts=1`（计划 900s/930s、JD 600s/630s、评估预算 330s）。
-- **仍不能吹的**：14 项限流测试是单测/假客户端，不是硅基流动真实 429 压测；没有做并发压测证明 300 RPM / 150k TPM 下的持续吞吐；模型选型 UI 验收为路由 Mock；12-17 未重跑前后端全量套件。
+- **参数现况（2026-12-17 晚生产库）**：本地 600s / 2 次，外部 120s / 3 次，退避基数 1.0s、上限 8.0s，`llm_usage_policy=local_first`（本地优先、外部兜底）；面试计划 / JD 与模拟面试评估本地 `max_attempts=1`（计划 900s/930s、JD 600s/630s、评估预算 330s）。真实本地/真实外部双向兜底均已验证；`local_only` 版本 `df6b8b05` 保留。
+- **仍不能吹的**：14 项限流测试是单测/假客户端，不是硅基流动真实 429 压测；没有做并发压测证明 300 RPM / 150k TPM 下的持续吞吐；模型选型 UI 验收为路由 Mock；全量单测多数仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖。

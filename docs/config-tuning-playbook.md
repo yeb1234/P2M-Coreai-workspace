@@ -72,7 +72,7 @@
 | --- | --- | --- | --- |
 | LLM 错误分类 | `network / auth / not_found / rate_limit / quota / upstream / bad_response / config / unknown`；仅 `network / rate_limit / upstream` 可重试 | `services/llm.py` | 余额/配额文案优先于状态码；401/403/404/402/参数错误不重试；SDK 内层 `max_retries=0`，禁止内外重试叠加 |
 | LLM provider 节流 | 外部最小间隔 `0.3s`；本地 `serialize=True` 串行；共享冷却单次上限 `10s` | `llm.py` `ProviderThrottle` | 本地 35B 不要开并发；冷却上限与 429 计算上限是两层参数 |
-| LLM 尝试与退避 | 本地 2 次 / 外部 3 次（含首次）；普通指数退避 `1.0→8.0s`，无 jitter；429 计算 `max(5s, Retry-After, 指数)` 封顶 `30s` 并写共享冷却；支持 `budget_s` 总预算 | `assistant_runtime_settings` + `llm.py` | 当前生产库实测本地 600s/2 次、外部 120s/3 次、基数 1.0s、上限 8.0s、策略 `local_only`；显式快捷选型严格单通道不跨通道 |
+| LLM 尝试与退避 | 本地 2 次 / 外部 3 次（含首次）；普通指数退避 `1.0→8.0s`，无 jitter；429 计算 `max(5s, Retry-After, 指数)` 封顶 `30s` 并写共享冷却；支持 `budget_s` 总预算 | `assistant_runtime_settings` + `llm.py` | 当前生产库实测本地 600s/2 次、外部 120s/3 次、基数 1.0s、上限 8.0s、策略 `local_first`（12-17 晚设定；本地优先、外部兜底）；显式快捷选型严格单通道不跨通道 |
 | 业务重试差异 | 聊天按通道设置；面试计划/JD 本地 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s）；模拟面试评估本地 1 次 / 预算 330s；job 级最多 2 次（20 分钟/次） | `chat_agent.py`、`interview_plan.py`、`interview_ai.py`、`interview_plan_jobs.py` | 模型层成功之前不要叠 job 重试；job 重试是新 RQ job，独立计预算 |
 | Embedding 限流 | `EMBEDDING_RPM=300`、`EMBEDDING_TPM=150000`、`EMBEDDING_TIMEOUT_S=120`、`EMBEDDING_MAX_RETRIES=5`、`EMBEDDING_RETRY_BASE_S=1.0`、`EMBEDDING_RETRY_MAX_S=30.0` | `.env` / compose / `database.py` / `upstream_rate_limit.py` | 429 优先 `Retry-After`，无头时指数退避 ±20% jitter；5xx/408/409/425/网络重试，其他 4xx 不重试；Session 锁只包单次 POST |
 | Rerank 限流 | `RERANK_RPM=300`、`RERANK_TPM=100000`、`RERANK_TIMEOUT_S=12`、`RERANK_MAX_RETRIES=4`、`RERANK_RETRY_BASE_S=1.0`、`RERANK_RETRY_MAX_S=20.0` | 同上 + `rerank_client.py` | 429 处理同 embedding；耗尽或配置错误返回 `None`，回退 LLM listwise |

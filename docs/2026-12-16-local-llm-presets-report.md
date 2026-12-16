@@ -192,3 +192,12 @@ UI 冒烟结果：
 - **模型快捷选型（`e344afb`）**：聊天助手与 AI 面试计划支持单次选择本地/外部通道及具体模型；设置页增加外部常用模型快捷 chips；显式选型严格单通道，`auto` 才按系统策略兜底。预设参数版本仍按 local / external / all 隔离，密钥不进版本。
 - **退避策略（`aa59ca7` + 既有 `llm.py`）**：本地/外部默认超时与尝试次数仍为 600s/2 与 120s/3（生产库实测），新增统一的错误分类、provider 节流、指数退避、429 `Retry-After`、预算与跨通道降级文档；embedding/rerank 增加 RPM+TPM 滑动窗口、429/5xx 重试与共享冷却。完整章节见 `docs/2026-12-17-model-backoff-strategy.md`。
 - **测试口径**：2026-12-17 新增 `backend/tests/test_upstream_rate_limit.py` 14 例通过，后端测试文件数 35；此前 12-16 晚间全量基线 180 passed / 2 skipped（之后 v7.6.1 为 191 passed / 2 skipped）与前端 451 用例均为历史节点，全量未在本轮重跑。
+
+## 11. 2026-12-17 晚间增补（RX 7800 XT 全量实测与互相兜底）
+
+- **硬件与版本**：显卡换为 AMD Radeon RX 7800 XT（驱动 `32.0.32029.2010`），产品版本 `v7.6.1`，Git 基线 `bab276a`。
+- **全量测试**：本地 Qwen4 + SiliconFlow（`BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`）方案下，后端 **228 passed / 2 skipped**（35 文件，19.72s），前端 **61 文件 / 469 用例通过**（29.61s），`npm run build` 通过。
+- **真实探活**：本地 Qwen4 中等生成约 55.7 tok/s，外部 DeepSeek V4.1 Flash 同级生成约 171.9 tok/s；真实混合检索返回 `cross_encoder`、`degraded=[]`。
+- **策略与参数**：生产库改为 `llm_usage_policy=local_first`（本地优先、外部兜底），本地 600s / 2 次 / 退避 1.0→8.0s；外部 120s / 3 次 / 退避 1.0→8.0s；两通道 `no_reasoning=true`。真实本地/真实外部验证了 `local→external` 与 `external→local` 两个方向均能兜底并返回降级元数据。
+- **参数版本**：已新增 `7800XT本地优先外部兜底-2026-12-17-v7.6.1`（id `aec4a760`，scope `all`，不含密钥）；原有「本地 Strata 全量测试」(`df6b8b05`，`local_only`) 保留。
+- 详见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。

@@ -139,7 +139,7 @@
 7. **MCP 是子集实现**，不是完整 SDK；没有按客户端划分 scope。
 8. **硬沙箱未落地**：现有的是应用策略层软沙箱（白名单、预算、确认、递归上限）。
 9. **文档漂移**：README 写“13 个工具”，代码 `tool_registry.py` 实为 18 个。
-10. **双 LLM 不是高可用集群（12-13 时点；12-17 补充）**：外部 discovery 网关 429 很密；12-13 本地 35B 在 8G 卡上面试评估 45 秒超时，12-17 已改为本地评估预算 330s / 只试 1 次并走队列重试，但当前生产策略是 `local_only`，本地挂了不会自动切外部；本地策略会跳过外部 rerank，排序质量下降。兜底是“可用性兜底”，不是“等价替换”。
+10. **双 LLM 不是高可用集群（12-13 时点；12-17 补充）**：外部 discovery 网关 429 很密；12-13 本地 35B 在 8G 卡上面试评估 45 秒超时，12-17 已改为本地评估预算 330s / 只试 1 次并走队列重试；2026-12-17 晚生产策略切为 `local_first`（本地优先、外部兜底，已用真实本地/真实外部验证双向降级），但显式快捷选型仍严格单通道；本地/外部是“可用性兜底”，不是“等价替换”。
 11. **Trace 不是完整分布式链路**：同进程内可继承 trace；worker 是独立根 trace，靠 `job_id` 关联业务，没有做 W3C `traceparent` 跨进程父子传播。
 
 ## 5. 2026-12-16 增补
@@ -156,7 +156,7 @@
 
 - **规模与测试更新**：76 个 service 模块（新增 `upstream_rate_limit.py`，2026-12-17 实测）、35 个后端测试文件；新增 `test_upstream_rate_limit.py` 14 例通过（提交 `aa59ca7`），模型选型定向验证后端 49 passed、前端 Vitest 22 passed。
 - **模型快捷选型（`e344afb`）**：聊天助手与 AI 面试计划/JD 页支持单次选择本地/外部通道与具体模型；本地默认 Strata `qwen4-35b-a3b-compact`，外部默认端砚 `deepseek-v4.1-flash-1017`；设置页提供外部常用模型 chips。显式 `local` / `external` 严格单通道，只有 `auto` 才按 `llm_usage_policy` 跨通道兜底。
-- **LLM 退避策略**：`services/llm.py` 统一九类错误分类（仅 `network / rate_limit / upstream` 重试，`quota` 文案优先于 429 状态码）、`ProviderThrottle`（外部 0.3s 最小间隔、本地串行、共享冷却单次上限 10s）、`call_with_retry`（默认本地 2 次 / 外部 3 次，指数退避 1.0→8.0s，429 计算 `max(5s, Retry-After, 指数退避)` 封顶 30s，支持 `budget_s`）与 `call_with_fallback`（按 `fallback_order` 跨通道并返回 `CallMeta`；SSE 已吐字不重放）。生产库 2026-12-17 实测：本地 600s/2 次、外部 120s/3 次、退避 1.0→8.0s、策略 `local_only`。
+- **LLM 退避策略**：`services/llm.py` 统一九类错误分类（仅 `network / rate_limit / upstream` 重试，`quota` 文案优先于 429 状态码）、`ProviderThrottle`（外部 0.3s 最小间隔、本地串行、共享冷却单次上限 10s）、`call_with_retry`（默认本地 2 次 / 外部 3 次，指数退避 1.0→8.0s，429 计算 `max(5s, Retry-After, 指数退避)` 封顶 30s，支持 `budget_s`）与 `call_with_fallback`（按 `fallback_order` 跨通道并返回 `CallMeta`；SSE 已吐字不重放）。生产库 2026-12-17 实测：本地 600s/2 次、外部 120s/3 次、退避 1.0→8.0s、策略 `local_first`（12-17 晚设定；`local_only` 版本 `df6b8b05` 保留）。
 - **业务差异**：面试计划/JD 与模拟面试评估在本地通道 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s、评估预算 330s），外部按设置 3 次；模型重试耗尽后才进入 `interview_plan_jobs` 最多 2 次 job 级重试（每次 20 分钟、独立入队）。
 - **检索侧限流（`aa59ca7`）**：新增按 URL 复用的 RPM+TPM 60s 滑动窗口（默认 embedding 300 RPM / 150k TPM、rerank 300 RPM / 100k TPM）；embedding 总尝试 5 次（1→30s）、rerank 4 次（1→20s），429 优先 `Retry-After`、无头时指数退避 ±20% jitter 并写共享冷却；其他 4xx 不重试；embedding 锁只包单次 POST，失败降级纯词法；rerank 耗尽返回 `None` 回退 LLM listwise。2026-12-17 真实检索返回 `cross_encoder`、无降级；此前“embedding 本地 bge-m3 / rerank 无重试 / 本地 180s”的旧口径不再适用。
 - **面试表述入口**：讲失败处理时说清“错误分类 → 单通道节流/重试 → 同通道换模型 → 跨通道降级”四层，以及显式选型不跨通道；完整材料见 `docs/2026-12-17-model-backoff-strategy.md`，硅基流动官方口径与每日用量见 `docs/2026-12-16-siliconflow-rate-limit.md`。
