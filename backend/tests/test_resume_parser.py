@@ -95,3 +95,33 @@ def test_parse_pdf_without_text_layer_raises_clear_error():
 
     with pytest.raises(rp.ResumeParseError, match="扫描件"):
         rp.parse_resume_upload("scan.pdf", data)
+
+
+def test_resume_parse_endpoint_accepts_markdown_upload():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.auth import get_current_user
+    from app.routers.interview import router
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: object()
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/interview/resume/parse",
+        files={"file": ("resume.md", "# 我的简历\nAI Agent 开发，熟悉 FastAPI、RAG、MCP。".encode("utf-8"), "text/markdown")},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["fileName"] == "resume.md"
+    assert body["format"] == "markdown"
+    assert "FastAPI" in body["text"]
+
+    bad = client.post(
+        "/api/interview/resume/parse",
+        files={"file": ("resume.doc", b"legacy", "application/msword")},
+    )
+    assert bad.status_code == 400
+    assert "旧版 .doc" in bad.json()["detail"]
