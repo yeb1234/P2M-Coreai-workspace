@@ -96,3 +96,17 @@
 - 本地 Qwen4 生成计划约 70–115 秒，属于本地算力限制；若想更快，可继续减少默认简历长度或降低题数上限，当前 `timeout_s=220` 已为本地留足余量。
 - 建议后续为「计划生成」加一条异步任务/轮询或 SSE 进度，避免长请求占用浏览器连接。
 - 个人题库检索当前最多取 6 条参考，本地紧凑模式取 4 条；如希望更高比例复用题库，可调高 `bank_refs` 上限并观察耗时。
+## 八、后续修复（2026-12-16 晚）
+
+用户反馈：填写 20–30K 时 AI 生成 JD 仍写成 10–20K；同时「载入我的简历」应拆成上传简历文件与恢复默认模板。
+
+修复内容：
+- `backend/app/services/interview_plan.py`：JD prompt 去掉写死的「10–20K 初级/中级」约束，新增 `_salary_guidance()` 按用户填写薪资动态校准岗位级别，并要求标题与薪资概览严格使用用户薪资；未填薪资时才回落通用口径。
+- `backend/app/services/resume_parser.py`（新增）：支持 `.md` / `.markdown` / `.txt` / `.docx` / `.pdf` 上传解析为可编辑文本；大小上限 5MB、文本上限 12000 字、解压体积保护、加密/扫描 PDF 与旧版 `.doc` 可读错误提示。
+- `backend/app/routers/interview.py`：新增登录保护的 `POST /api/interview/resume/parse`，不落盘、不耗 AI 额度。
+- `frontend/src/components/interview/InterviewPlanTab.tsx` / `.css`：简历区拆为「上传简历文件」与「恢复默认简历模板」；上传后回填文本框并提示解析结果/截断。
+- `frontend/src/lib/interviewApi.ts`、`frontend/src/lib/videoApi.ts`：支持 FormData 上传并复用既有鉴权/超时/错误处理。
+- `backend/requirements.txt`：加入 `pymupdf==1.26.7` 供 PDF 文字层抽取。
+- 测试：`backend/tests/test_interview_plan.py`、`backend/tests/test_resume_parser.py`、`frontend/src/__tests__/interviewPlan.test.tsx`。本次后端 19 项通过，前端全量 57 文件 / 437 项通过，`npm run build` 通过。
+
+提交：`bd4061c`、`652f4e8`（main）。
