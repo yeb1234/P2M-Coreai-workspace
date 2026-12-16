@@ -11,8 +11,10 @@ import {
 import type { InterviewPlan } from '../data/interview/types';
 import {
   DEFAULT_CANDIDATE_RESUME,
+  DEFAULT_RESUME_VERSION_LABEL,
   LEGACY_DEFAULT_CANDIDATE_RESUME,
   PREVIOUS_DEFAULT_CANDIDATE_RESUME,
+  V2_DEFAULT_CANDIDATE_RESUME,
   isLegacyDefaultResume,
 } from '../data/interview/planDefaults';
 
@@ -146,6 +148,9 @@ describe('面试计划题数估算与后端保持一致', () => {
   });
 
   it('默认简历以 147 看板口径写 P12 与核心项目证据', () => {
+    // 标题带版本标记，页面上能一眼确认不是旧缓存模板。
+    expect(DEFAULT_CANDIDATE_RESUME.split('\n')[0]).toContain('2026-12-16 更新');
+    expect(DEFAULT_CANDIDATE_RESUME.split('\n')[0]).toContain('P12');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('### P12 企业 Harness 研发中台');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('DeepSeek Harness');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('S1–S8');
@@ -165,8 +170,10 @@ describe('面试计划题数估算与后端保持一致', () => {
   it('旧默认模板会平滑迁移，自定义简历不被覆盖', () => {
     expect(isLegacyDefaultResume(LEGACY_DEFAULT_CANDIDATE_RESUME)).toBe(true);
     expect(isLegacyDefaultResume(PREVIOUS_DEFAULT_CANDIDATE_RESUME)).toBe(true);
+    expect(isLegacyDefaultResume(V2_DEFAULT_CANDIDATE_RESUME)).toBe(true);
     expect(isLegacyDefaultResume(DEFAULT_CANDIDATE_RESUME)).toBe(false);
     expect(isLegacyDefaultResume('我自己的简历内容')).toBe(false);
+    expect(DEFAULT_RESUME_VERSION_LABEL).toContain('P12');
 
     localStorage.clear();
     localStorage.setItem(
@@ -185,6 +192,27 @@ describe('面试计划题数估算与后端保持一致', () => {
     const { container: container2 } = render(<InterviewPlanTab />);
     const resumeBox2 = container2.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement;
     expect(resumeBox2.value).toContain('### P12 企业 Harness 研发中台');
+
+    // 上一版（3795 字、标题不带版本标记）也要迁移到当前默认模板，避免看起来“没刷新”。
+    localStorage.clear();
+    localStorage.setItem(
+      'p2.interview.plan.v1',
+      JSON.stringify({ resume: V2_DEFAULT_CANDIDATE_RESUME }),
+    );
+    const { container: container3 } = render(<InterviewPlanTab />);
+    const resumeBox3 = container3.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement;
+    expect(resumeBox3.value).toBe(DEFAULT_CANDIDATE_RESUME);
+    expect(screen.getAllByText(DEFAULT_RESUME_VERSION_LABEL).length).toBeGreaterThan(0);
+
+    // 用户自定义内容必须原样保留，不能被默认模板覆盖。
+    localStorage.clear();
+    localStorage.setItem(
+      'p2.interview.plan.v1',
+      JSON.stringify({ resume: '我自己的简历内容，不能被覆盖' }),
+    );
+    const { container: container4 } = render(<InterviewPlanTab />);
+    const resumeBox4 = container4.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement;
+    expect(resumeBox4.value).toBe('我自己的简历内容，不能被覆盖');
     localStorage.clear();
   });
 });

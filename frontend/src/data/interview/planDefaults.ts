@@ -29,7 +29,71 @@ export const DEFAULT_AGENT_JD = `# AI Agent 开发工程师（10–20K）
 - 有任务队列（Celery / RQ）、可观测性（Langfuse）或制造业/电商/客服行业 Agent 落地经验。
 - 有个人开源项目、技术博客或可演示的 AI 应用作品。`;
 
-export const DEFAULT_CANDIDATE_RESUME = `# 个人简历（默认模板，可直接修改或上传文件替换）
+export const DEFAULT_CANDIDATE_RESUME = `# 个人简历（默认模板 · 2026-12-16 更新，含 P12 / P12M；可直接修改或上传文件替换）
+
+## 基本信息
+- 姓名：Enbo
+- 教育：麦考瑞大学（Macquarie University）通讯工程硕士
+- 经历：10+ 年澳洲学习与工作经历，曾以 Sole Trader 个体商户承接运营、仓储与配送相关业务
+- 求职方向：AI Agent 开发 / FDE 全栈工程师（制造业与企业软件方向）
+- 证书与语言：EA 认证，PTE 84 / 雅思 9
+
+## 技术栈
+Python、FastAPI、TypeScript / React、LangGraph / ReAct、DeepSeek Harness、MCP、RAG、PostgreSQL / pgvector、Milvus、Neo4j、Redis、Celery / RQ、Docker Compose、Nginx、MinIO / S3、Langfuse
+
+## 项目经历
+
+### P12 企业 Harness 研发中台（个人项目）
+- 基于 React + FastAPI + LangGraph + DeepSeek Harness + PostgreSQL + MinIO/S3 的研发中台，支持自动 / 半自动研发，覆盖 Agent 进度、交接、证据与多 Agent 交叉评审。
+- 支持 simulated、headless 与 SDK 三类执行器：headless 面向无人值守流水线，SDK / 半自动模式面向需要多轮确认和人工审批的阶段；支持按 S1–S8 段位选择、暂停、恢复和重启续跑。
+- 手写笔记、截图、命令输出、门禁结论和交接材料可作为证据关联到 run 与阶段；事件链、Agent 会话、Token 成本和阻塞状态可回放；多个 Agent 交叉生成和评审方案，S1–S8 闸门、交接单、证据包、评测结果和 Token 账与资产版本绑定，高风险发布保留人工审批，平均分不能覆盖硬门禁。
+- 资产进入对象存储（MinIO / S3），业务数据库只保存元数据、索引和版本关系，文件二进制不落入 PostgreSQL。
+- 配套 P12M 交互原型：按老板、交付、制造、质量、采购、财务六个视角组织，串联研发工艺、计划采购、制造质量和交付回款，并呈现 PLM / MES / QMS / ERP 与内网单向同步的集成边界。
+
+### P2 灵境 CoreAI 学习助手（Personal Agent，个人项目）
+- 基于 React + FastAPI + SQLite + Redis + Whisper + Docker 的 Personal Agent，提供 Web 端与 Windows 桌面端 exe，可从桌面进入学习工作台、视频检索和 Agent 对话。
+- 日历、待办、笔记和番茄钟共用一套后台排程；番茄钟每 15 秒保存快照，支持跨设备续时。
+- 支持聊天、当前视频、精确检索、覆盖总结、学习路线五种自动路由模式，保留十轮会话记忆；本地模型优先、外部模型兜底，可回答视频与知识点问题，并基于知识点生成自测题。
+- 支持目标驱动排程：例如“把这门课排进这周”，Agent 先检索已有笔记和转录视频，给出对应片段与时间段，确认后创建日程、待办和笔记。
+- 课程自动转写并切段，建立 FTS5 与向量双索引；检索链路包含查询改写、混合召回、重排和邻段补全，答案可跳转回原视频片段；独立监控台展示队列、GPU、WAV 缓存与模型状态，Docker + Redis + RQ 将转写、向量和总结拆成三类 worker，按台式机和笔记本队列分工运行。
+
+### P4 Agent 商城（电商多 Agent 客服，个人项目）
+- 基于 React + FastAPI + LangGraph + PostgreSQL + Redis 的面向外设商城的多 Agent 客服：主管 Agent 拆分多意图，导购、售后和订单子 Agent 串行派发，再合并为一轮回复；Redis 保存会话与订单上下文，转人工时保留前文。
+- 商品、订单和售后工具统一接入二次确认、幂等键与审计落库；模型只提出操作建议，不直接修改订单状态。
+- 无外部模型密钥时，可通过 Mock LLM 跑通工具 schema、路由、确认和审计；接入真实模型时只需替换 provider；支持 375px 移动端从商品咨询走到人工坐席，订单与上下文随交接传递。
+
+### P5 企业级知识库底座（个人项目）
+- 基于 React + FastAPI + PostgreSQL + Milvus + Neo4j + Redis/Celery，覆盖三级文档解析、权限隔离、缓存、引用回溯与质量评测。
+- 文档解析按自研 OCR、收费 OCR、多模态兜底逐级升级；质量门禁逐页判断是否升级，预算门禁将高成本链路控制在约 10% 的页面；知识治理综合时间衰减、生效失效门控与 claim 级事实冲突检测，冲突按簇裁决。
+- 同一套规则覆盖入库、模型调用、输出和日志四个出口；PII 识别采用格式校验、校验位、上下文和置信度四级链路，4 项防误报对照均为零命中。
+- 检索融合 BM25 与向量召回，经 RRF、rerank 和引用回填生成结果；Ontology 约束类型与关系，Graph 提供共享实体和多跳线索，Wiki 提供带来源文件指纹的 claim 证据页，图 / Wiki 候选回 PostgreSQL 复核；ACL 前置过滤，缓存按租户隔离，并通过命中率、引用准确率和 P95 评估检索质量。
+
+### P1 SlimTrack（健康管理 Agent，个人项目）
+- 基于 FastAPI + MCP + PostgreSQL + Redis + JWT 的健康管理 Agent：支持在对话中记录体重、饮食、睡眠和运动，例如“掉了两斤”可生成体重事件；周汇总和原因分析综合体重、饮食与睡眠，规则负责计算，模型负责解释。
+- MCP 提供 28 个 tools、7 个 resources、4 个 prompts；slimtrack://health 返回服务、PG 与 Redis 就绪状态，generate_health_report 返回结构化报告；19 个只读工具带 readOnlyHint 可并行调用，写工具通过幂等键去重。
+- 安全与性能包括 JWT + PBKDF2 多租户认证、PG 行级安全 RLS、L1/L2 缓存与 singleflight 防击穿、Redis 滑窗限流；本地 Docker 与腾讯云运行同一套代码。
+
+### P7 企业 Harness 资源管理（评测门禁，个人项目）
+- 基于 FastAPI + SQLite + SQLAlchemy + Docker，用统一协议为 8 个项目执行回归、门禁判决，并输出可 replay 的证据包；发版前统一执行回归，输出 PASS / WARN / BLOCK / ROLLBACK，失败可定位到召回、上下文、引用或工具参数。
+- 每个项目使用独立 adapter 和黄金集，新增项目不需要修改 Runner、指标或门禁；测试执行真实 Agent 链路与工具调用。
+- 证据包包含资产 manifest 哈希、effective config、逐 case trace 和 JUnit 报告，fsync 后原子落盘，历史证据不被覆盖，支持单 case replay；门禁分四层独立判定，硬事实优先否决：ACL 泄漏、重复写或缺证据均直接 BLOCK，即使 correctness 为 0.99 也不能覆盖。
+
+### P10 AI Project Manager（个人项目）
+- 基于 React 19 + TypeScript + FastAPI + PostgreSQL/pgvector + Redis，集中管理 13 个项目、68 条清单、排期、日历和会议；管理层可查看项目组合，成员默认聚焦 P10。
+- AI 排期只生成顺序、依赖和批次建议，具体日期由确定性调度器计算并检测冲突；写入前需要预览确认，人工锁定的排期不会被自动调度覆盖。
+- MCP 提供 11 个工具（8 个读工具、3 个写工具），通过 code.tree / search / read 读取代码仓库；管理层可读取全组合，成员仅限 P10；写操作必须确认并记录审计；进度双口径存储互不覆盖，检索优先调用 P5 的 MCP 混合检索并以 PGVector 兜底，Redis 异常时 1.5 秒超时降级。
+
+### P02 DeepResearch（深度调研 Agent，个人项目）
+- 基于 React + FastAPI + LangGraph + PostgreSQL + Milvus 的深度调研 Agent：11 阶段流水线中，计划确认后才开始检索，未确认不启动后续执行；逐节点落库，断点续跑从原 thread_id 继续；SSE 逐 token 推流，90 秒无进展自动标停滞。
+
+## 自我评价
+具备工程化思维和端到端落地能力，习惯把 LLM 能力放进确定性工程底座，重视可观测性、权限边界、证据链与成本控制。`;
+
+/**
+ * 2026-12-16 第二版默认简历（3795 字，技术栈含 DeepSeek Harness，标题未带版本标记），
+ * 仅用于把浏览器里已保存的旧默认值平滑迁移到当前模板。
+ */
+export const V2_DEFAULT_CANDIDATE_RESUME = `# 个人简历（默认模板，可直接修改或上传文件替换）
 
 ## 基本信息
 - 姓名：Enbo
@@ -196,6 +260,10 @@ export function isLegacyDefaultResume(resume: string): boolean {
   const normalized = resume.trim();
   return (
     normalized === LEGACY_DEFAULT_CANDIDATE_RESUME.trim() ||
-    normalized === PREVIOUS_DEFAULT_CANDIDATE_RESUME.trim()
+    normalized === PREVIOUS_DEFAULT_CANDIDATE_RESUME.trim() ||
+    normalized === V2_DEFAULT_CANDIDATE_RESUME.trim()
   );
 }
+
+/** 当前默认简历在界面上的来源提示，用来一眼区分默认模板和用户自定义/上传内容。 */
+export const DEFAULT_RESUME_VERSION_LABEL = '默认模板 · 2026-12-16 版（含 P12 / P12M）';

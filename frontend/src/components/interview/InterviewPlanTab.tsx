@@ -33,6 +33,7 @@ import {
   DEFAULT_PLAN_COMPANY,
   DEFAULT_PLAN_ROLE,
   DEFAULT_PLAN_SALARY,
+  DEFAULT_RESUME_VERSION_LABEL,
   isLegacyDefaultResume,
 } from '../../data/interview/planDefaults';
 import { generateInterviewJD, generateInterviewPlan, parseResumeFile } from '../../lib/interviewApi';
@@ -326,7 +327,7 @@ export const InterviewPlanTab: React.FC = () => {
 
   const handleLoadResume = () => {
     setResume(DEFAULT_CANDIDATE_RESUME);
-    setNotice('已恢复默认简历模板，可直接编辑或再上传自己的文件。');
+    setNotice(`已恢复默认简历模板（${DEFAULT_RESUME_VERSION_LABEL}），往下滚可看到 P12 项目经历，可直接编辑或再上传自己的文件。`);
     setError('');
   };
 
@@ -539,6 +540,16 @@ export const InterviewPlanTab: React.FC = () => {
           />
           <div className="ip-textarea-foot">
             <span>{resume.length} / 12000 字符</span>
+            {resume.trim() === DEFAULT_CANDIDATE_RESUME.trim() ? (
+              <span className="ip-inline-status is-ok">
+                <ListChecks size={12} />
+                {DEFAULT_RESUME_VERSION_LABEL}
+              </span>
+            ) : (
+              <span className="ip-inline-status">
+                当前为自定义 / 上传简历；想换回内置模板可点「恢复默认简历模板」
+              </span>
+            )}
           </div>
         </div>
 
