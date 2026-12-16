@@ -119,3 +119,11 @@
 - 20–30K JD：页面把薪资范围改为 `20-30K` 后点击「AI 生成 JD」，实际返回 200；结果面板显示「联网检索已使用 · 8 条来源」，JD 标题为 `# AI Agent 开发工程师`，薪资行为 `**薪资：20-30K ｜ 地点：深圳 ｜ 经验：3-5年 ｜ 学历：本科及以上**`，全文 1389 字，未再出现 `10–20K`。本次页面请求受本机本地模型并发排队影响耗时 171.6 秒（在前端 240 秒超时内完成）；同一接口空载实测 33.8–35.5 秒。
 - 运行态接口复测：`POST /api/interview/resume/parse` 对 MD / DOCX / PDF 均 200；`POST /api/interview/plan/jd` 传 `salary=20-30K` 返回 200、`contains_10_20=false`、`contains_20_30=true`、`webUsed=true`、`sources=8`。
 - 自动化回归：后端相关 19 项通过；前端全量 57 文件 / 437 项通过；`npm run build` 通过。
+
+## 九、默认简历按全量项目与 147 看板更新（2026-12-16）
+
+- 扫描来源：147 看板 `http://192.168.3.147/` 的 `projects.json`（16 个项目：P1/P2/P3/P4/P5/P6/P7/P8/P9/P10/P12/P15/P99/P01/P02/P03）、P12 与 P12M 的 README / 架构 / 工具箱文档，以及 P1/P2/P4/P5/P7/P10/ZB02 的项目资料。
+- `frontend/src/data/interview/planDefaults.ts`：默认简历由 1305 字扩到 2873 字；新增 P12 企业研发中台作为首项，写清三层隔离、S1–S8 闸门、L1–L4 否决链、证据包、资产按 sha256 内容寻址与 S3/MinIO 预留、Token 成本指标，并标注 P12M 制造业原型的 Agent 认知层边界；补充 P1 SlimTrack、P5/P7/P10 的可验证证据，保留 P2/P4/ZB02。
+- `frontend/src/components/interview/InterviewPlanTab.tsx`：浏览器本地保存的旧默认简历（与旧模板精确匹配）在读取时自动迁移到新模板；用户手动编辑或上传的简历保持原样。
+- 验证：前端定向 8 项、全量 57 文件 / 439 项通过，`npm run build` 通过；线上 chunk `InterviewPlanTab-Bp57nygm.js` 已包含新模板；内置浏览器刷新并进入「AI 面试计划」后，简历框显示 2873 字且包含「P12 企业研发中台」。
+- 口径说明：147 看板里 P12 的“多 Agent 交叉评审 / P2 插件在线 / 每次交接模型耗时”等表述未在本地 P12 代码与 README 中逐条核实，默认简历只写入代码与文档能对上的 P12 事实；真实 dsh、MinIO 实连与生产多租户仍作为未验证边界，不写成已上线能力。

@@ -33,6 +33,7 @@ import {
   DEFAULT_PLAN_COMPANY,
   DEFAULT_PLAN_ROLE,
   DEFAULT_PLAN_SALARY,
+  isLegacyDefaultResume,
 } from '../../data/interview/planDefaults';
 import { generateInterviewJD, generateInterviewPlan, parseResumeFile } from '../../lib/interviewApi';
 import {
@@ -88,13 +89,15 @@ function readSavedState(): SavedPlanState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SavedPlanState>;
     if (!parsed || typeof parsed !== 'object') return fallback;
+    const savedResume = typeof parsed.resume === 'string' ? parsed.resume : fallback.resume;
+    const resume = isLegacyDefaultResume(savedResume) ? fallback.resume : savedResume;
     return {
       company: typeof parsed.company === 'string' ? parsed.company : fallback.company,
       role: typeof parsed.role === 'string' ? parsed.role : fallback.role,
       salary: typeof parsed.salary === 'string' ? parsed.salary : fallback.salary,
       extra: typeof parsed.extra === 'string' ? parsed.extra : '',
       jd: typeof parsed.jd === 'string' ? parsed.jd : fallback.jd,
-      resume: typeof parsed.resume === 'string' ? parsed.resume : fallback.resume,
+      resume,
       durationMinutes:
         typeof parsed.durationMinutes === 'number' && Number.isFinite(parsed.durationMinutes)
           ? Math.max(20, Math.min(180, parsed.durationMinutes))

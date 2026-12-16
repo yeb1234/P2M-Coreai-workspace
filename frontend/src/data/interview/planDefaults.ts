@@ -29,7 +29,66 @@ export const DEFAULT_AGENT_JD = `# AI Agent 开发工程师（10–20K）
 - 有任务队列（Celery / RQ）、可观测性（Langfuse）或制造业/电商/客服行业 Agent 落地经验。
 - 有个人开源项目、技术博客或可演示的 AI 应用作品。`;
 
-export const DEFAULT_CANDIDATE_RESUME = `# 个人简历（简版，可替换为你自己的简历）
+export const DEFAULT_CANDIDATE_RESUME = `# 个人简历（默认模板，可直接修改或上传文件替换）
+
+## 基本信息
+- 姓名：Enbo
+- 教育：麦考瑞大学（Macquarie University）通讯工程硕士
+- 经历：10+ 年澳洲学习与工作经历，曾以 Sole Trader 个体商户承接运营、仓储与配送相关业务
+- 求职方向：AI Agent 开发 / FDE 全栈工程师（制造业与企业软件方向）
+- 证书与语言：EA 认证，PTE 84 / 雅思 9
+
+## 技术栈
+Python、FastAPI、TypeScript / React、LangGraph / ReAct、MCP、RAG、PostgreSQL / pgvector、Milvus、Redis、Celery / RQ、Docker Compose、Nginx、MinIO / S3、Langfuse
+
+## 项目经历
+
+### P12 企业研发中台（Harness 交付治理，个人项目）
+- 基于 FastAPI + React 19 + PostgreSQL/SQLite 的三层隔离研发中台：控制面管项目、流水线、门禁与证据；执行面预留 DeepSeek Harness 三档执行器（simulated / headless / SDK，默认 simulated）；展示面只走 HTTP API。
+- 将交付拆成 S1–S8 闸门（方案、设计、实现、验证、评估、门禁、评审、发布），每次交接落验收条件、产物版本与证据包；支持按需选段、暂停/恢复、重启续跑，S8 自动补齐门禁和人工评审。
+- 门禁采用 L1–L4 否决链：L1 硬事实（ACL 泄漏、重复写、缺证据等）直接 BLOCK，L2 指标阈值、L3 相对基线、L4 人工签字；阶段尝试保留 digest，历史结论固定 policy 版本。
+- 资产版本不可变，文件正文按 sha256 内容寻址，业务库只存元数据、索引与版本关系，预留 S3/MinIO 存储切换；记录 Token 成本指标并接入可选 Langfuse trace。
+- 配套 P12M 制造业协作原型：22 个页面、六角色视角，明确 Agent 只做认知层，排产/工单/库存等确定性状态由 PLM/MES/QMS/ERP 承担，写操作需权限校验与人工确认。
+
+### P2 灵境 CoreAI 学习与面试平台（个人项目）
+- 基于 FastAPI + PostgreSQL/pgvector + Redis/RQ + React + Docker Compose 的个人学习与内容平台，包含日历待办、笔记、番茄钟、视频转写检索与面试 Agent。
+- 视频转写、向量化和总结拆成三类 RQ worker，Docker + Redis 队列分工；字幕 worker 用 PostgreSQL advisory lock + Redis 启动恢复锁避免重复执行。
+- 面试题库支持 summary/detail 分离、Redis 读穿缓存与项目追问分轨；AI 模拟面试计划支持联网 JD、简历上传解析、时长/风格编排与 MD/HTML 导出。
+- 问答助手接入 LangGraph HITL，支持本地 Qwen4 与外部 DeepSeek 双通道、请求级超时重试与 request_id → Langfuse trace 溯源。
+
+### P4 Agent 商城（电商多 Agent 客服，个人项目）
+- 基于 FastAPI + React + LangGraph + Redis + PostgreSQL，主管 Agent 拆分多意图后串行派发导购 / 售后 / 订单子 Agent，最后合并回一轮；转人工不丢会话与订单上下文。
+- 商品、订单、售后等写操作统一走二次确认、幂等键与审计落库，模型只负责提议；工具 scopes 按租户/用户隔离，错误结构化回灌并缺槽位反问。
+- 提供 Mock LLM 模式，无密钥也能跑通工具 schema、路由、确认与审计链路，切换真实模型只替换 provider。
+
+### P5 企业级知识库底座（个人项目）
+- 基于 FastAPI + PostgreSQL + Milvus + Redis/Celery 的多租户 RAG 底座，覆盖三级文档解析、切分、入库、检索、权限、缓存与评估。
+- 检索采用 BM25 + 向量混合召回、rerank 与引用回填，租户/文档 ACL 前置过滤，缓存按租户隔离；评测跟踪命中率、引用准确率与 P95。
+- 引入页级质量门禁与预算闸门控制 OCR/多模态升级成本，知识治理包含时间衰减、生效失效门控与 claim 级冲突检测。
+
+### P1 SlimTrack（健康管理 Agent，个人项目）
+- 基于 FastAPI + PostgreSQL + Redis + React，支持体重、饮食、睡眠、运动记录与聊天式录入；规则先算数据，模型只负责解释和归因。
+- MCP 对外提供 28 tools / 7 resources / 4 prompts，19 个只读工具带 readOnlyHint，写工具幂等去重；使用 JWT + PBKDF2 多租户、PG 行级安全 RLS、L1/L2 缓存 + singleflight 与 Redis 滑窗限流。
+
+### P7 企业 Harness 资源管理（评测门禁，个人项目）
+- 8 个项目按统一的 adapter + 黄金集接入回归，输出 PASS / WARN / BLOCK / ROLLBACK 判决及可 replay 的证据包（资产 manifest 哈希、effective config、逐 case trace、junit）。
+- 四层门禁独立判定，ACL 泄漏 / 重复写 / 缺证据等硬事实一票否决；失败可定位到召回、上下文、引用或工具参数。
+
+### P10 AI Project Manager（个人项目）
+- React 19 + FastAPI 异步 + PostgreSQL/pgvector + Redis 的项目管理台，覆盖项目、清单、排期、里程碑、日历与留言板；AI 只给出顺序/依赖，日期由确定性调度器按工作日与容量计算。
+- MCP 暴露 11 个工具（8 读 / 3 写），code.tree/search/read 只读仓库，写操作必须 confirm 并审计；Redis 假死 1.5s 超时降级。
+
+### ZB02 DeepResearch（深度调研 Agent，个人项目）
+- 11 阶段调研流水线：计划确认后检索，逐节点落库，支持断点续跑与 SSE 推流；多源抓取后做 URL/正文/标题三层去重、BM25 + 向量 RRF 融合、claim 事实校验与引用回链。
+
+## 自我评价
+具备工程化思维和端到端落地能力，习惯把 LLM 能力放进确定性工程底座，重视可观测性、权限边界、证据链与成本控制。`;
+
+/**
+ * 上一版默认简历模板，仅用于把浏览器里已保存的旧默认值平滑迁移到新模板。
+ * 用户手动编辑或上传过的简历不会命中，仍按用户内容保留。
+ */
+export const LEGACY_DEFAULT_CANDIDATE_RESUME = `# 个人简历（简版，可替换为你自己的简历）
 
 ## 基本信息
 - 姓名：Enbo
@@ -68,3 +127,7 @@ Python、FastAPI、TypeScript / React、LangGraph / ReAct、RAG、MCP、PostgreS
 
 ## 自我评价
 具备工程化思维和端到端落地能力，习惯把 LLM 能力放进确定性工程底座中，重视可观测性、权限边界与成本控制。`;
+
+export function isLegacyDefaultResume(resume: string): boolean {
+  return resume.trim() === LEGACY_DEFAULT_CANDIDATE_RESUME.trim();
+}
