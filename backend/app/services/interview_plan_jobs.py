@@ -214,6 +214,8 @@ def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict
         "resultVersion": getattr(job, "result_version", None),
         "llmProvider": llm_provider,
         "llmModel": str(payload.get("llm_model") or "").strip()[:120],
+        "planMode": str(payload.get("plan_mode") or "standard"),
+        "fullCategory": str(payload.get("full_category") or ""),
         "result": result,
     }
     if include_payload:
@@ -248,6 +250,8 @@ def job_history_item(job: InterviewPlanJob) -> dict[str, Any]:
         "hasResult": isinstance(job.result, dict) and bool(job.result),
         "llmProvider": normalize_llm_provider(payload.get("llm_provider")),
         "llmModel": str(payload.get("llm_model") or "").strip()[:120],
+        "planMode": str(payload.get("plan_mode") or "standard") if job.kind == "plan" else None,
+        "fullCategory": str(payload.get("full_category") or "") if job.kind == "plan" else None,
         "provider": str(result.get("provider") or "")[:20] if isinstance(result, dict) else "",
         "model": str(result.get("model") or "")[:120] if isinstance(result, dict) else "",
         "cacheHit": bool(getattr(job, "cache_hit", False)),
@@ -944,6 +948,8 @@ def run_interview_plan_job(job_id: str) -> None:
                 styles=list(payload.get("styles") or []),
                 llm_provider=requested_provider,
                 llm_model=str(payload.get("llm_model") or ""),
+                plan_mode=str(payload.get("plan_mode") or "standard"),
+                full_category=str(payload.get("full_category") or ""),
                 progress=progress,
                 on_delta=on_delta,
             )

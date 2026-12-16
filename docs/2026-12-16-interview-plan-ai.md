@@ -515,3 +515,51 @@
 | 浏览器验收（Playwright，真实后端） | 登录管理员 → 载入验收计划（仅拦截 `/plan/jobs/latest` 恢复）→ 点单题「加入题库」后按钮变「已在题库」并提示 `已加入题库新题区（NEW-...）` → 切「常规题」题库页，新题出现在「新题收藏」分组，搜索/列表可见，点开抽屉展示题干背景、评分点、追问与「新题收藏 · AI 生成」页脚；截图 `.ui-audit/plan-bank-add.png`、`.ui-audit/plan-bank-list.png`、`.ui-audit/plan-bank-detail.png`。验收临时题与事件日志已从数据库清理。 |
 
 > 说明：本轮实现的是 `docs/2026-12-17-question-bank-new-area-discussion.md` 推荐的「第一阶段」简化落地；题目编辑/下架、引用子表与旧题统一迁库留待后续。
+
+## 二十三、超全学习版与三类内置完整版题库（2026-12-17，v7.7.0）
+
+### 23.1 需求与定位
+
+- 标准模式继续按面试时长估算题数（如 120 分钟约 20 题），用于限时模拟与考前训练。
+- 新增「超全学习版」：不按分钟限制题数，由 LLM 根据知识覆盖情况决定总题数与分批续写节奏，面向长期学习材料。
+- 内置三类完整版备选，均已提前用 DeepSeek V4.1 Flash（`deepseek-v4.1-flash-1017`，`thinking=disabled`）生成并导入静态题库，直接可学，不必每次现场生成：
+  1. 常规 Agent 开发（`full-agent-dev`，48 题）
+  2. 常规 Agent FDE（`full-agent-fde`，48 题）
+  3. 制造业 FDE（`full-manufacturing-fde`，48 题）
+- 第四类不预置：用户在下方贴自定义 JD，走 `full_category=custom` 的运行时超全学习版分段生成。
+
+### 23.2 后端分段续写机制
+
+实现位于 `backend/app/services/interview_plan.py`：
+
+- 模式常量：`PLAN_MODE_STANDARD = "standard"`、`PLAN_MODE_FULL = "full"`；安全护栏 `FULL_PLAN_BATCH_SIZE = 10`、`FULL_PLAN_MAX_QUESTIONS = 120`、外部通道 `FULL_PLAN_MAX_BATCHES_EXTERNAL = 12`、本地通道 `FULL_PLAN_MAX_BATCHES_LOCAL = 6`。
+- 首批提示词要求模型输出整体框架 `coveragePlan`、第 1 批题目 `questions`、下一批主题 `nextTopics` 与是否结束 `done`；后续由 `_full_continuation_prompt` 携带已生成题干与 `nextTopics` 续写下一批，直到 `done=true`、没有新题且没有 `nextTopics`、达到题数上限或批数上限。
+- 每批合并后执行 `_dedupe_question_stems`：按字符二元组 Jaccard 相似度 ≥ 0.78 过滤近似重复题，避免模型分批续写时换句话重出。
+- 本地通道保持流式，超全版预算为 `LOCAL_PLAN_BUDGET_S * 2`；外部通道单批 `max_tokens` 约 6000–9000、超时 180s，并记录每批完成日志（本批/累计题数、nextTopics 数量、done）。
+- `normalize_plan` 支持 `plan_mode / full_category`：full 模式不把题目截断到目标题数、不强行凑 timeline 时长、单段允许最长 240 分钟；返回 `planMode / fullCategory / fullCategoryLabel / fullBatchCount`，`targetQuestionCount` 等于最终题数。标准模式保持原逻辑。
+- 接口 `POST /api/interview/plan/generate` 的入参加入 `plan_mode: "standard" | "full"`、`full_category`（最长 40）；任务 payload、`job_to_dict` 与历史记录同步透传 `planMode / fullCategory`。提示词版本升至 `ip-plan-2026.12.17.2`。
+
+### 23.3 三类内置完整版题库
+
+- 生成脚本：`backend/scripts/generate_full_banks.py`，读取根目录 `.env` 的外部模型配置，按分类并行、每类 6 个学习模块 × 8 题，共 3 × 48 = 144 题，原始结果写 `.ui-audit/full_banks_raw.json`。
+- 导入脚本：`backend/scripts/import_full_banks.py`，幂等清理 `FULL-` 前缀旧题后追加，同时写前端 `frontend/src/data/interview/questions.json` 与后端 `backend/app/data/interview_questions.json`，校准 `version: 2`、`count: 572`、`groups`、`resumeGroups`。
+- 题号前缀：`FULL-AD-101..608`（常规 Agent 开发）、`FULL-FDE-101..608`（常规 Agent FDE）、`FULL-MFG-101..608`（制造业 FDE）；静态题库由 428 题增至 572 题，前后端 JSON SHA256 前 12 位均为 `0bfcf2ed3833`。
+- 144 题统计：题型 `system 32 / scenario 27 / concept 23 / project 17 / troubleshoot 16 / behavioral 14 / compare 10 / debug 5`；难度 `高级 72 / 中档 68 / 压轴 3 / 基础 1`；平均题干约 72.7 字、平均答案约 495 字；无空题/缺答案、ID 全唯一。
+- 题库接口 `GET /api/interview/questions` 的 `limit` 上限与 `interview_library.list_question_summaries` 内部 clamp 均由 400 提升至 1200；前端题库页一次拉取 1200 题，避免 572 题被截断。
+
+### 23.4 前端交互
+
+- 计划页新增「出题版本」二选一：标准模拟面试 / 超全学习版；选择超全学习版后顶部预览显示「超全学习版 / 不限」，时长输入禁用，提交按钮显示「生成超全学习版（… · LLM 决定题数）」；`planMode / fullCategory` 写入本地保存状态，历史复用与资料档案载入时可恢复。
+- 新增「完整版备选」卡片区（`FULL_PLAN_PRESETS`）：三类卡片均可「选此分类」或「打开内置题库」；自定义 JD 可选 `custom`，提示贴入 JD 后分段生成。
+- 题库页顶部新增 `.iv-complete-strip` 完整版区域，展示三类分类卡片（题数 / 已掌握数量），点击即按 `group='complete' + resumeGroup` 筛选；来源下拉新增「完整版」；计划页点「打开内置题库」可跨页签定位到对应分类（`bankFocus` / `onOpenFullBank`）。
+
+### 23.5 验证与发布
+
+| 项 | 结果 |
+| --- | --- |
+| 后端定向回归 | `test_interview_plan_full_mode.py + test_interview_plan.py + test_interview_library.py + test_interview_generation_cache.py` **62 passed**（另曾 `full_mode + plan + library` 52 passed） |
+| 前端单测 / 构建 | `interviewPlan.test.tsx` 11 passed；计划相关两文件 **25 passed**；`npm run build` 通过 |
+| 真实外部模型端到端（Playwright 同款登录态脚本） | `plan_mode=full` + `full_category=custom` + `deepseek-v4.1-flash-1017`：12 批分段续写全部成功，约 144 秒返回 `status=done`，最终 **110 题**（12 批共 120 题中 10 题被近似题干去重过滤），`planMode=full / fullCategory=custom / fullCategoryLabel=自定义 JD`；首两批日志确认按 `nextTopics` 续写且 `done=false`。端到端后补了两处结果整理：`normalize_plan` 保留 `fullBatchCount`、清理标题里的「（第 1 批）」后缀，并补单测覆盖。 |
+| 浏览器验收（Playwright，真实账号与后端） | 题库页完整版条 3 类各 48 题；点「常规 Agent 开发」显示 48 题并可开抽屉看详情；计划页切超全学习版后选「制造业 FDE」再点「打开内置题库」，自动跳到题库页并筛选该分类 48 题；截图 `.ui-audit/fullbank-list.png`、`fullbank-category.png`、`fullbank-detail.png`、`plan-full-mode.png`、`fullbank-mfg.png` |
+| 部署 | 重建前端 `dist` 与后端镜像，重启 `backend / worker / interview-worker` |
+| 产品版本 | `7.6.1 → 7.7.0`（`frontend/package.json` 与 `FALLBACK_APP_VERSION` 同步） |

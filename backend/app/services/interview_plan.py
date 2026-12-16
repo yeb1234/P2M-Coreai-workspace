@@ -154,6 +154,85 @@ LOCAL_JD_BUDGET_S = 630
 EXTERNAL_PLAN_TIMEOUT_S = 180
 EXTERNAL_SEGMENT_THRESHOLD = 10
 
+# 超全学习版：题目数量由 LLM 决定，不按时长硬收敛；主链路通过多批续写生成。
+# 硬上限只做成本/死循环防护，不当作目标题数。
+PLAN_MODE_STANDARD = "standard"
+PLAN_MODE_FULL = "full"
+FULL_PLAN_MAX_BATCHES_EXTERNAL = 12
+FULL_PLAN_MAX_BATCHES_LOCAL = 6
+FULL_PLAN_BATCH_SIZE = 10
+FULL_PLAN_MAX_QUESTIONS = 120
+FULL_PLAN_CATEGORY_LABELS = {
+    "agent-dev": "常规 Agent 开发",
+    "agent-fde": "常规 Agent FDE",
+    "manufacturing-fde": "制造业 FDE",
+    "custom": "自定义 JD",
+}
+
+
+def normalize_plan_mode(value: str | None) -> str:
+    """标准版按时长估算题数；超全学习版由 LLM 决定，不限制固定题数。"""
+    mode = str(value or PLAN_MODE_STANDARD).strip().lower()
+    if mode in {"full", "complete", "unlimited", "超全", "完整版"}:
+        return PLAN_MODE_FULL
+    return PLAN_MODE_STANDARD
+
+
+def normalize_full_category(value: str | None) -> str:
+    raw = str(value or "").strip().lower()
+    aliases = {
+        "full-agent-dev": "agent-dev",
+        "agent_dev": "agent-dev",
+        "agent": "agent-dev",
+        "常规agent开发": "agent-dev",
+        "full-agent-fde": "agent-fde",
+        "agent_fde": "agent-fde",
+        "fde": "agent-fde",
+        "常规agent fde": "agent-fde",
+        "full-manufacturing-fde": "manufacturing-fde",
+        "manufacturing_fde": "manufacturing-fde",
+        "manufacturing": "manufacturing-fde",
+        "制造业fde": "manufacturing-fde",
+        "制造fde": "manufacturing-fde",
+    }
+    raw = aliases.get(raw, raw)
+    return raw if raw in FULL_PLAN_CATEGORY_LABELS else "custom"
+
+
+def _dedupe_question_stems(items: list[Any], threshold: float = 0.78) -> list[Any]:
+    """合并分段结果时拦掉近似重复题，避免超全版越长越重复。"""
+
+    def _norm(text: str) -> str:
+        return re.sub(r"[\s，。、；：！？,.!?;:（）()【】\[\]\"'“”‘’]", "", str(text or "").lower())
+
+    def _bigrams(text: str) -> set[str]:
+        if len(text) < 2:
+            return {text} if text else set()
+        return {text[i : i + 2] for i in range(len(text) - 1)}
+
+    kept: list[Any] = []
+    signals: list[set[str]] = []
+    for item in items:
+        if isinstance(item, dict):
+            stem = str(item.get("question") or item.get("title") or item.get("prompt") or "")
+        else:
+            stem = str(item or "")
+        normalized = _norm(stem)
+        if not normalized:
+            continue
+        grams = _bigrams(normalized)
+        duplicate = False
+        for signal in signals:
+            union = grams | signal
+            if union and len(grams & signal) / len(union) >= threshold:
+                duplicate = True
+                break
+        if duplicate:
+            continue
+        signals.append(grams)
+        kept.append(item)
+    return kept
+
 
 class InterviewPlanError(RuntimeError):
     pass
@@ -364,9 +443,13 @@ def normalize_plan(
     target_question_count: int,
     web_result: dict[str, Any],
     bank_refs: list[dict[str, Any]] | None = None,
+    plan_mode: str = PLAN_MODE_STANDARD,
+    full_category: str = "",
 ) -> dict[str, Any]:
     if isinstance(payload.get("plan"), dict):
         payload = {**payload, **payload["plan"]}
+    mode = normalize_plan_mode(plan_mode)
+    category = normalize_full_category(full_category) if mode == PLAN_MODE_FULL else ""
 
     style_labels = [STYLE_LABELS[key] for key in normalize_styles(styles)]
     raw_questions = _pick(payload, "questions", "questionList", "question_list", default=[])
@@ -378,7 +461,7 @@ def normalize_plan(
 
     questions: list[dict[str, Any]] = []
     for index, raw in enumerate(raw_questions):
-        if len(questions) >= target_question_count:
+        if mode != PLAN_MODE_FULL and len(questions) >= target_question_count:
             break
         if isinstance(raw, str):
             raw = {"question": raw}
@@ -462,6 +545,7 @@ def normalize_plan(
             item["weight"] = int(round(item["weight"] * 100 / total_weight))
         weights[-1]["weight"] = max(0, 100 - sum(int(item["weight"]) for item in weights[:-1]))
 
+    minute_max = 240 if mode == PLAN_MODE_FULL else 120
     timeline_raw = _pick(payload, "timeline", "agenda", "phases", default=[])
     timeline: list[dict[str, Any]] = []
     if isinstance(timeline_raw, list):
@@ -474,18 +558,19 @@ def normalize_plan(
             timeline.append(
                 {
                     "phase": phase,
-                    "minutes": _clean_int(_pick(item, "minutes", "duration"), 10, 1, 120),
+                    "minutes": _clean_int(_pick(item, "minutes", "duration"), 10, 1, minute_max),
                     "goal": _clean_str(_pick(item, "goal", "focus", "description"), 200),
                     "questionCount": _clean_int(_pick(item, "questionCount", "question_count", "questions"), 0, 0, 30),
                 }
             )
     if not timeline:
         timeline = _fallback_timeline(duration_minutes, len(questions), "handwrite" in normalize_styles(styles))
-    else:
+    elif mode != PLAN_MODE_FULL:
         total = sum(item["minutes"] for item in timeline)
         delta = duration_minutes - total
         if delta != 0:
-            # 把差额挂到时长最大的阶段，保证展示的总时长和用户选择一致。
+            # 标准版把差额挂到时长最大的阶段，保证展示的总时长和用户选择一致；
+            # 超全学习版时间不封顶，允许学习路径各阶段自由估算。
             biggest = max(timeline, key=lambda row: row["minutes"])
             biggest["minutes"] = max(1, biggest["minutes"] + delta)
 
@@ -499,6 +584,9 @@ def normalize_plan(
     }
 
     title = _clean_str(_pick(payload, "title"), 120)
+    if mode == PLAN_MODE_FULL:
+        # 分段生成时模型常把第一批标题写成「…（第 1 批）」，最终计划标题不应带批次号。
+        title = re.sub(r"\s*[（(]\s*第?\s*\d+\s*批(?:次)?\s*[）)]\s*$", "", title).strip()
     if not title:
         title = f"{company or '目标公司'} · {role} 模拟面试计划"
 
@@ -527,7 +615,15 @@ def normalize_plan(
         "role": _clean_str(role, 80),
         "salary": _clean_str(salary, 40),
         "durationMinutes": duration_minutes,
-        "targetQuestionCount": target_question_count,
+        "targetQuestionCount": len(questions) if mode == PLAN_MODE_FULL else target_question_count,
+        "planMode": mode,
+        "fullCategory": category,
+        "fullCategoryLabel": FULL_PLAN_CATEGORY_LABELS.get(category, "") if mode == PLAN_MODE_FULL else "",
+        "fullBatchCount": _clean_int(
+            _pick(payload, "fullBatchCount", "full_batch_count", default=0), 0, 0, 36
+        )
+        if mode == PLAN_MODE_FULL
+        else 0,
         "styleLabels": style_labels,
         "candidateSummary": _clean_str(_pick(payload, "candidateSummary", "candidate_summary", "resumeSummary"), 700),
         "jobSummary": _clean_str(_pick(payload, "jobSummary", "job_summary", "roleSummary"), 700),
@@ -736,7 +832,12 @@ def _plan_prompt(
     sources_block: str,
     bank_refs: list[dict[str, Any]] | None = None,
     compact: bool = False,
+    plan_mode: str = PLAN_MODE_STANDARD,
+    full_category: str = "",
 ) -> str:
+    mode = normalize_plan_mode(plan_mode)
+    is_full = mode == PLAN_MODE_FULL
+    category = normalize_full_category(full_category) if is_full else ""
     keys = normalize_styles(styles)
     style_rules = "\n".join(f"- {STYLE_LABELS[key]}：{_STYLE_INSTRUCTIONS[key]}" for key in keys)
     style_names = "、".join(STYLE_LABELS[key] for key in keys)
@@ -775,7 +876,37 @@ def _plan_prompt(
 - competencyWeights 4 项，timeline 3–4 段，resumeRisks 3 条，tips 4 条，closingQuestions 3 条。
 - 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
 """
-    return f"""你是一名严格但务实的技术面试官。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，设计一套可以直接照着面试的模拟面试计划。
+    if is_full:
+        category_label = FULL_PLAN_CATEGORY_LABELS.get(category, "自定义 JD")
+        first_batch = min(8, FULL_PLAN_BATCH_SIZE) if compact else FULL_PLAN_BATCH_SIZE
+        quantity_block = f"""出题版本：超全学习版（{category_label}）——作为长期学习材料，题目数量由你决定，不设固定上限（本批先输出第 1 批约 {first_batch} 道；后续会按你说的 nextTopics 继续分批生成，直到覆盖完成）。
+学习范围：围绕岗位 JD、简历、联网资料与题库参考，尽量完整覆盖核心能力、常见场景、易错边界和项目追问；不要为了凑数出重复题或低价值八股。"""
+        timeline_rule = (
+            "timeline 用学习模块表示：phases 的 minutes 填建议学习时长即可，不要求合计等于某个固定分钟数；"
+            f"questions 本次只输出第 1 批约 {first_batch} 道，并给出 coveragePlan（计划覆盖的学习模块）和 nextTopics（尚未覆盖、下一批继续的模块）；done 先填 false。"
+        )
+        template_extra = """,
+  "coveragePlan": ["计划覆盖的学习模块"],
+  "nextTopics": ["尚未覆盖、下一批继续的模块"],
+  "done": false"""
+        full_rules = f"""
+超全学习版额外要求：
+- 题目要能当学习材料：每题 referenceAnswer 可以写到 180–320 字，讲清结论、机制、边界与面试口径；不要编造简历事实。
+- 第一批只输出完整框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 1 批题目，不要一次输出全部题。
+- 必须输出 coveragePlan、nextTopics、done 三个字段；后续批次会只续写 questions/nextTopics/done。
+- 题型要混合，避免连续多题同一问法；题干尽量 40–100 字，不要把多个大问题塞进一道题。"""
+        intro = (
+            "你是一名严格但务实的技术面试官兼学习导师。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，"
+            "设计一套超全学习版题库：不按面试时长硬性限制题数，由你决定覆盖范围与总量，作为长期复习材料。"
+        )
+    else:
+        quantity_block = f"""面试时长：{duration_minutes} 分钟
+题目数量：必须正好 {target_question_count} 道题（时间已按每题含追问估算，不要增减）"""
+        timeline_rule = f"timeline 的 phases 分钟数合计必须正好等于 {duration_minutes} 分钟；questions 数量必须正好是 {target_question_count} 道。"
+        template_extra = ""
+        full_rules = ""
+        intro = "你是一名严格但务实的技术面试官。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，设计一套可以直接照着面试的模拟面试计划。"
+    return f"""{intro}
 
 <target>
 公司/团队/地址：{company or '未指定'}
@@ -802,8 +933,7 @@ def _plan_prompt(
 {bank_block}
 </question_bank>
 
-面试时长：{duration_minutes} 分钟
-题目数量：必须正好 {target_question_count} 道题（时间已按每题含追问估算，不要增减）
+{quantity_block}
 风格偏好：{style_names}
 {style_rules}
 
@@ -814,10 +944,10 @@ def _plan_prompt(
 2.2 把岗位判断落实到计划里：jobSummary 开头先说明这是单岗位、同义改写还是多岗位融合（融合岗要写清主岗、兼岗与权重）；competencyWeights 与题目要覆盖融合后的公共能力和各方向差异化能力，不能只按原始岗位名称字面出题。例如 AI 应用开发 + FDE 融合岗，既要考 LLM/RAG/Agent 工程，也要考需求拆解、现场部署与排障。
 2.3 薪资写法只用于校准岗位级别与回答深度：保持用户原文口径（月薪/年薪/×薪/面议），不要改成别的区间，也不要在题目里写与用户填写冲突的薪资。
 3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 个追问）、referenceAnswer（可直接照读的完整参考答案，80–180 字，包含结论、原理和结合简历/项目的答法）、answerOutline（2–4 条回答要点）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
-4. timeline 的 phases 分钟数合计必须正好等于 {duration_minutes} 分钟；questions 数量必须正好是 {target_question_count} 道。
+4. {timeline_rule}
 5. 不要编造候选人没写过的经历；简历里没证据的点要放进 resumeRisks。
 6. type 只能用：{allowed_types}。
-6.1 {handwrite_rule}
+6.1 {handwrite_rule}{full_rules}
 7. 只输出一个 JSON 对象，不要 Markdown 代码围栏，不要额外解释。字段模板：
 {compact_rules}{{
   "title": "面试计划标题",
@@ -831,7 +961,7 @@ def _plan_prompt(
   ],
   "resumeRisks": ["简历风险点/待核实点"],
   "tips": ["面试准备建议"],
-  "closingQuestions": ["建议候选人反问的问题"]
+  "closingQuestions": ["建议候选人反问的问题"]{template_extra}
 }}"""
 
 
@@ -1146,6 +1276,149 @@ def _invoke_external_plan_chunked(
     return merged, config.model
 
 
+def _full_question_stem(item: Any) -> str:
+    if isinstance(item, dict):
+        return str(item.get("question") or item.get("title") or item.get("prompt") or "").strip()
+    return str(item or "").strip()
+
+
+def _full_continuation_prompt(
+    *,
+    chunk_index: int,
+    prior_questions: list[str],
+    coverage_plan: list[str],
+    next_topics: list[str],
+    batch_size: int,
+) -> str:
+    """超全学习版续写提示：只接上一批没覆盖完的模块，LLM 自己决定何时 done。"""
+    prior = "\n".join(
+        f"- 第{i + 1}题：{text[:110]}" for i, text in enumerate(prior_questions[-90:])
+    )
+    covered = "、".join(coverage_plan[:12]) or "（按上一批内容继续）"
+    pending = "、".join(next_topics[:12]) or "（由你判断还有哪些高价值空白）"
+    return f"""你正在续写同一套「超全学习版」技术面试学习题库（第 {chunk_index + 1} 批）。
+
+## 已覆盖 / 计划覆盖模块
+{covered}
+
+## 下一批优先补的模块
+{pending}
+
+## 已生成题目（绝对不能重复，也不要只换措辞重出）
+{prior or '（无）'}
+
+## 续写要求
+1. 只输出一个 JSON 对象：{{"questions": [...], "nextTopics": [...], "done": false}}，不要代码围栏和解释。
+2. 本批生成约 {batch_size} 道新题，优先覆盖 nextTopics 里的模块和尚未覆盖的高价值空白。
+3. 每道题字段与第一批一致且完整：question、type、difficulty、minutes、why、bankQuestionId、assess、followUps、referenceAnswer、answerOutline。
+4. 题目要当成长期学习材料写：题干 40–100 字，referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
+5. 如果核心模块已经覆盖完整、没有足够高价值的新题，就返回 "questions": [] 且 "done": true；否则 done 填 false，并在 nextTopics 写下一批还想补的模块。"""
+
+
+def _invoke_full_plan(
+    provider: str,
+    first_prompt: str,
+    *,
+    final_prompt_suffix: str,
+    model_override: str | None,
+    compact: bool,
+    on_delta: Callable[[str], None] | None = None,
+) -> tuple[dict[str, Any], str]:
+    """超全学习版：第一批出框架 + 题目，后续按模型给出的 nextTopics 分段续写直到 done。"""
+    config = (
+        resolve_config(provider, 0.4, model_override=model_override)
+        if model_override
+        else resolve_config(provider, 0.4)
+    )
+    if not config.base_url or not config.api_key:
+        raise InterviewPlanError(f"{provider} 通道没有配置")
+    max_batches = FULL_PLAN_MAX_BATCHES_LOCAL if provider == "local" else FULL_PLAN_MAX_BATCHES_EXTERNAL
+    batch_size = 8 if compact else FULL_PLAN_BATCH_SIZE
+    merged: dict[str, Any] = {}
+    collected: list[Any] = []
+    prior_questions: list[str] = []
+    coverage_plan: list[str] = []
+    next_topics: list[str] = []
+    batches_done = 0
+    for index in range(max_batches):
+        if index == 0:
+            prompt = first_prompt
+        else:
+            prompt = _full_continuation_prompt(
+                chunk_index=index,
+                prior_questions=prior_questions,
+                coverage_plan=coverage_plan,
+                next_topics=next_topics,
+                batch_size=batch_size,
+            )
+            if final_prompt_suffix:
+                prompt = f"{prompt}\n\n## 当前通道补充要求\n{final_prompt_suffix}"
+        if provider == "local":
+            model = build_chat_model(  # type: ignore[arg-type]
+                "local",
+                temperature=0.4,
+                max_tokens=max(5200, min(12000, 2200 + batch_size * 480)),
+                timeout_s=LOCAL_PLAN_TIMEOUT_S,
+                streaming=True,
+                model=model_override,
+            )
+            text = _local_stream_text(model, prompt, on_delta)
+            if not text.strip():
+                raise InterviewPlanError("local 通道在超全学习版续写时返回空内容")
+            parsed = parse_json_object(text)
+        else:
+            model = build_chat_model(  # type: ignore[arg-type]
+                "external",
+                temperature=0.4,
+                max_tokens=max(6000, min(9000, 2000 + batch_size * 560)),
+                timeout_s=EXTERNAL_PLAN_TIMEOUT_S,
+                streaming=False,
+                model=model_override,
+            )
+            parsed = _external_invoke_json(model, prompt, label=f"超全版第 {index + 1} 批")
+        raw_questions = parsed.get("questions")
+        if isinstance(raw_questions, dict):
+            raw_questions = [raw_questions]
+        if not isinstance(raw_questions, list):
+            raw_questions = []
+        if index == 0:
+            merged = {
+                key: value
+                for key, value in parsed.items()
+                if key not in {"questions", "coveragePlan", "coverage_plan", "nextTopics", "next_topics", "done"}
+            }
+            raw_coverage = parsed.get("coveragePlan") or parsed.get("coverage_plan") or []
+            coverage_plan = [str(item).strip() for item in raw_coverage if str(item).strip()][:24]
+            if not raw_questions:
+                raise InterviewPlanError("超全学习版第 1 批没有生成面试题")
+        collected.extend(raw_questions)
+        collected = _dedupe_question_stems(collected)
+        if len(collected) > FULL_PLAN_MAX_QUESTIONS:
+            collected = collected[:FULL_PLAN_MAX_QUESTIONS]
+        prior_questions = [_full_question_stem(item) for item in collected if _full_question_stem(item)]
+        raw_next = parsed.get("nextTopics") or parsed.get("next_topics") or []
+        next_topics = [str(item).strip() for item in raw_next if str(item).strip()][:20]
+        done = bool(parsed.get("done"))
+        batches_done += 1
+        logger.info(
+            "超全学习版第 %d/%d 批完成: 本批=%d 累计=%d nextTopics=%d done=%s",
+            index + 1,
+            max_batches,
+            len(raw_questions),
+            len(collected),
+            len(next_topics),
+            done,
+        )
+        if done or len(collected) >= FULL_PLAN_MAX_QUESTIONS:
+            break
+        if not raw_questions and not next_topics:
+            break
+    merged["questions"] = collected
+    merged["fullBatchCount"] = batches_done
+    merged["coveragePlan"] = coverage_plan
+    return merged, config.model
+
+
 def _invoke_plan(
     provider: str,
     prompt: str,
@@ -1153,6 +1426,8 @@ def _invoke_plan(
     model_override: str | None = None,
     target_question_count: int = 0,
     on_delta: Callable[[str], None] | None = None,
+    plan_mode: str = PLAN_MODE_STANDARD,
+    full_category: str = "",
 ) -> tuple[dict[str, Any], str]:
     config = (
         resolve_config(provider, 0.4, model_override=model_override)
@@ -1165,6 +1440,16 @@ def _invoke_plan(
     suffix = provider_prompt_suffix(provider)
     if suffix:
         final_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
+
+    if normalize_plan_mode(plan_mode) == PLAN_MODE_FULL:
+        return _invoke_full_plan(
+            provider,
+            final_prompt,
+            final_prompt_suffix=suffix,
+            model_override=model_override,
+            compact=provider == "local",
+            on_delta=on_delta,
+        )
 
     if provider == "local":
         max_tokens = _plan_max_tokens("local", target_question_count)
@@ -1234,12 +1519,16 @@ def generate_plan(
     styles: list[str] | None = None,
     llm_provider: str | None = None,
     llm_model: str | None = None,
+    plan_mode: str | None = PLAN_MODE_STANDARD,
+    full_category: str | None = "",
     progress: Callable[[str], None] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     provider_mode = normalize_llm_provider(llm_provider)
     model_override = normalize_llm_model(llm_model)
     effective_model = model_override if provider_mode in ("local", "external") else ""
+    mode = normalize_plan_mode(plan_mode)
+    category = normalize_full_category(full_category) if mode == PLAN_MODE_FULL else ""
     role = _clean_str(role, 80)
     jd = _clean_str(jd, MAX_JD_CHARS)
     resume = _clean_str(resume, MAX_RESUME_CHARS)
@@ -1251,7 +1540,8 @@ def generate_plan(
         raise InterviewPlanError("请先填写你的简历")
     duration = max(20, min(180, int(duration_minutes or 60)))
     keys = normalize_styles(styles)
-    target_question_count = estimate_question_count(duration, keys)
+    # 标准版按时长估算题数；超全学习版不设目标题数，由 LLM 在多批续写里决定总量。
+    target_question_count = 0 if mode == PLAN_MODE_FULL else estimate_question_count(duration, keys)
 
     # 第一阶段：先联网检索岗位资料（百炼 WebSearch MCP）
     _notify_progress(progress, "web_search")
@@ -1264,7 +1554,7 @@ def generate_plan(
             resume=resume,
             role=role,
             styles=keys,
-            limit=6,
+            limit=10 if mode == PLAN_MODE_FULL else 6,
         )
     except Exception as exc:  # noqa: BLE001 —— 题库读取失败不应拖垮计划生成
         logger.warning("个人题库参考检索失败: %s", exc)
@@ -1289,20 +1579,25 @@ def generate_plan(
             ),
             bank_refs=bank_refs[:4] if compact else bank_refs,
             compact=compact,
+            plan_mode=mode,
+            full_category=category,
         )
         try:
             plan_kwargs: dict[str, Any] = {
                 "target_question_count": target_question_count,
                 "on_delta": on_delta,
+                "plan_mode": mode,
+                "full_category": category,
             }
             if effective_model:
                 plan_kwargs["model_override"] = effective_model
+            local_budget = LOCAL_PLAN_BUDGET_S * (2 if mode == PLAN_MODE_FULL else 1)
             raw_plan, model_name = call_with_retry(
                 lambda: _invoke_plan(provider, prompt, **plan_kwargs),
                 provider=provider,
                 model=f"interview-plan:{provider}",
                 max_attempts=1 if provider == "local" else None,
-                budget_s=LOCAL_PLAN_BUDGET_S if provider == "local" else None,
+                budget_s=local_budget if provider == "local" else None,
             )
             plan = normalize_plan(
                 raw_plan,
@@ -1314,6 +1609,8 @@ def generate_plan(
                 target_question_count=target_question_count,
                 web_result=web_result,
                 bank_refs=bank_refs,
+                plan_mode=mode,
+                full_category=category,
             )
             plan.update(
                 {

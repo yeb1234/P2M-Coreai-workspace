@@ -455,6 +455,21 @@
   border-radius: 9px;
   background: linear-gradient(110deg, var(--accent-bg), var(--bg-card) 58%);
 }
+.iv-complete-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--iv-line));
+  border-left: 3px solid var(--accent);
+  border-radius: 9px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent-bg) 72%, transparent), var(--bg-card) 62%);
+}
+.iv-source-完整版 {
+  color: color-mix(in srgb, var(--accent) 82%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-card));
+}
 .iv-project-strip-head p { margin-top: 5px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.6; }
 .iv-project-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 6px; }
 .iv-project-group {

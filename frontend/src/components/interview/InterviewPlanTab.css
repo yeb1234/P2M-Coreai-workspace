@@ -329,6 +329,173 @@
 .ip-spin { animation: ip-spin 0.9s linear infinite; }
 @keyframes ip-spin { to { transform: rotate(360deg); } }
 
+.ip-mode-block {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--iv-line, var(--border-light));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-body, var(--bg-card)) 62%, transparent);
+}
+.ip-mode-block.is-full {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border-light));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent-bg) 48%, transparent), color-mix(in srgb, var(--bg-body, var(--bg-card)) 72%, transparent));
+}
+.ip-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ip-mode-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid var(--iv-line, var(--border-light));
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.ip-mode-option strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.ip-mode-option em {
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.ip-mode-option:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-light));
+}
+.ip-mode-option.is-active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.ip-mode-option:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.ip-mode-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.ip-full-presets {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--iv-line, var(--border-light));
+}
+.ip-full-presets-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 9px;
+  font-size: 12px;
+}
+.ip-full-presets-head span {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ip-full-presets-head em {
+  font-style: normal;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.ip-full-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.ip-full-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--iv-line, var(--border-light));
+  border-radius: 10px;
+  background: var(--bg-card);
+}
+.ip-full-preset-card.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-bg) 55%, var(--bg-card));
+}
+.ip-full-preset-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.ip-full-preset-pick strong {
+  font-size: 12.5px;
+}
+.ip-full-preset-pick em {
+  font-style: normal;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.ip-full-preset-open {
+  align-self: flex-start;
+  min-height: 27px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-light));
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ip-full-preset-open:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+.ip-full-preset-open:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ip-full-preset-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.ip-duration-row.is-disabled {
+  opacity: 0.48;
+}
+.ip-chip-full {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .ip-mode-switch,
+  .ip-full-preset-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ip-options-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);

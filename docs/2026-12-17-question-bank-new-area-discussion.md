@@ -271,3 +271,26 @@
 ---
 
 **一句话建议**：用现有的 **PostgreSQL** 做题库管理真源，采用「**主表 + 引用子表 + 分类子表/维度列 + JSONB 弹性字段**」的混合模型；先让新题表与老 JSON 合并读，搜索带上 `zone` 和版本号缓存失效，再视需要迁移 428 道老题。JSON 保留为构建快照和 Lite 导出，不再承担运行时管理真源。
+
+## 8. 已落地情况（2026-12-17，v7.7.0）
+
+> 状态：讨论稿落地记录；第一阶段新题区与第二阶段的「内置完整版学习题库」已实现，编辑/下架、引用子表、老题整体迁库仍留待后续。
+
+### 8.1 第一阶段：新题收藏区（`NEW-` 前缀，PostgreSQL `interview_questions`）
+
+- 按本稿建议用 PostgreSQL 建表 `interview_questions`（迁移 `a7c8d9e0f1a2`）：主表字段覆盖 `id / user_id / zone='new' / status / track / type / difficulty / source / title / question / answer / group_key / group_label / resume_group / resume_group_label / chapter / tags / rubric / follow_ups / extra / content_hash / created_at / updated_at`；`content_hash` 做用户内题干去重，`extra`/`tags`/`rubric`/`follow_ups` 用 JSONB 承担弹性字段。
+- 写入入口：计划生成结果每题「加入题库」或「全部加入题库」→ `POST /api/interview/questions`；自动推断 `track`（`handwrite / project / general`），幂等返回已有题号，并写 `system_event_logs`。
+- 读取：`interview_library` 各接口接收当前用户新题，合并后新题排在静态题库之前；题库页来源筛选「AI生成」、分组「新题收藏」；个人学习状态仍按 `question_id` 存 `interview_card_states`。
+- 暂未做：新题编辑/下架、引用子表、旧题迁库、AI 生成自动入库（仍需用户点按钮确认）。
+
+### 8.2 第二阶段：三类内置完整版学习题库（静态 JSON 扩展，`FULL-` 前缀）
+
+- 需求：在「120 分钟 / 20 题」模拟计划之外增加由 LLM 决定题数的「超全学习版」，并把三类最常用的完整学习题库直接预生成好，避免系统每次重复生成。
+- 三类分类 key 与静态题库写入方式：
+  - `full-agent-dev` 常规 Agent 开发 48 题（`FULL-AD-*`）
+  - `full-agent-fde` 常规 Agent FDE 48 题（`FULL-FDE-*`）
+  - `full-manufacturing-fde` 制造业 FDE 48 题（`FULL-MFG-*`）
+- 仍按本稿「JSON 作为构建快照」定位：三类题库由 `backend/scripts/generate_full_banks.py` 预生成（DeepSeek V4.1 Flash，6 学习模块 × 8 题/类），再由 `import_full_banks.py` 幂等导入前后端 JSON 副本；静态题库从 428 题增至 **572 题**，新增 `groups.complete = 完整版 · 学习题库` 与 `resumeGroups` 三个分类，前后端 JSON SHA256 前 12 位 `0bfcf2ed3833`。
+- 题库页顶部新增完整版区域（三类卡片 + 题数/已掌握），计划页「完整版备选」可直接打开内置题库，也可选 `custom` 贴自定义 JD 走后端超全学习版分段续写。
+- 缓存与 limit：题库列表接口单页上限由 400 提高到 1200，避免 572 题被截断；后续若迁入数据库，仍按本稿建议补 `question_bank_revision` 参与缓存 key。
+- 详细分段续写、去重与验收见 `docs/2026-12-16-interview-plan-ai.md` 第二十三节。

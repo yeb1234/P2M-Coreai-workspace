@@ -16,6 +16,7 @@ import {
   FileText,
   Globe,
   History,
+  Layers,
   Lightbulb,
   ListChecks,
   MessageSquare,
@@ -214,6 +215,37 @@ const JD_STAGE_STEP: Record<string, number> = {
   generating: 1,
   retry_wait: 0,
 };
+/** 超全学习版内置完整题库备选：三类已预先做好并导入题库，第四类由用户贴 JD 现场分段生成。 */
+export const FULL_PLAN_PRESETS: Array<{
+  id: string;
+  label: string;
+  role: string;
+  count: number;
+  desc: string;
+}> = [
+  {
+    id: 'full-agent-dev',
+    label: '常规 Agent 开发',
+    role: 'AI Agent / LLM 应用开发工程师',
+    count: 48,
+    desc: 'RAG、工具调用、Agent 编排、评测与工程化',
+  },
+  {
+    id: 'full-agent-fde',
+    label: '常规 Agent FDE',
+    role: 'AI Agent FDE（前沿部署工程师）',
+    count: 48,
+    desc: '需求发现、现场交付、排障、采用率与私有化',
+  },
+  {
+    id: 'full-manufacturing-fde',
+    label: '制造业 FDE',
+    role: '制造业 AI Agent FDE',
+    count: 48,
+    desc: 'MES/QMS/ERP、工业数据、质检与车间落地',
+  },
+];
+
 const PLAN_STAGE_LABEL: Record<string, string> = {
   queued: '已进入队列，等待后台面试计划 worker 接单',
   starting: '后台 worker 已接单，准备开始生成',
@@ -238,6 +270,8 @@ interface SavedPlanState {
   jd: string;
   resume: string;
   durationMinutes: number;
+  planMode: 'standard' | 'full';
+  fullCategory: string;
   styles: InterviewPlanStyle[];
   llmProvider: InterviewPlanLLMProvider;
   /** 显式通道下指定的出题模型；空表示跟随该通道设置里的模型。 */
@@ -258,6 +292,8 @@ function defaultState(): SavedPlanState {
     jd: DEFAULT_AGENT_JD,
     resume: DEFAULT_CANDIDATE_RESUME,
     durationMinutes: 60,
+    planMode: 'standard',
+    fullCategory: 'custom',
     styles: [...DEFAULT_PLAN_STYLES],
     llmProvider: 'auto',
     llmModel: '',
@@ -288,6 +324,10 @@ function readSavedState(): SavedPlanState {
         typeof parsed.durationMinutes === 'number' && Number.isFinite(parsed.durationMinutes)
           ? Math.max(20, Math.min(180, parsed.durationMinutes))
           : fallback.durationMinutes,
+      planMode: parsed.planMode === 'full' ? 'full' : 'standard',
+      fullCategory: typeof parsed.fullCategory === 'string' && parsed.fullCategory.trim()
+        ? parsed.fullCategory.trim()
+        : 'custom',
       styles: Array.isArray(parsed.styles)
         ? normalizePlanStyles(parsed.styles as InterviewPlanStyle[])
         : fallback.styles,
@@ -322,7 +362,8 @@ function typeTone(type: string): string {
 export const InterviewPlanTab: React.FC<{
   quickRequest?: InterviewPlanQuickRequest | null;
   onQuickRequestHandled?: (nonce: number) => void;
-}> = ({ quickRequest, onQuickRequestHandled }) => {
+  onOpenFullBank?: (categoryId: string) => void;
+}> = ({ quickRequest, onQuickRequestHandled, onOpenFullBank }) => {
   const initialRef = useRef<SavedPlanState | null>(null);
   if (!initialRef.current) initialRef.current = readSavedState();
   const initial = initialRef.current;
@@ -335,6 +376,8 @@ export const InterviewPlanTab: React.FC<{
   const [resume, setResume] = useState(initial.resume);
   const [resumeSourceName, setResumeSourceName] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(initial.durationMinutes);
+  const [planMode, setPlanMode] = useState<'standard' | 'full'>(initial.planMode);
+  const [fullCategory, setFullCategory] = useState(initial.fullCategory);
   const [styles, setStyles] = useState<InterviewPlanStyle[]>(initial.styles);
   const [llmProvider, setLlmProvider] = useState<InterviewPlanLLMProvider>(initial.llmProvider);
   const [llmModel, setLlmModel] = useState(initial.llmModel);
@@ -431,10 +474,22 @@ export const InterviewPlanTab: React.FC<{
     if (el) el.scrollTop = el.scrollHeight;
   }, [activeProgressText]);
 
+  const isFullMode = planMode === 'full';
+  const activeFullPreset = FULL_PLAN_PRESETS.find((item) => item.id === fullCategory) ?? null;
   const estimatedCount = useMemo(
-    () => estimatePlanQuestionCount(durationMinutes, styles),
-    [durationMinutes, styles],
+    () => (isFullMode ? 0 : estimatePlanQuestionCount(durationMinutes, styles)),
+    [durationMinutes, styles, isFullMode],
   );
+  const choosePlanMode = (mode: 'standard' | 'full') => {
+    setPlanMode(mode);
+    if (mode === 'full' && !fullCategory) setFullCategory('custom');
+  };
+  const chooseFullPreset = (presetId: string) => {
+    setPlanMode('full');
+    setFullCategory(presetId);
+    const preset = FULL_PLAN_PRESETS.find((item) => item.id === presetId);
+    if (preset) setRole(preset.role);
+  };
   const setPlanDraftContext = useInterviewContextStore((state) => state.setPlanDraft);
   const setPlanContext = useInterviewContextStore((state) => state.setPlanContext);
 
@@ -495,6 +550,8 @@ export const InterviewPlanTab: React.FC<{
           jd,
           resume,
           durationMinutes,
+          planMode,
+          fullCategory,
           styles,
           llmProvider,
           llmModel,
@@ -507,7 +564,7 @@ export const InterviewPlanTab: React.FC<{
     } catch {
       // 存储配额满或隐私模式下忽略：不影响本次生成与导出。
     }
-  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, llmProvider, llmModel, plan, jdMeta, planJobId, jdJobId]);
+  }, [company, role, salary, extra, jd, resume, durationMinutes, planMode, fullCategory, styles, llmProvider, llmModel, plan, jdMeta, planJobId, jdJobId]);
 
   // 出题模型目录：本地跟随通道配置，外部列出端砚可用模型（含 DeepSeek V4.1 与 Qwen3.8 27B 备选）
   useEffect(() => {
@@ -1008,6 +1065,8 @@ export const InterviewPlanTab: React.FC<{
         styles: normalizePlanStyles(styles),
         llmProvider: providerToUse,
         llmModel: modelToUse,
+        planMode,
+        fullCategory: planMode === 'full' ? fullCategory : '',
       });
       setPlanJobId(job.id);
       if (job.status === 'done') {
@@ -1106,6 +1165,8 @@ export const InterviewPlanTab: React.FC<{
         if (Array.isArray(payload.styles) && payload.styles.length > 0) {
           setStyles(normalizePlanStyles(payload.styles as InterviewPlanStyle[]));
         }
+        setPlanMode(payload.plan_mode === 'full' ? 'full' : 'standard');
+        setFullCategory(typeof payload.full_category === 'string' && payload.full_category.trim() ? payload.full_category.trim() : 'custom');
         setJdMeta(null);
       }
       setError('');
@@ -1272,6 +1333,8 @@ export const InterviewPlanTab: React.FC<{
         if (typeof archivedPlan.durationMinutes === 'number' && Number.isFinite(archivedPlan.durationMinutes)) {
           setDurationMinutes(Math.max(20, Math.min(180, Math.round(archivedPlan.durationMinutes))));
         }
+        setPlanMode(archivedPlan.planMode === 'full' ? 'full' : 'standard');
+        setFullCategory(typeof archivedPlan.fullCategory === 'string' && archivedPlan.fullCategory.trim() ? archivedPlan.fullCategory.trim() : 'custom');
         setError('');
         setNotice(`已载入题库档案「${detail.title}」（${archivedPlan.questions.length} 道题），可查看、导出或重新生成。`);
         window.setTimeout(() => {
@@ -1601,9 +1664,13 @@ export const InterviewPlanTab: React.FC<{
             </p>
           </div>
           <div className="ip-count-preview">
-            <span>预计题数</span>
-            <strong>{estimatedCount}</strong>
-            <em>{durationMinutes} 分钟 · {styles.length} 种风格</em>
+            <span>{isFullMode ? '超全学习版' : '预计题数'}</span>
+            <strong>{isFullMode ? '不限' : estimatedCount}</strong>
+            <em>
+              {isFullMode
+                ? `LLM 决定题数 · ${styles.length} 种风格`
+                : `${durationMinutes} 分钟 · ${styles.length} 种风格`}
+            </em>
           </div>
         </header>
 
@@ -1798,20 +1865,111 @@ export const InterviewPlanTab: React.FC<{
           </div>
         </div>
 
+        <div className={`ip-mode-block ${isFullMode ? 'is-full' : ''}`}>
+          <div className="ip-option-head">
+            <h3><Layers size={15} /> 出题版本</h3>
+            <span>
+              {isFullMode
+                ? 'LLM 决定题数，不限制题数，按学习材料分段生成'
+                : '按时长自动估算题数（最多 20 题）'}
+            </span>
+          </div>
+          <div className="ip-mode-switch" role="radiogroup" aria-label="选择出题版本">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!isFullMode}
+              className={`ip-mode-option ${!isFullMode ? 'is-active' : ''}`}
+              onClick={() => choosePlanMode('standard')}
+              disabled={generatingPlan || generatingJd}
+            >
+              <strong>标准模拟面试</strong>
+              <em>按面试时长收敛题数，适合考前模拟与限时训练</em>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isFullMode}
+              className={`ip-mode-option ${isFullMode ? 'is-active' : ''}`}
+              onClick={() => choosePlanMode('full')}
+              disabled={generatingPlan || generatingJd}
+            >
+              <strong>超全学习版 <span className="ip-mode-badge">LLM 决定题数</span></strong>
+              <em>不限制题数，分段覆盖完整知识面，适合长期学习材料</em>
+            </button>
+          </div>
+          {isFullMode && (
+            <div className="ip-full-presets">
+              <div className="ip-full-presets-head">
+                <span>完整版备选</span>
+                <em>三类已内置完整题库，直接点「打开内置题库」学习；第四类自定义 JD 可在下方贴 JD 后分段生成</em>
+              </div>
+              <div className="ip-full-preset-grid" role="group" aria-label="完整版备选类型">
+                {FULL_PLAN_PRESETS.map((preset) => {
+                  const active = fullCategory === preset.id;
+                  return (
+                    <div key={preset.id} className={`ip-full-preset-card ${active ? 'is-active' : ''}`}>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        className="ip-full-preset-pick"
+                        onClick={() => chooseFullPreset(preset.id)}
+                        disabled={generatingPlan || generatingJd}
+                      >
+                        <strong>{preset.label}</strong>
+                        <em>{preset.desc} · 已内置 {preset.count} 题</em>
+                      </button>
+                      <button
+                        type="button"
+                        className="ip-full-preset-open"
+                        onClick={() => onOpenFullBank?.(preset.id)}
+                        disabled={!onOpenFullBank}
+                      >
+                        打开内置题库
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className={`ip-full-preset-card ip-full-preset-custom ${fullCategory === 'custom' ? 'is-active' : ''}`}>
+                  <button
+                    type="button"
+                    aria-pressed={fullCategory === 'custom'}
+                    className="ip-full-preset-pick"
+                    onClick={() => setFullCategory('custom')}
+                    disabled={generatingPlan || generatingJd}
+                  >
+                    <strong>自定义 JD</strong>
+                    <em>遇到第四种岗位：把 JD 贴在下面，用 LLM 分段生成超全版</em>
+                  </button>
+                </div>
+              </div>
+              <p className="ip-full-preset-hint">
+                {activeFullPreset
+                  ? `已选择「${activeFullPreset.label}」：建议直接打开内置题库查看 48 道学习题；如需按当前 JD 重新生成，也会走超全学习版分段续写。`
+                  : '当前为自定义 JD：系统会先出第 1 批框架与题目，再根据 LLM 给出的 nextTopics 自动分批续写到覆盖完成（由 LLM 决定何时停止）。'}
+              </p>
+            </div>
+          )}
+        </div>
+
         <div className="ip-options-grid">
           <div className="ip-option-block">
             <div className="ip-option-head">
               <h3><Clock3 size={15} /> 面试时长</h3>
-              <span>约 <strong>{estimatedCount}</strong> 道题（按每题含追问估算）</span>
+              <span>
+                {isFullMode
+                  ? '超全学习版不按时长限制题数'
+                  : <>约 <strong>{estimatedCount}</strong> 道题（按每题含追问估算）</>}
+              </span>
             </div>
-            <div className="ip-duration-row">
+            <div className={`ip-duration-row ${isFullMode ? 'is-disabled' : ''}`}>
               {DURATION_OPTIONS.map((minutes) => (
                 <button
                   key={minutes}
                   type="button"
                   className={`ip-duration-pill ${durationMinutes === minutes ? 'is-active' : ''}`}
                   onClick={() => setDurationMinutes(minutes)}
-                  disabled={generatingPlan || generatingJd}
+                  disabled={generatingPlan || generatingJd || isFullMode}
                 >
                   {minutes} 分钟
                 </button>
@@ -1828,7 +1986,7 @@ export const InterviewPlanTab: React.FC<{
                     if (!Number.isFinite(next)) return;
                     setDurationMinutes(Math.max(20, Math.min(180, Math.round(next))));
                   }}
-                  disabled={generatingPlan || generatingJd}
+                  disabled={generatingPlan || generatingJd || isFullMode}
                   aria-label="自定义面试时长（分钟）"
                 />
                 <span>分钟</span>
@@ -1958,8 +2116,10 @@ export const InterviewPlanTab: React.FC<{
           >
             {generatingPlan ? <RefreshCw size={15} className="ip-spin" /> : <Sparkles size={15} />}
             {generatingPlan
-              ? '正在生成面试计划…'
-              : `生成模拟面试计划（${llmProviderLabel(llmProvider)}${llmProvider !== 'auto' && selectedModelValue ? ` · ${llmProvider === 'external' ? externalModelLabel(selectedModelValue) : selectedModelValue}` : ''} · 约 ${estimatedCount} 题）`}
+              ? (isFullMode ? '正在分段生成超全学习版…' : '正在生成面试计划…')
+              : isFullMode
+                ? `生成超全学习版（${llmProviderLabel(llmProvider)}${llmProvider !== 'auto' && selectedModelValue ? ` · ${llmProvider === 'external' ? externalModelLabel(selectedModelValue) : selectedModelValue}` : ''} · LLM 决定题数）`
+                : `生成模拟面试计划（${llmProviderLabel(llmProvider)}${llmProvider !== 'auto' && selectedModelValue ? ` · ${llmProvider === 'external' ? externalModelLabel(selectedModelValue) : selectedModelValue}` : ''} · 约 ${estimatedCount} 题）`}
           </button>
         </div>
       </section>
@@ -2502,8 +2662,16 @@ export const InterviewPlanTab: React.FC<{
                 <span><Building2 size={12} /> {plan.company || '未指定公司'}</span>
                 <span><Briefcase size={12} /> {plan.role}</span>
                 <span><Wallet size={12} /> {plan.salary || '薪资未指定'}</span>
-                <span><Clock3 size={12} /> {plan.durationMinutes} 分钟</span>
+                {plan.planMode === 'full'
+                  ? <span><Layers size={12} /> 完整版学习路径</span>
+                  : <span><Clock3 size={12} /> {plan.durationMinutes} 分钟</span>}
                 <span><ListChecks size={12} /> {plan.questions.length} 道题</span>
+                {plan.planMode === 'full' && (
+                  <span className="ip-chip-full">
+                    <Sparkles size={12} /> 超全学习版{plan.fullCategoryLabel ? ` · ${plan.fullCategoryLabel}` : ''}
+                    {plan.fullBatchCount ? ` · ${plan.fullBatchCount} 批分段` : ''}
+                  </span>
+                )}
                 {plan.provider && (
                   <span className="ip-chip-provider">
                     {plan.provider === 'external' ? <Cloud size={12} /> : <Cpu size={12} />}
@@ -2586,7 +2754,12 @@ export const InterviewPlanTab: React.FC<{
             </article>
 
             <article className="ip-plan-card">
-              <h3><Clock3 size={14} /> 面试节奏（{plan.durationMinutes} 分钟）</h3>
+              <h3>
+                <Clock3 size={14} />{' '}
+                {plan.planMode === 'full'
+                  ? `完整版学习路径（${plan.questions.length} 题 · 不限制总时长）`
+                  : `面试节奏（${plan.durationMinutes} 分钟）`}
+              </h3>
               <ol className="ip-timeline">
                 {plan.timeline.map((item) => (
                   <li key={`${item.phase}-${item.minutes}`}>

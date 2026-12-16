@@ -288,7 +288,7 @@ def list_question_summaries(
     extra_questions 为当前用户「新题收藏」全量详情，合并时排在静态题库之前，
     保证新题在默认第一页可见（旧题超过单页上限也不会把新题挤到分页外）。
     """
-    safe_limit = max(1, min(int(limit or 60), 400))
+    safe_limit = max(1, min(int(limit or 60), 1200))
     safe_offset = max(0, int(offset or 0))
     payload = {
         "query": _norm(query),

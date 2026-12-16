@@ -1,4 +1,4 @@
-export type InterviewGroupKey = 'custom' | 'agent' | 'llm' | 'backend' | 'delivery' | 'bonus';
+export type InterviewGroupKey = 'custom' | 'complete' | 'agent' | 'llm' | 'backend' | 'delivery' | 'bonus';
 
 export type InterviewQuestionType =
   | 'concept'
@@ -12,7 +12,7 @@ export type InterviewQuestionType =
   | 'project'
   | 'behavioral';
 
-export type InterviewSource = '书B' | '书C' | '书D' | '补充' | '项目' | '个人项目' | 'AI生成';
+export type InterviewSource = '书B' | '书C' | '书D' | '补充' | '项目' | '个人项目' | 'AI生成' | '完整版';
 
 /** 三大入口：常规题 / 我的项目追问 / 手撕代码。 */
 export type InterviewTrack = 'general' | 'project' | 'handwrite';
@@ -362,6 +362,8 @@ export interface InterviewPlanWeight {
   reason: string;
 }
 
+export type InterviewPlanMode = 'standard' | 'full';
+
 export interface InterviewPlan {
   title: string;
   generatedAt: string;
@@ -370,6 +372,11 @@ export interface InterviewPlan {
   salary: string;
   durationMinutes: number;
   targetQuestionCount: number;
+  /** standard：按时长估算题数；full：超全学习版，LLM 决定题数、不设固定上限。 */
+  planMode?: InterviewPlanMode;
+  fullCategory?: string;
+  fullCategoryLabel?: string;
+  fullBatchCount?: number;
   styleLabels: string[];
   candidateSummary: string;
   jobSummary: string;

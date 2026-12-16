@@ -107,6 +107,11 @@ function verdictLabel(score: number | null): string {
 
 export const InterviewPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>(readLocalTab);
+  const [bankFocus, setBankFocus] = useState<{ group: string; resumeGroup: string; nonce: number } | null>(null);
+  const openFullBank = (categoryId: string) => {
+    setBankFocus({ group: 'complete', resumeGroup: categoryId, nonce: Date.now() });
+    setTab('all');
+  };
   const [progress, setProgress] = useState<Record<string, InterviewState>>(readLocalProgress);
   const [stats, setStats] = useState<InterviewStats | null>(null);
   const [attempts, setAttempts] = useState<InterviewAttempt[]>([]);
@@ -603,7 +608,7 @@ export const InterviewPage: React.FC = () => {
       </nav>
 
       {tab === 'all' && (
-        <QuestionBankTab mode="general" progress={progress} onOpen={openQuestion} onStar={toggleStar} />
+        <QuestionBankTab mode="general" progress={progress} onOpen={openQuestion} onStar={toggleStar} focus={bankFocus} onFocusApplied={() => setBankFocus(null)} />
       )}
       {tab === 'project' && (
         <QuestionBankTab mode="project" progress={progress} onOpen={openQuestion} onStar={toggleStar} />
@@ -644,6 +649,7 @@ export const InterviewPage: React.FC = () => {
           <InterviewPlanTab
             quickRequest={quickPlanRequest}
             onQuickRequestHandled={() => setQuickPlanRequest(null)}
+            onOpenFullBank={openFullBank}
           />
         </Suspense>
       )}

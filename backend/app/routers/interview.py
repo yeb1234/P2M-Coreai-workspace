@@ -115,6 +115,8 @@ class GeneratePlanIn(BaseModel):
     styles: list[str] = Field(default_factory=list)
     llm_provider: Literal["auto", "local", "external"] = "auto"
     llm_model: str = Field(default="", max_length=120)
+    plan_mode: Literal["standard", "full"] = "standard"
+    full_category: str = Field(default="", max_length=40)
 
 
 class InterviewArchiveCreateIn(BaseModel):
@@ -251,7 +253,7 @@ def list_interview_questions(
     track: str = Query(default="", max_length=20),
     project: str = Query(default="", max_length=40),
     offset: int = Query(default=0, ge=0, le=10000),
-    limit: int = Query(default=60, ge=1, le=400),
+    limit: int = Query(default=60, ge=1, le=1200),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -569,6 +571,8 @@ def generate_interview_plan_endpoint(
             "styles": list(payload.styles),
             "llm_provider": payload.llm_provider,
             "llm_model": (payload.llm_model or "").strip(),
+            "plan_mode": payload.plan_mode,
+            "full_category": (payload.full_category or "").strip(),
         },
     )
 

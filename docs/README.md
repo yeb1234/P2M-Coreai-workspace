@@ -64,7 +64,7 @@
 - 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 76 个（`backend/app/services/*.py`，不含 `__init__.py`，2026-12-17 实测，含 `upstream_rate_limit.py`）；ORM 模型 40 个（`models.py` 的 `__tablename__` 计数，新增 `SystemEventLog`）；Alembic 14 个 revision（head `f6a7b8c9d0e1`）
 - 测试（2026-12-17 晚核对）：`src/__tests__` 61 个文件 + `tests/contracts` 1 个 = 62 个文件 / 476 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 37 个 `.py` 文件（新增 `test_video_mentions.py` 5 例等）。最新完整后端基线为 2026-12-17 晚 RX 7800 XT 实测 228 passed / 2 skipped（后端全量未含随后新增的 5 例）；前端全量 62 文件 / 476 用例通过、`npm run build` 通过。多数单测仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖。
 - Compose 服务 7 个：`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`；队列三条：`ai_jobs`、`background`、`interview_plan`。
-- 面试题库 428 题：常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78；前后端题库 JSON SHA256 前 12 位 `e4396203b49a`。
+- 面试题库 572 题（2026-12-17 v7.7.0）：原有 428 题（常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78）+ 完整版学习题库 144 题（常规 Agent 开发 48 / 常规 Agent FDE 48 / 制造业 FDE 48）；前后端题库 JSON SHA256 前 12 位 `0bfcf2ed3833`；另有用户个人新题区（PostgreSQL，按账号隔离）运行时合并展示。
 
 ## 项目根目录的门面文档
 
@@ -137,7 +137,7 @@
 | [config-tuning-playbook.md](config-tuning-playbook.md) | 配置与阈值调优手册：8 类可调参数、P2 当前超时/重试/队列/缓存/检索/存储预算表、**模型退避与上游限流预算**、出题缓存与对象缓存旋钮、11 条硬经验、上线检查清单 | 现行 | 2026-12-17 |
 | [versioning.md](versioning.md) | 产品版本号规则：`frontend/package.json` 单一来源、`core/versions.py` 统一版本口径（产品 / 缓存 schema / 日志 / 出题提示词 / 结果结构）、semantic version 升级约定、构建戳与页面显示位置 | 现行 | 2026-12-16 |
 | [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题结果缓存、统一对象缓存 `cache_store`、出题指纹与命中退额度、数据库索引清理与 `system_event_logs`、版本口径与管理端 `/versions` / `/event-logs` / `/cache/*`；12-17 补记模型路由指纹含快捷选型 `llmProvider / llmModel` | 现行 | 2026-12-17 |
-| [2026-12-17-question-bank-new-area-discussion.md](2026-12-17-question-bank-new-area-discussion.md) | 题库「新题区」与管理方案讨论稿：现状/截断隐患、PostgreSQL 混合表设计、分类维度、引用子表、JSON 与关系表对比、导入/搜索/缓存版本衔接（未实施） | 讨论稿（未实施） | 2026-12-17 |
+| [2026-12-17-question-bank-new-area-discussion.md](2026-12-17-question-bank-new-area-discussion.md) | 题库「新题区」与管理方案讨论稿：现状/截断隐患、PostgreSQL 混合表设计、分类维度、引用子表、JSON 与关系表对比、导入/搜索/缓存版本衔接；第八节记录已落地的新题收藏区与三类内置完整版学习题库（572 题），编辑/下架/引用子表/老题迁库仍待后续 | 讨论稿 + 落地记录 | 2026-12-17 |
 | [adr/0002-note-ai-and-mcp.md](adr/0002-note-ai-and-mcp.md) | 笔记 AI 无状态边界、动作确认、MCP 注册表与双传输决策 | 现行 | 2026-11-19 |
 
 ### 2.x 历史报告与路线
@@ -212,7 +212,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试与双通道参数版本：字段隔离、密钥策略、验收与风险；第 9 节更正测试数与超时默认 600；第 10 节补 12-17 检索模型、快捷选型与退避 | 部分现行 | 2026-12-17 |
 | [2026-12-16-interview-question-bank-refresh.md](2026-12-16-interview-question-bank-refresh.md) | 面试题库拆成三条线的过程记录（390→422→428）；现行分布见第 9 节：428 题 / 18 项目组 / SHA `e4396203b49a` | 部分现行 | 2026-12-16 |
 | [2026-12-16-interview-bank-blog-update.md](2026-12-16-interview-bank-blog-update.md) | 面试题库并入博客 32 题和新项目追问的记录；文末更正为 428 题与最新测试口径 | 部分现行 | 2026-12-16 |
-| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节 v7.5.0 资料档案；第十五节 v7.6.0 助手读屏与知识库；第十六节出题缓存与退额度、统一版本/事件日志与索引清理；第十八至二十节模型快捷选型、显式单通道与 12-17 退避口径 | 现行 | 2026-12-17 |
+| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节 v7.5.0 资料档案；第十五节 v7.6.0 助手读屏与知识库；第十六节出题缓存与退额度、统一版本/事件日志与索引清理；第十八至二十节模型快捷选型、显式单通道与 12-17 退避口径；第二十一至二十二节外部模型分段出题与生成题加入题库；第二十三节 v7.7.0 超全学习版、三类内置完整版题库（572 题）与分段续写 | 现行 | 2026-12-17 |
 | [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题缓存指纹与 TTL、`cache_store` 接口与容量/降级、`interview_plan_jobs` 新列与 `system_event_logs`、冗余索引清理、`versions.py` 口径、事件日志与管理接口、验证部署 | 现行 | 2026-12-17 |
 | [2026-12-16-ai-interview-platform-architecture.md](2026-12-16-ai-interview-platform-architecture.md) | AI 全自动面试平台的产品计划与技术架构：简历收集、飞书排期、双机位、动态题库、评分分析、数据模型、ADR 与风险；12-17 同步模型退避 / LLM Gateway 口径 | 方案评审稿 | 2026-12-17 |
 | [2026-12-16-interview-schedule.md](2026-12-16-interview-schedule.md) | 面试安排与复盘助手：两条新表与迁移 `b2c3d4e5f6a7`、7 个接口、`schedule_items` 周历联动、复盘与下一轮预填、规则版复盘助手与验证基线 | 现行 | 2026-12-16 |

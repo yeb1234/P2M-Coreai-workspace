@@ -22,6 +22,9 @@ interface QuestionBankTabProps {
   progress: Record<string, InterviewState>;
   onOpen: (question: InterviewQuestionSummary) => void;
   onStar: (question: InterviewQuestionSummary) => void;
+  /** 从计划页「完整版备选」跳转过来时定位到对应完整版分类。 */
+  focus?: { group: string; resumeGroup: string; nonce: number } | null;
+  onFocusApplied?: () => void;
 }
 
 /** track 是后加字段；旧数据按题型兜底，避免题库没刷新时整页空白。 */
@@ -39,7 +42,7 @@ const TYPES_BY_MODE: Record<BankMode, string[]> = {
   project: ['all', 'project'],
   handwrite: ['all', 'code', 'handwrite'],
 };
-const SOURCES = ['all', 'AI生成', '书B', '书C', '书D', '补充', '项目', '个人项目'];
+const SOURCES = ['all', '完整版', 'AI生成', '书B', '书C', '书D', '补充', '项目', '个人项目'];
 const STATUS = [
   { key: 'all', label: '全部' },
   { key: 'todo', label: '未掌握' },
@@ -53,7 +56,7 @@ function scoreOf(question: InterviewQuestionSummary, progress: Record<string, In
   return state?.lastScore ?? null;
 }
 
-export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress, onOpen, onStar }) => {
+export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress, onOpen, onStar, focus, onFocusApplied }) => {
   const [questions, setQuestions] = useState<InterviewQuestionSummary[]>([]);
   const [bankState, setBankState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [bankError, setBankError] = useState('');
@@ -70,7 +73,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
   useEffect(() => {
     let alive = true;
     setBankState('loading');
-    fetchInterviewQuestionSummaries({ limit: 400 })
+    fetchInterviewQuestionSummaries({ limit: 1200 })
       .then((page) => {
         if (!alive) return;
         setQuestions(page.items);
@@ -113,6 +116,31 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
     setProjectGroups(projectGroups.map(([, entry]) => entry));
     return () => setProjectGroups(null);
   }, [mode, bankState, projectGroups, setProjectGroups]);
+
+  // 计划页「打开内置题库」跳转过来：定位到完整版学习题库对应分类。
+  useEffect(() => {
+    if (!focus || bankState !== 'ready') return;
+    setGroup(focus.group || 'complete');
+    setResumeGroup(focus.resumeGroup || 'all');
+    setType('all');
+    setSource('all');
+    setStatus('all');
+    setSearch('');
+    setVisible(60);
+    onFocusApplied?.();
+  }, [focus, bankState, onFocusApplied]);
+
+  const completeCategories = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number; mastered: number }>();
+    for (const q of base) {
+      if (q.group !== 'complete') continue;
+      const entry = map.get(q.resumeGroup) || { key: q.resumeGroup, label: q.resumeGroupLabel, count: 0, mastered: 0 };
+      entry.count += 1;
+      if (progress[q.id]?.mastered) entry.mastered += 1;
+      map.set(q.resumeGroup, entry);
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
+  }, [base, progress]);
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -208,6 +236,35 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
         </div>
       )}
 
+      {mode === 'general' && completeCategories.length > 0 && (
+        <div className="iv-complete-strip">
+          <div className="iv-project-strip-head">
+            <span className="iv-eyebrow">完整版 · 学习题库</span>
+            <p>三类超全学习题各 48 道（常规 Agent 开发 / 常规 Agent FDE / 制造业 FDE），由 DeepSeek V4.1 Flash 分批生成，答案更长、追问更多，适合长期复习；不是限时模拟面试题量。</p>
+          </div>
+          <div className="iv-project-groups">
+            {completeCategories.map((entry) => {
+              const active = group === 'complete' && resumeGroup === entry.key;
+              return (
+                <button
+                  key={entry.key}
+                  className={`iv-project-group ${active ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setGroup('complete');
+                    setResumeGroup(active ? 'all' : entry.key);
+                    setVisible(60);
+                  }}
+                >
+                  <span>{entry.label}</span>
+                  <strong>{entry.count}</strong>
+                  <em>{entry.mastered} 已掌握</em>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="iv-toolbar">
         <div className="iv-search">
           <Search size={16} />
@@ -239,14 +296,14 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
               <Filter size={13} /> 分组
             </span>
             <div className="iv-chip-scroll">
-              <button className={`iv-chip ${group === 'all' ? 'is-on' : ''}`} onClick={() => setGroup('all')}>
+              <button className={`iv-chip ${group === 'all' ? 'is-on' : ''}`} onClick={() => { setGroup('all'); setResumeGroup('all'); setVisible(60); }}>
                 全部
               </button>
               {GROUP_ORDER.map((key) => (
                 <button
                   key={key}
                   className={`iv-chip ${group === key ? 'is-on' : ''}`}
-                  onClick={() => setGroup(key)}
+                  onClick={() => { setGroup(key); setResumeGroup('all'); setVisible(60); }}
                 >
                   {GROUP_LABELS[key]} <em>{groupCounts[key] ?? 0}</em>
                 </button>

@@ -5,10 +5,11 @@ import type {
 } from './types';
 
 /** 只放常量与文案，不导入题库 JSON，避免首屏把 964KB 题包一起拉下来。 */
-export const GROUP_ORDER: InterviewGroupKey[] = ['custom', 'agent', 'llm', 'backend', 'delivery', 'bonus'];
+export const GROUP_ORDER: InterviewGroupKey[] = ['custom', 'complete', 'agent', 'llm', 'backend', 'delivery', 'bonus'];
 
 export const GROUP_LABELS: Record<InterviewGroupKey, string> = {
   custom: '新题收藏',
+  complete: '完整版 · 学习题库',
   agent: 'Agent / RAG',
   llm: 'LLM 微调 & 原理',
   backend: '后端底座',
@@ -37,6 +38,7 @@ export const SOURCE_LABELS: Record<InterviewSource, string> = {
   项目: '项目档案',
   个人项目: '个人项目 · 当前进度',
   AI生成: 'AI 生成 · 新题收藏',
+  完整版: '完整版 · 学习题库',
 };
 
 export const BOOK_TITLES: Record<'B' | 'C' | 'D', string> = {

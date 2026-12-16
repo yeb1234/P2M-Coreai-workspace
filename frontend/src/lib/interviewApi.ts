@@ -49,6 +49,8 @@ export interface InterviewPlanJobPayload {
   extra?: string;
   llm_provider?: InterviewPlanLLMProvider;
   llm_model?: string;
+  plan_mode?: 'standard' | 'full';
+  full_category?: string;
 }
 
 /** 面试计划 / JD 生成后台任务：刷新页面后靠 id 或 latest 接口按用户恢复。 */
@@ -165,6 +167,8 @@ export async function submitInterviewPlanJob(input: {
   styles: InterviewPlanStyle[];
   llmProvider?: InterviewPlanLLMProvider;
   llmModel?: string;
+  planMode?: 'standard' | 'full';
+  fullCategory?: string;
 }): Promise<InterviewPlanJob<InterviewPlan>> {
   return apiFetch<InterviewPlanJob<InterviewPlan>>('/api/interview/plan/generate', {
     method: 'POST',
@@ -178,6 +182,8 @@ export async function submitInterviewPlanJob(input: {
       styles: input.styles,
       llm_provider: input.llmProvider ?? 'auto',
       llm_model: input.llmModel ?? '',
+      plan_mode: input.planMode ?? 'standard',
+      full_category: input.fullCategory ?? '',
     }),
     timeoutMs: 60000,
   });
