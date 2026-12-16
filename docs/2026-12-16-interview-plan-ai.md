@@ -122,8 +122,9 @@
 
 ## 九、默认简历按全量项目与 147 看板更新（2026-12-16）
 
-- 扫描来源：147 看板 `http://192.168.3.147/` 的 `projects.json`（16 个项目：P1/P2/P3/P4/P5/P6/P7/P8/P9/P10/P12/P15/P99/P01/P02/P03）、P12 与 P12M 的 README / 架构 / 工具箱文档，以及 P1/P2/P4/P5/P7/P10/ZB02 的项目资料。
-- `frontend/src/data/interview/planDefaults.ts`：默认简历由 1305 字扩到 2873 字；新增 P12 企业研发中台作为首项，写清三层隔离、S1–S8 闸门、L1–L4 否决链、证据包、资产按 sha256 内容寻址与 S3/MinIO 预留、Token 成本指标，并标注 P12M 制造业原型的 Agent 认知层边界；补充 P1 SlimTrack、P5/P7/P10 的可验证证据，保留 P2/P4/ZB02。
-- `frontend/src/components/interview/InterviewPlanTab.tsx`：浏览器本地保存的旧默认简历（与旧模板精确匹配）在读取时自动迁移到新模板；用户手动编辑或上传的简历保持原样。
-- 验证：前端定向 8 项、全量 57 文件 / 439 项通过，`npm run build` 通过；线上 chunk `InterviewPlanTab-Bp57nygm.js` 已包含新模板；内置浏览器刷新并进入「AI 面试计划」后，简历框显示 2873 字且包含「P12 企业研发中台」。
-- 口径说明：147 看板里 P12 的“多 Agent 交叉评审 / P2 插件在线 / 每次交接模型耗时”等表述未在本地 P12 代码与 README 中逐条核实，默认简历只写入代码与文档能对上的 P12 事实；真实 dsh、MinIO 实连与生产多租户仍作为未验证边界，不写成已上线能力。
+- 扫描来源：147 看板线上 `http://192.168.3.147/projects.json`（`meta.updated = 2026-12-15`，16 个项目：P1/P2/P3/P4/P5/P6/P7/P8/P9/P10/P12/P15/P99/P01/P02/P03）；以线上数据为准，本机 `_portfolio/web/projects.json` 的 2026-12-10 快照已过时。
+- `frontend/src/data/interview/planDefaults.ts`：默认简历改为按 2026-12-15 线上 147 口径；P12 扩为 P12 企业 Harness 研发中台，写入 DeepSeek Harness 三类执行器（simulated/headless/SDK）、S1–S8 段位暂停/恢复/续跑、证据关联与事件链回放、多 Agent 交叉评审、硬门禁与人工审批、Token 账与资产版本绑定、对象存储与元数据/索引边界、P12M 六视角原型与 PLM/MES/QMS/ERP 单向同步边界；P2 更新为灵境 CoreAI 学习助手（Web + Windows exe、五种路由、目标驱动排程、FTS5 + 向量双索引）；P5 增加 Neo4j、Ontology/Graph/Wiki 混合检索；同步 P1 SlimTrack、P4 Agent 商城、P7 企业 Harness 资源管理、P10 AI Project Manager、P02 DeepResearch。
+- `frontend/src/data/interview/projectProfiles.ts`：项目档案同步到 147 线上口径，补齐 P12、P01，更新 P1/P2/P3/P4/P5/P6/P7/P8/P9/P10/P12M/P02/P03；旧题里的 P1 SimTrack / P7 HarnessAuto / P8 全栈抽卡迁到 `*_LEGACY` 独立档案，避免旧题误用新项目背景。
+- `frontend/src/components/interview/InterviewPlanTab.tsx` 的迁移逻辑扩展为同时识别最早简版与 2026-12-16 首次 P12 版两个旧默认模板，旧缓存自动迁移到新模板；用户手动编辑或上传的简历保持原样。
+- 验证：前端定向测试与全量测试通过，`npm run build` 通过；内置浏览器刷新并进入「AI 面试计划」后，简历框显示新模板且包含「P12 企业 Harness 研发中台 / DeepSeek Harness / P12M」。
+- 口径说明：以 147 线上 2026-12-15 版本作为项目事实源；P12 标注为本地开发版本、未部署公网，P12M 按交互原型与集成边界讲，不写成已上线产线。

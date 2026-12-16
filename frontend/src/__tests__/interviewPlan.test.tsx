@@ -12,6 +12,7 @@ import type { InterviewPlan } from '../data/interview/types';
 import {
   DEFAULT_CANDIDATE_RESUME,
   LEGACY_DEFAULT_CANDIDATE_RESUME,
+  PREVIOUS_DEFAULT_CANDIDATE_RESUME,
   isLegacyDefaultResume,
 } from '../data/interview/planDefaults';
 
@@ -144,21 +145,26 @@ describe('面试计划题数估算与后端保持一致', () => {
     expect(fileInput?.getAttribute('accept')).toContain('.pdf');
   });
 
-  it('默认简历包含 P12 与核心项目证据', () => {
-    expect(DEFAULT_CANDIDATE_RESUME).toContain('### P12 企业研发中台');
+  it('默认简历以 147 看板口径写 P12 与核心项目证据', () => {
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('### P12 企业 Harness 研发中台');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('DeepSeek Harness');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('S1–S8');
-    expect(DEFAULT_CANDIDATE_RESUME).toContain('L1–L4');
-    expect(DEFAULT_CANDIDATE_RESUME).toContain('P12M');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('多 Agent 交叉');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('Token 账');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('MinIO / S3');
-    expect(DEFAULT_CANDIDATE_RESUME).toContain('### P2 灵境 CoreAI');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('P12M');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('### P2 灵境 CoreAI 学习助手');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('Windows 桌面端 exe');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('### P4 Agent 商城');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('### P5 企业级知识库底座');
+    expect(DEFAULT_CANDIDATE_RESUME).toContain('Neo4j');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('### P1 SlimTrack');
     expect(DEFAULT_CANDIDATE_RESUME).toContain('### P7 企业 Harness');
   });
 
   it('旧默认模板会平滑迁移，自定义简历不被覆盖', () => {
     expect(isLegacyDefaultResume(LEGACY_DEFAULT_CANDIDATE_RESUME)).toBe(true);
+    expect(isLegacyDefaultResume(PREVIOUS_DEFAULT_CANDIDATE_RESUME)).toBe(true);
     expect(isLegacyDefaultResume(DEFAULT_CANDIDATE_RESUME)).toBe(false);
     expect(isLegacyDefaultResume('我自己的简历内容')).toBe(false);
 
@@ -169,7 +175,16 @@ describe('面试计划题数估算与后端保持一致', () => {
     );
     const { container } = render(<InterviewPlanTab />);
     const resumeBox = container.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement;
-    expect(resumeBox.value).toContain('### P12 企业研发中台');
+    expect(resumeBox.value).toContain('### P12 企业 Harness 研发中台');
+
+    localStorage.clear();
+    localStorage.setItem(
+      'p2.interview.plan.v1',
+      JSON.stringify({ resume: PREVIOUS_DEFAULT_CANDIDATE_RESUME }),
+    );
+    const { container: container2 } = render(<InterviewPlanTab />);
+    const resumeBox2 = container2.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement;
+    expect(resumeBox2.value).toContain('### P12 企业 Harness 研发中台');
     localStorage.clear();
   });
 });
