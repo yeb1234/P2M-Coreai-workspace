@@ -96,6 +96,7 @@
 - 本地 Qwen4 生成计划约 70–115 秒，属于本地算力限制；若想更快，可继续减少默认简历长度或降低题数上限，当前 `timeout_s=220` 已为本地留足余量。
 - 建议后续为「计划生成」加一条异步任务/轮询或 SSE 进度，避免长请求占用浏览器连接。
 - 个人题库检索当前最多取 6 条参考，本地紧凑模式取 4 条；如希望更高比例复用题库，可调高 `bank_refs` 上限并观察耗时。
+
 ## 八、后续修复（2026-12-16 晚）
 
 用户反馈：填写 20–30K 时 AI 生成 JD 仍写成 10–20K；同时「载入我的简历」应拆成上传简历文件与恢复默认模板。
@@ -109,4 +110,12 @@
 - `backend/requirements.txt`：加入 `pymupdf==1.26.7` 供 PDF 文字层抽取。
 - 测试：`backend/tests/test_interview_plan.py`、`backend/tests/test_resume_parser.py`、`frontend/src/__tests__/interviewPlan.test.tsx`。本次后端 19 项通过，前端全量 57 文件 / 437 项通过，`npm run build` 通过。
 
-提交：`bd4061c`、`652f4e8`（main）。
+提交：`bd4061c`、`652f4e8`、`33e1580`（main）。
+
+### 上线验收（2026-12-16 11:15，Windows 本机浏览器）
+
+- 已部署 main `33e1580`，前端重新构建（`InterviewPlanTab-D8QsJZOM.js`），后端容器重建并处于 healthy；外网/本地 LLM 配置未改动，面试计划仍走本地通道 `qwen4-35b-a3b-compact`。
+- 简历上传：页面存在隐藏文件框，`accept=".md,.markdown,.txt,.docx,.pdf"`；上传测试文件 `resume-test.md` 后，简历文本框由 1305 字默认模板回填为 59 字 MD 内容；点击「恢复默认简历模板」后恢复为 1305 字默认模板。接口层另测 MD / DOCX / PDF 三种格式均返回 200。
+- 20–30K JD：页面把薪资范围改为 `20-30K` 后点击「AI 生成 JD」，实际返回 200；结果面板显示「联网检索已使用 · 8 条来源」，JD 标题为 `# AI Agent 开发工程师`，薪资行为 `**薪资：20-30K ｜ 地点：深圳 ｜ 经验：3-5年 ｜ 学历：本科及以上**`，全文 1389 字，未再出现 `10–20K`。本次页面请求受本机本地模型并发排队影响耗时 171.6 秒（在前端 240 秒超时内完成）；同一接口空载实测 33.8–35.5 秒。
+- 运行态接口复测：`POST /api/interview/resume/parse` 对 MD / DOCX / PDF 均 200；`POST /api/interview/plan/jd` 传 `salary=20-30K` 返回 200、`contains_10_20=false`、`contains_20_30=true`、`webUsed=true`、`sources=8`。
+- 自动化回归：后端相关 19 项通过；前端全量 57 文件 / 437 项通过；`npm run build` 通过。
