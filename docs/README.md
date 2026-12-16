@@ -214,6 +214,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节 v7.5.0 资料档案；第十五节 v7.6.0 助手读屏与知识库；第十六节出题缓存与退额度、统一版本/事件日志与索引清理 | 现行 | 2026-12-16 |
 | [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题缓存指纹与 TTL、`cache_store` 接口与容量/降级、`interview_plan_jobs` 新列与 `system_event_logs`、冗余索引清理、`versions.py` 口径、事件日志与管理接口、验证部署 | 现行 | 2026-12-16 |
 | [2026-12-16-interview-schedule.md](2026-12-16-interview-schedule.md) | 面试安排与复盘助手：两条新表与迁移 `b2c3d4e5f6a7`、7 个接口、`schedule_items` 周历联动、复盘与下一轮预填、规则版复盘助手与验证基线 | 现行 | 2026-12-16 |
+| [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md) | 硅基流动 embedding / reranker 官方限流口径、客户端 RPM/TPM 滑动窗口、429/5xx 退避与共享冷却、环境变量与每日用量估算 | 现行 | 2026-12-16 |
 | [reports/](reports/) | 2026-11-17 专项报告 12 份：DB 索引清理、多用户架构复核、性能审计、字幕清洗 / 重转写、向量版本 | 历史参考 | 2026-11-17 |
 
 ### 变更与校对记录

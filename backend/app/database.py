@@ -155,8 +155,22 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     embedding_batch_size: int = 16
     embedding_timeout_s: int = 120
+    # 硅基流动公开限流：embedding RPM 2000-10000 / TPM 500k-10M（动态下限）。
+    # 默认只取公开下限的约 15%-30%，留足余量；部署侧可用环境变量覆盖。
+    embedding_rpm: int = 300
+    embedding_tpm: int = 150000
+    embedding_max_retries: int = 5
+    embedding_retry_base_s: float = 1.0
+    embedding_retry_max_s: float = 30.0
     rerank_enabled: bool = True
     rerank_top_n: int = 20
+    # 硅基流动 reranker 公开限流：RPM 2000 / TPM 500k，同样保守取 300 / 100k
+    rerank_rpm: int = 300
+    rerank_tpm: int = 100000
+    rerank_timeout_s: float = 12.0
+    rerank_max_retries: int = 4
+    rerank_retry_base_s: float = 1.0
+    rerank_retry_max_s: float = 20.0
 
     # 专用 reranker（cross-encoder）。留空则回退到原来的 LLM listwise 重排。
     # 用 API 而不是本地 LM Studio：后者 /v1/rerank 支持不一致。

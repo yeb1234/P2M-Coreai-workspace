@@ -169,6 +169,13 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-bge-m3@q8_0}
       EMBEDDING_DIM: ${EMBEDDING_DIM:-1024}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-256}
+      EMBEDDING_TIMEOUT_S: ${EMBEDDING_TIMEOUT_S:-120}
+      # 上游限流与退避（硅基流动动态限流，默认只取公开下限约 15%-30%）
+      EMBEDDING_RPM: ${EMBEDDING_RPM:-300}
+      EMBEDDING_TPM: ${EMBEDDING_TPM:-150000}
+      EMBEDDING_MAX_RETRIES: ${EMBEDDING_MAX_RETRIES:-5}
+      EMBEDDING_RETRY_BASE_S: ${EMBEDDING_RETRY_BASE_S:-1.0}
+      EMBEDDING_RETRY_MAX_S: ${EMBEDDING_RETRY_MAX_S:-30.0}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL_DOCKER:-http://host.docker.internal:1234/v1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-lm-studio}
       OPENAI_MODEL: ${OPENAI_MODEL:-qwen3-4b}
@@ -204,6 +211,13 @@ services:
       RERANK_API_KEY: ${RERANK_API_KEY:-}
       RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
       RERANK_MIN_SCORE: ${RERANK_MIN_SCORE:-0.02}
+      RERANK_ENABLED: ${RERANK_ENABLED:-true}
+      RERANK_RPM: ${RERANK_RPM:-300}
+      RERANK_TPM: ${RERANK_TPM:-100000}
+      RERANK_TIMEOUT_S: ${RERANK_TIMEOUT_S:-12}
+      RERANK_MAX_RETRIES: ${RERANK_MAX_RETRIES:-4}
+      RERANK_RETRY_BASE_S: ${RERANK_RETRY_BASE_S:-1.0}
+      RERANK_RETRY_MAX_S: ${RERANK_RETRY_MAX_S:-20.0}
       # ---- 检索 ----
       # chunks = 语义块（565 字/块），segments = 逐句字幕（9 字/条）
       # 切到 chunks 前必须确认 content_chunks 的向量覆盖率 > 95%，
@@ -393,6 +407,13 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-bge-m3@q8_0}
       EMBEDDING_DIM: ${EMBEDDING_DIM:-1024}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-256}
+      EMBEDDING_TIMEOUT_S: ${EMBEDDING_TIMEOUT_S:-120}
+      # 上游限流与退避（硅基流动动态限流，默认只取公开下限约 15%-30%）
+      EMBEDDING_RPM: ${EMBEDDING_RPM:-300}
+      EMBEDDING_TPM: ${EMBEDDING_TPM:-150000}
+      EMBEDDING_MAX_RETRIES: ${EMBEDDING_MAX_RETRIES:-5}
+      EMBEDDING_RETRY_BASE_S: ${EMBEDDING_RETRY_BASE_S:-1.0}
+      EMBEDDING_RETRY_MAX_S: ${EMBEDDING_RETRY_MAX_S:-30.0}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL_DOCKER:-http://host.docker.internal:1234/v1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-lm-studio}
       OPENAI_MODEL: ${OPENAI_MODEL:-qwen3-4b}
@@ -428,6 +449,13 @@ services:
       RERANK_API_KEY: ${RERANK_API_KEY:-}
       RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
       RERANK_MIN_SCORE: ${RERANK_MIN_SCORE:-0.02}
+      RERANK_ENABLED: ${RERANK_ENABLED:-true}
+      RERANK_RPM: ${RERANK_RPM:-300}
+      RERANK_TPM: ${RERANK_TPM:-100000}
+      RERANK_TIMEOUT_S: ${RERANK_TIMEOUT_S:-12}
+      RERANK_MAX_RETRIES: ${RERANK_MAX_RETRIES:-4}
+      RERANK_RETRY_BASE_S: ${RERANK_RETRY_BASE_S:-1.0}
+      RERANK_RETRY_MAX_S: ${RERANK_RETRY_MAX_S:-20.0}
       # ---- 检索 ----
       # chunks = 语义块（565 字/块），segments = 逐句字幕（9 字/条）
       # 切到 chunks 前必须确认 content_chunks 的向量覆盖率 > 95%，
