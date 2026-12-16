@@ -1,8 +1,8 @@
 # Backend（FastAPI）
 
-> 状态：现行（最后校对 2026-11-20）
+> 状态：现行（最后校对 2026-12-16）
 
-本地视频学习工作台的服务端：API、Agent 链路、检索与记忆、AI 任务队列消费者。与前端、PostgreSQL/pgvector、Redis 一起由根目录 `docker-compose.yml` 编排；本目录只放后端代码。
+本地视频学习工作台的服务端：API、Agent 链路、检索与记忆、面试计划后台任务队列消费者。与前端、PostgreSQL/pgvector、Redis 一起由 `infra/docker-compose.yml` 编排；本目录只放后端代码。
 
 ## 技术栈
 
@@ -22,15 +22,15 @@ backend/
   app/
     main.py          FastAPI 装配、中间件、异常处理、静态文件挂载
     database.py      引擎 / Session / ensure_runtime_schema / 健康检查
-    models.py        34 个 ORM 模型
-    worker.py        RQ SimpleWorker，消费 ai_jobs + background 两个队列
+    models.py        35 个 ORM 模型
+    worker.py        RQ SimpleWorker，单可执行入口按 WORKER_QUEUES 消费 ai_jobs / background / interview_plan；带启动恢复与 20s 面试任务对账
     auth.py          密码哈希 / 校验、登录令牌
     routers/         19 个业务路由（前缀见下表）
-    services/        61 个服务模块（检索 / 转录 / 记忆 / Agent / 管理）
+    services/        69 个服务模块（检索 / 转录 / 记忆 / Agent / 面试 / 管理）
     agents/          chat_agent、plan_agent、tools
     core/            CSRF、异常处理、观测等中间件
-  alembic/           迁移版本（2 个 revision，链条见「数据与迁移」）
-  tests/             19 个测试文件
+  alembic/           迁移版本（9 个 revision，链见「数据与迁移」）
+  tests/             30 个测试文件
   scripts/           回填 / 建块 / 去重 / 迁移 / 回归脚本
 ```
 
@@ -46,7 +46,7 @@ backend/
 | `/api/auth` | `auth.py` | 注册 / 登录 / 登出、Cookie 会话 |
 | `/api/calendar-events` | `calendar_events.py` | 日历事件 |
 | `/api/categories` | `categories.py` | 课程 / 分类 |
-| `/api/interview` | `interview.py` | 面试题库、练习与评估 |
+| `/api/interview` | `interview.py` | 面试题库（三线 428 题）、练习评估、简历文件解析（`/resume/parse`）、AI 面试计划 / JD 任务入队与状态查询 |
 | `/api/learning` | `learning.py` | 学习路径、学习轨迹、画像 |
 | `/api/mcp` | `mcp.py` | MCP HTTP 工具清单与调用 |
 | `/api/memory` | `memory_admin.py` | 长期记忆条目管理 |
@@ -62,22 +62,24 @@ backend/
 
 - **检索**：`hybrid_search`（三路召回 + 加权 RRF）、`lexical`（pg_trgm + ILIKE）、`retrieval_meta`（视频级元数据线索）、`vector_store`（HNSW halfvec）、`embedding_pipeline` / `embeddings` / `chunker`、`query_rewrite`（口语剥离与术语中英互认）、`rerank_client`（cross-encoder，失败退 LLM listwise 重排）。
 - **转录与产物**：`file_scanner`、`transcribe_whisper`、`subtitle_corrector`、`subtitle_writer`、`write_md`、`thumbnail_worker`、`sprite`、`ffmpeg_audio`、`video_serialization`。
-- **AI 任务**：`ai_jobs`、`ai_job_tasks`、`ai_job_rules`、`admin_ai_queue`、`rq_client`、`background_tasks`、`background_handlers`。
-- **记忆与画像**：`memory`、`memory_extract`、`profile`、`journey`、`learning_context`、`prompts`、`llm`、`llm_client`、`ollama_summarize`。
+- **AI 任务与后台队列**：`ai_jobs`、`ai_job_tasks`、`ai_job_rules`、`admin_ai_queue`、`rq_client`、`background_tasks`、`background_handlers`、`interview_plan_jobs`。
+- **面试与模型调用**：`interview_bank`（题库加载与筛选）、`interview_plan`（JD / 计划生成、动态 `max_tokens`）、`interview_plan_jobs`（任务表、用户隔离、额度与恢复）、`resume_parser`（MD/TXT/DOCX/PDF 解析，不落盘）、`llm` / `llm_client`（双通道超时与参数版本）、`web_search_mcp`（百炼 WebSearch MCP 联网检索）。
+- **记忆与画像**：`memory`、`memory_extract`、`profile`、`journey`、`learning_context`、`prompts`、`ollama_summarize`。
 - **管理与防护**：`admin_health`、`admin_library`、`admin_settings`、`quota`、`rate_limit`。
 
 ## 队列与任务
 
-- RQ 两个队列：`ai_jobs`（转写 / 总结 / 字幕校对 / 缩略图 / 建块向量化）、`background`（轻量后台任务）。
-- worker 启动命令：`python -m app.worker`（compose 的 `worker` 服务，复用 backend 镜像）。
-- 任务状态：`queued / running / cancelling / completed / failed / cancelled`。
-- 重启续跑：启动时 `requeue_interrupted_ai_jobs` 把中断任务重投；运行期列表接口触发 `reconcile_stuck_ai_jobs` 自愈（扫 `queued` + `running`，以 RQ 真实状态为准）。
+- RQ 三条队列：`ai_jobs`（转写 / 总结 / 字幕校对 / 缩略图 / 建块向量化）、`background`（轻量后台任务）、`interview_plan`（面试计划 / JD 长任务，`p2:queue:interview_plan`）。
+- worker 启动命令：`python -m app.worker`。compose 里起两个容器：`worker`（消费 `ai_jobs` / `background`）与 `interview-worker`（`WORKER_QUEUES=interview_plan`、`WORKER_SECONDARY=1`、`WORKER_NAME=interview-worker`、`WORKER_FORCE_REGISTER=1`、`LOG_FILE_NAME=interview-worker`），避免几小时转写堵住面试任务。
+- 任务状态：AI 任务 `queued / running / cancelling / completed / failed / cancelled`；面试计划任务 `queued / running / done / failed`，阶段 `queued → starting → web_search → bank → generating`（可进 `retry_wait`）。
+- 重启续跑：启动时 `requeue_interrupted_ai_jobs` 把中断任务重投；运行期列表接口触发 `reconcile_stuck_ai_jobs` 自愈（扫 `queued` + `running`，以 RQ 真实状态为准）。面试计划任务启动时做一次恢复，运行期每 20s 对账（锁 `ivplan:reconcile:lock`）。
+- 面试任务硬约束：`INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60`、结果 / 失败缓存 TTL 300s / 600s；最终失败只退一次额度（`quota_refunded`）。机制细节见 `docs/background-tasks.md`，参数预算见 `docs/config-tuning-playbook.md`。
 
 ## 数据与迁移
 
 - 主库 PostgreSQL 17 + pgvector，连接串 `DATABASE_URL`（psycopg3）。
 - 迁移机制并存，不能写成「已全部迁到 Alembic」：
-  - Alembic 2 个 revision：`ed9ec716c9b0`（`2026_11_16_1356-ed9ec716c9b0_baseline.py`，baseline，`down_revision=None`）→ `f2f5d8064921`（`2026_11_16_1358-f2f5d8064921_notes_indexes_parity.py`，notes 索引补齐，`down_revision=ed9ec716c9b0`）。
+  - Alembic 9 个 revision（当前 head `a1b2c3d4e5f7`，面试计划任务队列；完整链条见 `docs/migrations.md`）。
   - 同时保留 legacy `app/migrations.py` 与 `database.ensure_runtime_schema()`（`create_all` + `ALTER IF NOT EXISTS`）兜底补齐缺表 / 缺列。
   - 加表 / 加列的流程见根目录 `docs/migrations.md`。
 - 向量：halfvec(1024) HNSW；检索单元为 `content_chunks` 语义块；旧的 `segment_embeddings` 碎片表已移除。
@@ -89,10 +91,11 @@ backend/
 | 类别 | 变量 |
 | --- | --- |
 | 数据库 | `DATABASE_URL`、`POSTGRES_HOST`、`POSTGRES_PORT`、`POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`DB_POOL_SIZE`、`DB_MAX_OVERFLOW` |
-| 队列 | `REDIS_URL` |
+| 队列 | `REDIS_URL`、`WORKER_QUEUES`、`WORKER_SECONDARY`、`WORKER_NAME`、`WORKER_FORCE_REGISTER`、`LOG_FILE_NAME` |
 | 安全 | `JWT_SECRET`（长度 ≥ 32）、`JWT_EXPIRE_HOURS`、`CORS_ORIGINS`、`ALLOW_REGISTRATION`、`ADMIN_USERNAMES`、`ENABLE_DOCS`、`COOKIE_SECURE`、`SESSION_COOKIE_NAME`、`COOKIE_SAMESITE` |
 | 本地模型 | `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`、`OLLAMA_BASE_URL`、`EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` / `EMBEDDING_DIM` |
 | 外部 LLM | `EXTERNAL_LLM_BASE_URL`、`EXTERNAL_LLM_API_KEY`、`EXTERNAL_LLM_MODEL`、`LLM_USAGE_POLICY` |
+| Web 搜索（MCP） | `BAILIAN_MCP_*`（百炼 WebSearch MCP 端点 / 密钥 / 超时；供面试计划联网检索，600s TTL） |
 | 重排 | `RERANK_API_URL`、`RERANK_API_KEY`、`RERANK_MODEL`、`RERANK_MIN_SCORE` |
 | 转写 | `WHISPER_ENGINE`、`DEFAULT_WHISPER_MODEL`、`WHISPER_COMPUTE_TYPE`、`DEVICE_TYPE`、`SUBTITLE_CORRECTION_*` |
 
@@ -121,7 +124,7 @@ python -m compileall app
 python -m pytest tests -q
 ```
 
-`backend/tests` 共 19 个测试文件、99 项；多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。
+`backend/tests` 共 30 个测试文件，隔离测试库 + Redis DB 1 全量 **180 passed，2 skipped**（2026-12-16）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py` 已含 API 路由级用例（202 入队、去重、额度、跨用户 404、非法参数 422）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
 
 回归脚本：
 

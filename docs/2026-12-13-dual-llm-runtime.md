@@ -6,7 +6,9 @@
 
 范围：P2 Media（主站）+ P2 Lite
 
-状态：双通道真实调用、四种运行策略、双向 SSE 降级、主站/Lite 常用功能已验证；本地重任务有明确边界
+状态：部分现行（第一至九节为 2026-12-13 验收留档；2026-12-16 起本地超时与面试长任务已变化，见第十节与第十一节）
+
+> 后续变化提示：第 2 节「本地 180s / 面试评估 45s」与第 7.2 节「本地重任务不可用」是 12-13 的当时事实。12-16 测试阶段已把本地超时下限提到 300s、默认 `local_timeout_s` 调到 600s，并给面试计划 900s / 预算 930s + 独立后台队列；最新参数以 `docs/config-tuning-playbook.md` 和 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节为准。
 
 ## 1. 这轮做了什么
 
@@ -56,6 +58,8 @@ Lite 当前仍默认 `local_only`，但 `.env` 已写入同一外部地址、Key
 | 配置完整 | 是 | 是 |
 
 补充：面试评估这类长结构化输出不走本地 180s。代码里本地单次压到 **45s、1 次尝试**，失败后按策略切外部；`local_only` 下 45s 内返回可读 502，不再把页面挂 5–6 分钟。
+
+> 后续变化（2026-12-16）：测试阶段本地调用增加了 300s 下限，设置默认 `local_timeout_s` 改为 600s（生产库已写 600）；`build_chat_model` 对本地通道取 `max(显式值, local_timeout_s, 300)`，上述 45s 已不再生效。面试计划另有 900s 显式超时与后台队列，详见第十一节。
 
 ## 3. 常用功能实测矩阵
 
@@ -230,3 +234,14 @@ Windows 宿主连不到 compose 里的 Postgres（5432 未映射），在宿主�
 | 参数版本 UI 冒烟 | 区块/新建/应用/删除均通过，应用提示「外部通道地址与密钥没有改动」 |
 
 注意：`test_lite_profile.py::test_lite_health_uses_lite_boundary` 在容器内可正常跑过；宿主复现时的挂起来自 DB 不可达，不是代码失败。
+
+## 十一、2026-12-16 追加：本地超时放宽与面试长任务队列化
+
+12-13 以后项目继续前进了两轮，本节只记录与双通道运行参数相关的后续变化：
+
+- **超时放宽（提交 `dda9ec7`）**：`services/llm.py` 增加 `LOCAL_TEST_TIMEOUT_FLOOR_S = 300`；`build_chat_model` 本地通道取 `max(显式超时, local_timeout_s, 300)`；`local_timeout_s` 默认 180 → 600（`schemas.py`、`database.py`、`admin_settings.py`、`AISettingsSection.tsx`），生产库 `assistant_runtime_settings` 已写入 600。结果是当前所有本地 LLM 调用至少等 600s（测试阶段有意为之，生产前应分档收紧）。
+- **面试计划 / JD 专属预算**：`services/interview_plan.py` 本地计划单次 900s / 总预算 930s，JD 600s / 630s；`_plan_max_tokens()` 本地按题量算 `max(4600, min(12000, 1800 + 题数×420))`，20 题 = 10200，不再被 3400 截断。
+- **队列化（提交 `e5cde73`）**：面试计划 / JD 从同步 200 改为 `POST → 202 + job`，状态存 `interview_plan_jobs` 表（按 `user_id + kind` 隔离，部分唯一索引去重）；独立 `interview-worker` 消费 `p2:queue:interview_plan`，单任务 timeout 25 分钟、最多 2 次尝试、最终失败只退一次 `ai_daily` 配额；前端 2s 轮询并支持刷新恢复 + 标签页持久化。
+- **实测**：20 分钟 3 题队列任务 66s 完成；120 分钟（约 20 题）在本地 `qwen4-35b-a3b-compact` 下 **296s 完成 19 题**，刷新页面后自动恢复并最终自动渲染，无 timeout。
+- **自动化基线**：后端 **180 passed，2 skipped**；前端 **59 文件 / 451 用例通过**；`npm run build` 通过。
+- **文档入口**：详细经历见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节；参数清单与调优原则见 `docs/config-tuning-playbook.md`；任务机制见 `docs/background-tasks.md`。

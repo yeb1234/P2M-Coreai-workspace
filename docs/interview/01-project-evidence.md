@@ -1,6 +1,6 @@
 # P2 灵境工作台 · 项目证据地图
 
-> 状态：现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描）
+> 状态：部分现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描；2026-12-16 变化见文末增补）
 >
 > 生成时间：2026-12-13｜仓库 `C:\SiteYeb`｜分支 `main`｜HEAD `1d313d7`
 > 执行模式：`interview`（只读业务代码，只更新面试材料与文档）
@@ -122,8 +122,12 @@
 | E-34 | SSE 降级元数据与前端提示 | `provider` / `degraded_from` / `degraded_notice` | 双向坏地址实测 | 已验证 |
 | E-35 | Langfuse v4 trace 与 fail-open | `backend/app/core/tracing.py`、`docs/langfuse-tracing.md` | 真实 trace 落库 | 已验证 |
 | E-36 | 视频任务用 `job_id` 关联 trace 与业务 | `AiJob.id`、`job_scope(job_id=...)`、`AiJob.video_id` | 代码 + worker 验证 | 已验证（边界见 §4） |
+| E-37 | 面试计划/JD 持久化任务队列与刷新恢复 | `services/interview_plan_jobs.py`、`routers/interview.py`、`worker.py`（`interview_plan` 队列、20s 对账） | `tests/test_interview_plan_jobs.py`、`interviewPlanQueue.test.tsx` + 浏览器实测 296s/19 题 | 已验证 |
+| E-38 | 本地模型测试期超时下限与动态输出预算 | `services/llm.py`（`LOCAL_TEST_TIMEOUT_FLOOR_S=300`）、`services/interview_plan.py`（计划 900/930、JD 600/630、`_plan_max_tokens`） | 实测 + `docs/2026-12-16-interview-plan-ai.md`、`docs/config-tuning-playbook.md` | 已验证 |
 
 ## 4. 缺口与不能吹的部分
+
+> 以下为 2026-12-13 基线时点；2026-12-16 的变化（测试数字、API 路由用例、队列与超时参数）见文末增补。
 
 1. **没有 RLS、没有 tenant_id**：P2 是单租户多用户，隔离靠应用层 `user_id` / `scope` 判断（如 `routers/notes.py:65`）。不能把 P1 的行级安全说成 P2 的。
 2. **没有 API 级集成测试**：后端 19 个文件全是 service 直连单测，没有 `TestClient` 打端点验鉴权/越权；前端 E2E 只有 1 条规格。
@@ -136,3 +140,11 @@
 9. **文档漂移**：README 写“13 个工具”，代码 `tool_registry.py` 实为 18 个。
 10. **双 LLM 不是高可用集群**：外部 discovery 网关 429 很密；本地 35B 在 8G 卡上面试评估 45 秒超时；本地策略会跳过外部 rerank，排序质量下降。兜底是“可用性兜底”，不是“等价替换”。
 11. **Trace 不是完整分布式链路**：同进程内可继承 trace；worker 是独立根 trace，靠 `job_id` 关联业务，没有做 W3C `traceparent` 跨进程父子传播。
+
+## 5. 2026-12-16 增补
+
+- **规模更新**：35 个 ORM 模型、69 个 service 模块、19 个路由组（含 `/api/interview` 的简历解析与计划任务接口）、18 个受治理 Agent 工具不变；Alembic 9 个 revision，head `a1b2c3d4e5f7`。
+- **回归更新**：后端 30 个测试文件、180 passed / 2 skipped；前端 59 文件 / 451 用例；新增 `test_interview_plan_jobs.py` API 路由用例与 `interviewPlanQueue.test.tsx` 5 例。
+- **新能力**：AI 模拟面试计划与 JD 生成（联网搜索 MCP `web_search` + 本题库参考 + 简历解析 + 按题量动态 `max_tokens`）；任务走 `interview_plan_jobs` 表 + RQ `interview_plan` 队列 + 独立 `interview-worker`，按 `user_id` 隔离，刷新自动恢复；本地模型测试期超时放宽（单次 floor 300s / 默认 600s，计划 900/930、JD 600/630）。
+- **实测**：120 分钟约 20 题 296s 完成 19 题（`attempts=1`），20 分钟 3 题 66s；此前会报 `local: Request timed out`。
+- **面试表述要点**：会讲“为什么同步 HTTP 改队列、超时预算怎么对齐、幂等退额度怎么做”，不把 12-13 旧数字（134 passed / 55 文件 / 428 用例）当现行；调优方法论见 `docs/config-tuning-playbook.md`，队列细节见 `docs/background-tasks.md`。

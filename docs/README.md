@@ -1,10 +1,10 @@
 # 文档索引
 
-> 状态：现行（最后校对 2026-11-30）
+> 状态：现行（最后校对 2026-12-16）
 
 这份索引管全项目的文档：哪个文件讲什么、现在还可不可信、最后一次对照代码是哪天。写新文档或改老文档前，先在这里定位，不要另起一套。
 
-代码基线：`main` 已合并 7.0（`v7.0.0`）、7.1（`v7.1.0`）与 P2 7.2 Media / Transcribe / Lite（2026-11-20 收尾合并）；6.0 对照线 `P2U-3.0-LangChain` 冻结在 `cae8d1b` / `v6.0.0`。
+代码基线：`main` 已合并 7.0（`v7.0.0`）、7.1（`v7.1.0`）与 P2 7.2 Media / Transcribe / Lite（2026-11-20 收尾合并）；2026-12-16 最新已提交基线 `e5cde73`（面试计划 RQ 队列化），此前 `dda9ec7`（本地超时放宽）、`04d6b5e`（项目追问与面试计划助手）。6.0 对照线 `P2U-3.0-LangChain` 冻结在 `cae8d1b` / `v6.0.0`。
 
 ## 状态怎么读
 
@@ -19,7 +19,7 @@
 
 历史文档不删，过期只在文头标注 + 就地加「后续变化」注记。真要合并或归档，先写进变更清单再动。
 
-## 全局口径（2026-11-16 定，2026-11-30 复核）
+## 全局口径（2026-11-16 定，2026-11-30 复核，2026-12-16 更新结构计数）
 
 端口、数据量、页面数这类数字全项目只在这里和对应文档里各说一次；发现两处不一致，以代码为准并回来改索引。
 
@@ -59,22 +59,24 @@
 ### 结构计数（口径写在括号里）
 
 - 前端页面：完整版 29 个 + Lite-only 3 个静态产品页（`ALL_PAGES` 32 个；Lite profile 保留 15 个）
-- zustand store 15 个（`src/stores/` 不含 `index.ts`）；hook 13 个（`src/hooks/` 不含 `index.ts`）
+- zustand store 15 个（`src/stores/` 不含 `index.ts`）；hook 14 个（`src/hooks/` 不含 `index.ts`）
 - dashboard 插件 5 个（`src/plugins/`，`registry.ts` + `registerAllPlugins`）
-- 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 61 个（`backend/app/services/*.py`，不含 `__init__.py`）；ORM 模型 34 个（`models.py` 的 `__tablename__` 计数）
-- 测试：`src/__tests__` 51 个文件 + `tests/contracts` 1 个 = 52 个文件 / 406 个用例；`tests/e2e` 1 个规格（桌面 26 passed / 1 skipped，三项目合计 50 passed / 31 skipped / 0 failed）；`backend/tests` 19 个 `.py`，99 项。后端**没有** API 级集成测试，`pytest` 尚未加入运行镜像。
+- 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 69 个（`backend/app/services/*.py`，不含 `__init__.py`）；ORM 模型 35 个（`models.py` 的 `__tablename__` 计数）
+- 测试（2026-12-16 实测）：`src/__tests__` 58 个文件 + `tests/contracts` 1 个 = 59 个文件 / 451 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 30 个 `.py` 文件，180 passed / 2 skipped（隔离测试库 + Redis DB 1）。后端已有部分 API 路由用例（`test_interview_plan_jobs.py`），多数仍 service 直连；`pytest` 未加入运行镜像。
+- Compose 服务 7 个：`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`；队列三条：`ai_jobs`、`background`、`interview_plan`。
+- 面试题库 428 题：常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78；前后端题库 JSON SHA256 前 12 位 `e4396203b49a`。
 
 ## 项目根目录的门面文档
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
-| [README.md](../README.md) | 中文主页：能力清单、四形态入口、端口、启动方式、技术栈；顶部导航为中文 / English / 架构与拆分 / 文档索引 | 现行 | 2026-11-30 |
-| [README_EN.md](../README_EN.md) | 英文主页，与 README.md 同结构 | 现行 | 2026-11-30 |
+| [README.md](../README.md) | 中文主页：能力清单、四形态入口、端口、启动方式、技术栈；顶部导航为中文 / English / 架构与拆分 / 文档索引 | 现行 | 2026-12-16 |
+| [README_EN.md](../README_EN.md) | 英文主页，与 README.md 同结构 | 现行 | 2026-12-16 |
 | [README_cn.md](../README_cn.md) | 历史长版中文说明（2026-11-20）：保留 3.0 架构 / 安全 / 会话 / 部署 callout 与 6.0 工具沿革；现行入口见 README.md | 历史留档 | 2026-11-30 |
-| [backend/README.md](../backend/README.md) | 后端入口：19 路由前缀、服务分组、两队列与状态机、迁移双机制、环境变量、安全要点 | 现行 | 2026-11-20 |
-| [CHANGELOG.md](../CHANGELOG.md) | 面向用户的版本变化（现行记录以这份为准；已按时间倒序整理 7.0 条目） | 现行 | 2026-11-30 |
-| [BUGFIXES.md](BUGFIXES.md) | 缺陷修复台账，带 commit 溯源 | 现行 | 2026-11-20 |
-| [PERFORMANCE.md](PERFORMANCE.md) | 性能与规模实测记录、检索延迟、库量；测量基线为 2026-11-16，当前库量已变 | 现行 | 2026-11-16 |
+| [backend/README.md](../backend/README.md) | 后端入口：19 路由前缀、服务分组、三队列与双 worker、迁移双机制（Alembic 9 revision）、环境变量、安全要点 | 现行 | 2026-12-16 |
+| [CHANGELOG.md](../CHANGELOG.md) | 面向用户的版本变化（现行记录以这份为准；已按时间倒序整理 7.0、12-13 双 LLM、12-16 面试计划条目） | 现行 | 2026-12-16 |
+| [BUGFIXES.md](BUGFIXES.md) | 缺陷修复台账，带 commit 溯源；已补 12-16 面试计划超时、刷新丢失、JD 薪资与简历上传 | 现行 | 2026-12-16 |
+| [PERFORMANCE.md](PERFORMANCE.md) | 性能与规模实测记录、检索延迟、库量；检索基线保留 11-16，已补 12-16 面试计划队列实测 | 现行 | 2026-12-16 |
 | [ai-job-center-refactor-report.md](ai-job-center-refactor-report.md) | AI 任务中心那轮重构的方案与过程 | 历史参考 | 2026-11-16 |
 
 ## docs/ 目录
@@ -83,22 +85,22 @@
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
-| [run.md](run.md) | 本机怎么起：启动菜单、端口、dev 代理、常见起不来 | 事实已核实 | 2026-11-30 |
-| [testing-workflow.md](testing-workflow.md) | 测试怎么跑、当前测试盘点与覆盖缺口（后端无 API 级集成测试） | 部分现行 | 2026-11-16 |
+| [run.md](run.md) | 本机怎么起：启动菜单、端口、dev 代理、常见起不来；已补 `interview-worker` 与启动脚本缺口 | 事实已核实 | 2026-12-16 |
+| [testing-workflow.md](testing-workflow.md) | 测试怎么跑、当前测试盘点与覆盖缺口（12-16：前端 59/451、后端 30 文件 180 passed 2 skipped、已有部分 API 路由用例） | 部分现行 | 2026-12-16 |
 | [frontend-build-issue.md](frontend-build-issue.md) | 一次前端构建失败的完整排查留档（坑已不存在） | 历史留档 | 2026-11-16 |
 
 ### 部署与运维
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
-| [docker.md](docker.md) | 五服务 compose：镜像、卷、端口、健康检查、常用命令 | 事实已核实 | 2026-11-30 |
+| [docker.md](docker.md) | 七服务 compose：镜像、卷、端口、健康检查、常用命令（含 `audio-prep`、`interview-worker`） | 事实已核实 | 2026-12-16 |
 | [runtime-paths.md](runtime-paths.md) | 运行路径与视频库：`VIDEO_HOST_PATH`、容器 `/videos`、相对路径与跨盘挂载 | 现行 | 2026-11-16 |
-| [deploy.md](deploy.md) | 部署与回滚主流程：构建、探针、HTTPS、备份恢复、排障 | 事实已核实 | 2026-11-30 |
+| [deploy.md](deploy.md) | 部署与回滚主流程：构建、探针、HTTPS、备份恢复、排障；12-16 更新为 7 服务与面试队列说明 | 事实已核实 | 2026-12-16 |
 | [deploy-tencent.md](deploy-tencent.md) | 腾讯云覆盖层：资源上限、日志轮转、配额与限流、内网 embedding | 事实已核实（容量为历史估算） | 2026-11-30 |
 | [logging.md](logging.md) | 日志双通道、JSONL 字段、脱敏、logq 查询；Alembic 把 root logger 打哑的那个坑 | 事实已核实 | 2026-11-16 |
 | [langfuse-tracing.md](langfuse-tracing.md) | Langfuse v4 追踪：自托管实例与项目、`tracing.py` 注入点、脱敏与 fail-open、真实验证脚本与双 profile 验收 | 现行 | 2026-11-30 |
-| [migrations.md](migrations.md) | 迁移现状：Alembic 两 revision 与旧 `migrations.py` / `ensure_runtime_schema` 并存 | 事实已核实 | 2026-11-16 |
-| [background-tasks.md](background-tasks.md) | 两套后台任务：`ai_jobs` 队列 + 前端任务中心 vs `background` 队列 | 事实已核实 | 2026-11-16 |
+| [migrations.md](migrations.md) | 迁移现状：Alembic 9 revision（head `a1b2c3d4e5f7`）与旧 `migrations.py` / `ensure_runtime_schema` 并存 | 事实已核实 | 2026-12-16 |
+| [background-tasks.md](background-tasks.md) | 三套后台机制：`ai_jobs` 转写、`background` 通用任务、`interview_plan_jobs` 面试计划/JD；双 worker、状态机、恢复与排查 | 事实已核实 | 2026-12-16 |
 
 ### 检索与记忆
 
@@ -125,13 +127,14 @@
 | [2026-11-16-端口号段规划.html](2026-11-16-端口号段规划.html) | 五位端口号段规划页：前缀规则、P2 与各项目分配表、已作废写法 | 现行 | 2026-11-16 |
 | [maintainability.md](maintainability.md) | 分层与依赖方向、坏味道清单、已修与未修技术债 | 部分现行 | 2026-11-16 |
 | [security-audit.md](security-audit.md) | 两轮安全审计：Cookie/CSRF、五档限流、安全头、SSRF、遗留项复核表 | 历史审计记录（已复核） | 2026-11-16 |
-| [lessons.md](lessons.md) | 踩过的开关、鉴权、并发类教训，多数仍适用 | 现行 | 2026-11-16 |
+| [lessons.md](lessons.md) | 踩过的开关、鉴权、并发类教训；12-16 追加第六节阈值与后台任务经验 | 现行 | 2026-12-16 |
 | [codex-improvements.md](codex-improvements.md) | 早期结构拆分与编码约定的改进清单 | 部分现行 | 2026-11-16 |
 | [multi-user-report.md](multi-user-report.md) | 多用户隔离的诊断报告与越权结论 | 历史诊断报告 | 2026-11-16 |
 | [release-3.0.0-beta.md](release-3.0.0-beta.md) | 3.0.0-beta 发布记录、破坏性变更与升级步骤 | 历史发布记录 | 2026-11-16 |
 | [PR-design-system.md](PR-design-system.md) | 设计系统重构 PR 记录，颜色变量化方案仍现行 | 历史 PR 记录 | 2026-11-16 |
 | [2026-11-15-3.0-architecture.md](2026-11-15-3.0-architecture.md) | 3.0 架构重构快照与决策过程 | 历史架构快照 | 2026-11-16 |
-| [mcp.md](mcp.md) | 笔记 AI 与 MCP HTTP/stdio 接入、工具清单、写操作确认约定 | 现行 | 2026-11-19 |
+| [mcp.md](mcp.md) | 笔记 AI 与 MCP HTTP/stdio 接入、工具清单（含只读 `web_search`）、写操作确认约定 | 现行 | 2026-12-16 |
+| [config-tuning-playbook.md](config-tuning-playbook.md) | 配置与阈值调优手册：8 类可调参数、P2 当前超时/重试/队列/缓存/检索/存储预算表、4 条硬经验、上线检查清单 | 现行 | 2026-12-16 |
 | [adr/0002-note-ai-and-mcp.md](adr/0002-note-ai-and-mcp.md) | 笔记 AI 无状态边界、动作确认、MCP 注册表与双传输决策 | 现行 | 2026-11-19 |
 
 ### 2.x 历史报告与路线
@@ -181,7 +184,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [tencent-cloud-ready-demo.md](tencent-cloud-ready-demo.md) | 腾讯云轻量假演示：规格、启动、预置数据、边界 | 演示方案 | 2026-11-16 |
 | [tomorrow-worker-batch.md](tomorrow-worker-batch.md) | 2026-11-17 本机 worker 全天批处理：队列顺序、向量化判断、雪碧图与转写边界（一次性计划，已执行完） | 历史留档 | 2026-11-30 |
 
-### 面试材料（2026-11-30）
+### 面试材料（基线 2026-12-13，2026-12-16 增补）
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
@@ -189,10 +192,10 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [interview/demo-prep.html](interview/demo-prep.html) | 单文件演示面试准备页：8 分钟计时路线、逐场景动作与话术、16 条追问、数字口径与翻车预案（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen3-8b.html](interview/demo-prep-qwen3-8b.html) | Qwen 重制版演示准备页（模型标注 qwen3-8b）：纸感飞行检查单风格，计时台 / 检查单 / 8·3·1 路线 / 16 追问搜索（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen4-max.html](interview/demo-prep-qwen4-max.html) | 演示准备页 · qwen4-max 标注版：暗色 mission-control runbook，八段计时、检查单、路线、16 追问、雷区与预案（内部使用，不投屏） | 现行 | 2026-11-30 |
-| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-30：结论、证据、文件行号、可讲边界 | 现行 | 2026-11-30 |
+| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-38：结论、证据、文件行号、可讲边界；文末有 12-16 增补（35 ORM / 69 services / 队列与超时） | 部分现行 | 2026-12-16 |
 | [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid：从入口到检索、Agent、部署与测试 | 现行 | 2026-11-30 |
 | [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备 | 现行 | 2026-11-30 |
-| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：52 文件 / 406 用例、后端 19 文件 / 99 项、E2E 与构建 | 现行 | 2026-11-30 |
+| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照（55 文件 / 428、后端 134）+ 文末 12-16 增补（59/451、180 passed 2 skipped、队列实测 296s/19 题） | 部分现行 | 2026-12-16 |
 | [interview/05-hardening-plan.md](interview/05-hardening-plan.md) | 安全现状、已知缺口与按优先级的加固计划 | 现行 | 2026-11-30 |
 
 ### 评估与专项报告
@@ -201,16 +204,19 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 |---|---|---|---|
 | [eval/](eval/) | 检索评估资产：`p2_retrieval_cases.json`、`p2_retrieval_eval.py`、结果 JSON 与 2.94 评估报告 | 现行 | 2026-11-16 |
 | [2026-12-13-qwen4-local-offline-eval.md](2026-12-13-qwen4-local-offline-eval.md) | P2 切本机 Strata Qwen4 的离线评估：16K 稳定性、延迟、工具路由、RAG 退化与测试结果 | 现行 | 2026-12-13 |
-| [2026-12-13-lmstudio-qwen4-3070ti-report.md](2026-12-13-lmstudio-qwen4-3070ti-report.md) | P2 切 LM Studio Qwen4 + bge-m3 的 3070 Ti 8G / 48G 实测：GPU offload 6、内存压力、常见功能耗时 | 现行 | 2026-12-13 |
-| [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收结果 | 现行 | 2026-12-13 |
-| [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试（143 后端 / 431 前端）与双通道参数版本：字段隔离、密钥策略、验收与风险 | 现行 | 2026-12-16 |
-| [2026-12-16-interview-question-bank-refresh.md](2026-12-16-interview-question-bank-refresh.md) | 面试题库拆成常规题 / 我的项目追问 / 手撕代码三条线：390 题、17 个项目归组、29 道实现追问、接口与页面验收 | 现行 | 2026-12-16 |
+| [2026-12-13-lmstudio-qwen4-3070ti-report.md](2026-12-13-lmstudio-qwen4-3070ti-report.md) | P2 切 LM Studio Qwen4 + bge-m3 的 3070 Ti 8G / 48G 实测（12-13 时点；12-16 已切回 Strata 47832） | 历史参考 | 2026-12-16 |
+| [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收；第十一节补 12-16 超时与队列变化 | 部分现行 | 2026-12-16 |
+| [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试与双通道参数版本：字段隔离、密钥策略、验收与风险；第 9 节更正测试数为 180/451、超时默认 600 | 部分现行 | 2026-12-16 |
+| [2026-12-16-interview-question-bank-refresh.md](2026-12-16-interview-question-bank-refresh.md) | 面试题库拆成三条线的过程记录（390→422→428）；现行分布见第 9 节：428 题 / 18 项目组 / SHA `e4396203b49a` | 部分现行 | 2026-12-16 |
+| [2026-12-16-interview-bank-blog-update.md](2026-12-16-interview-bank-blog-update.md) | 面试题库并入博客 32 题和新项目追问的记录；文末更正为 428 题与最新测试口径 | 部分现行 | 2026-12-16 |
+| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十/十一节补本地超时放宽与 RQ 队列化 | 现行 | 2026-12-16 |
 | [reports/](reports/) | 2026-11-17 专项报告 12 份：DB 索引清理、多用户架构复核、性能审计、字幕清洗 / 重转写、向量版本 | 历史参考 | 2026-11-17 |
 
 ### 变更与校对记录
 
 | 文件 | 用途 | 状态 |
 |---|---|---|
+| [docs-refresh-2026-12-16.md](docs-refresh-2026-12-16.md) | 2026-12-16 全量文档校对：调优手册新建、双 LLM/题库/面试计划/队列文档更新、仍未改动的历史文件与已知缺口 | 现行 |
 | [docs-refresh-2026-11-30.md](docs-refresh-2026-11-30.md) | 2026-11-30 全仓校对：断链、工具计数、端口口径、索引缺口与历史标记的逐文件清单 | 现行 |
 | [docs-refresh-2026-11-16.md](docs-refresh-2026-11-16.md) | 2026-11-16 全量文档校正的变更清单：逐文件改了什么、依据哪行代码、哪些留待确认 | 历史参考 |
 

@@ -1,65 +1,87 @@
-# 后台任务的重启续跑
+# 后台任务与队列
 
-> 状态：事实已核实（核对基线 2026-11-16）
+> 状态：事实已核实（2026-12-16 复核；新增面试计划 / JD 后台任务与独立 `interview-worker`，原有两套机制仍并存）
 
-## 一、两套后台机制，别混在一起
+## 一、三套后台机制，别混在一起
 
-| | AI 转写队列 | 通用后台任务 |
-|---|---|---|
-| 数据表 | `ai_jobs` | `background_tasks` |
-| RQ 队列 | `ai_jobs` | `background` |
-| 触发 | 前端任务中心 / 批量转写 | 转写完成后自动投递、定时扫描兜底、管理接口手动触发 |
-| 状态恢复 | worker 启动 `requeue_interrupted_ai_jobs` + 列表接口 `reconcile_stuck_ai_jobs` | worker 启动 `requeue_stale_tasks` |
-| 前端入口 | 前端 AI 任务中心（`useAiJobCenter` / `VideoAiJobCenter`），轮询 `GET /api/ai-jobs`（管理员） | 无独立任务中心；进度经 `/api/admin/embeddings/*`、`/api/admin/thumbnails/*` 管理接口查看 |
+| | AI 转写队列 | 通用后台任务 | 面试计划 / JD 队列 |
+|---|---|---|---|
+| 数据表 | `ai_jobs` | `background_tasks` | `interview_plan_jobs` |
+| RQ 队列 | `ai_jobs` | `background` | `p2:queue:interview_plan`（`interview_plan`） |
+| 触发 | 前端任务中心 / 批量转写 | 转写完成后自动投递、定时扫描兜底、管理接口手动触发 | 面试计划页点击「AI 生成 JD」/「生成模拟面试计划」 |
+| 状态机 | `queued / running / cancelling / completed / failed / cancelled` | `queued / running / done / failed` | `queued / running / done / failed / cancelled`，另有 `stage`：`queued / starting / web_search / bank / generating / retry_wait / done / failed` |
+| 重试 / 超时 | 见 `services/ai_jobs.py`（转写 4h） | `MAX_ATTEMPTS=3`、`TASK_TIMEOUT_SECONDS=1800` | `INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60` |
+| 状态恢复 | worker 启动 `requeue_interrupted_ai_jobs` + 列表接口 `reconcile_stuck_ai_jobs` | worker 启动 `requeue_stale_tasks` + 运行期 `reconcile_background_tasks` | `interview-worker` 启动 `requeue_stale_interview_jobs` + 每 20s `reconcile_interview_plan_jobs` |
+| 用户隔离 | 按任务所属用户 / 管理员列表 | 全局 `(kind,target_id)` 去重，无独立用户字段 | 强制 `user_id` 过滤；同 `user_id + kind` 仅一个活跃任务（部分唯一索引） |
+| 前端入口 | 前端 AI 任务中心（`useAiJobCenter` / `VideoAiJobCenter`），轮询 `GET /api/ai-jobs`（管理员） | 无独立任务中心；进度经 `/api/admin/embeddings/*`、`/api/admin/thumbnails/*` 查看 | 面试页「AI 面试计划」：提交拿 `job_id`，2s 轮询 `GET /api/interview/plan/jobs/{id}`，刷新按 `/jobs/latest` 恢复 |
 
-依据：`backend/app/services/rq_client.py:69,114`；`backend/app/routers/ai_jobs.py:22,53,60,65`；`backend/app/services/background_tasks.py:7-13,279`；`src/hooks/useAiJobCenter.ts`。
+依据：`backend/app/services/rq_client.py`、`routers/interview.py`、`services/interview_plan_jobs.py`、`services/background_tasks.py`、`frontend/src/components/interview/InterviewPlanTab.tsx`、`hooks/useAiJobCenter.ts`。
 
 ## 二、worker 进程
 
-- 独立 compose 服务 `worker`，启动命令 `python -m app.worker`（`docker-compose.yml:260-271`）；backend 侧 `AI_WORKER_EMBEDDED=false`，不内嵌第二个消费者（`docker-compose.yml:142-144`）。
-- 消费者是 RQ `SimpleWorker`（Windows 下用 `WindowsWorker` 子类，关掉 Unix-only death penalty；非 Windows 用 rq 原生 `Worker`）（`backend/app/worker.py:15,47-49,100`）。
-- 同一个进程同时监听两个队列：`queues=[ai_jobs, background]`，worker 名 `ai-worker-{pid}`（`worker.py:101-107`）。分开排队的意义：转写队列堵了，向量化任务不该跟着等。
-- 启动顺序：`create_all` → `ensure_runtime_schema` → 恢复 AI 中断任务 → DB 队列补投 RQ → 注册后台 handler → 恢复 stale 后台任务 → 起语义块定时扫描（`worker.py:64-86`）。
+- 主 worker：compose 服务 `worker`，启动命令 `python -m app.worker`，消费 `queues=[ai_jobs, background]`（`WORKER_QUEUES` 默认值）。backend 侧 `AI_WORKER_EMBEDDED=false`，不内嵌第二个消费者。
+- 面试专用 worker：compose 服务 `interview-worker`，`extends: worker`，覆盖 `WORKER_QUEUES=interview_plan`、`WORKER_SECONDARY=1`、`WORKER_NAME=interview-worker`、`WORKER_FORCE_REGISTER=1`、`LOG_FILE_NAME=interview-worker`。它与转写任务物理隔离：转写可能跑几小时，不能堵住等本地 LLM 的 3~15 分钟面试计划；反过来也不占转写队列。
+- 消费者是 RQ `SimpleWorker`（Windows 下用 `WindowsWorker` 子类，关掉 Unix-only death penalty；非 Windows 用 rq 原生 `Worker`）。
+- 主 worker 启动顺序：`create_all` → `ensure_runtime_schema` → 恢复 AI 中断任务 → DB 队列补投 RQ → 注册后台 handler → 恢复 stale 后台任务 → 起语义块定时扫描。
+- `interview-worker` 启动时跳过通用启动恢复（`WORKER_SECONDARY=1`，日志 `secondary worker: skip startup recovery`），只注册面试队列并执行 `requeue_stale_interview_jobs()`（Redis 锁 `ivplan:recovery:lock` TTL 120s），随后启动 `interview-plan-reconciler` 线程，每 20s 用 `ivplan:reconcile:lock` 串行对账一次（`worker.py`）。
+- 注意：`worker.py` 的启动恢复假设面试队列单实例；多实例部署前需要改为按 worker 名区分恢复范围（代码注释亦已标注）。
 
 ## 三、任务类型与投递链路
 
 ### `chunk_index`（语义块 + 向量化，走 `background` 队列）
 
-- 转写完成后由 `ai_job_tasks._enqueue_chunk_index(video_id)` 投递（`backend/app/services/ai_job_tasks.py:33,47,133,175`）。
-- 定时扫描兜底：`embedding_pipeline.start_auto_scan` 每 300 秒扫一次「有字幕没索引 / 索引过期」的视频，补投 `chunk_index`（`backend/app/services/embedding_pipeline.py:300,280-328,396`）。
-- 处理函数：`background_handlers.handle_chunk_index`（`register_task("chunk_index")`，`backend/app/services/background_handlers.py:39-40`）。
+- 转写完成后由 `ai_job_tasks._enqueue_chunk_index(video_id)` 投递。
+- 定时扫描兜底：`embedding_pipeline.start_auto_scan` 每 300 秒扫一次「有字幕没索引 / 索引过期」的视频，补投 `chunk_index`。
+- 处理函数：`background_handlers.handle_chunk_index`（`register_task("chunk_index")`）。
 
 ### 缩略图（不走 RQ，走进程内线程池）
 
-- 缩略图由 `thumbnail_worker` 在 backend 进程内的 `ThreadPoolExecutor` 生成，**不进 `background` 队列**：扫描间隔 300 秒、每批 200、在飞上限 400、单视频最多尝试 3 次（`backend/app/services/thumbnail_worker.py:80,84,88,93,130,207-237`）。
-- `background_handlers.py` 里旧的 `thumbnail` 注册装饰器是死代码，运行时不可达（`background_handlers.py:13`）。不要再按「缩略图走 RQ 后台任务」排查。
+- 缩略图由 `thumbnail_worker` 在 backend 进程内的 `ThreadPoolExecutor` 生成，**不进 `background` 队列**：扫描间隔 300 秒（扫满则 10 秒后续投）、每批 200、在飞上限 400、单视频最多尝试 3 次。
+- `background_handlers.py` 里旧的 `thumbnail` 注册装饰器是死代码，运行时不可达。不要再按「缩略图走 RQ 后台任务」排查。
+
+### 面试计划 / JD（`interview-plan-job`，走 `interview_plan` 队列）
+
+- 提交：`services/interview_plan_jobs.submit_interview_job(db, user, kind, payload)` 先查该用户同 kind 的 `queued/running` 活跃任务；命中直接返回 `(job, deduped=True)` 且不扣额度。否则扣 `ai_daily` 配额、写 `interview_plan_jobs`，再由 `_push_interview_job` 以 `rq_job_id = ivplan-{job_id}-{rand}` 入队；唯一索引冲突时退回额度并返回已有任务。
+- 执行：`run_interview_plan_job(job_id)` 用 `UPDATE ... WHERE status='queued'` 原子抢单（`attempts+1`、`running/starting`），调用 `generate_plan` / `generate_jd`，通过 `progress` 回调把 `web_search → bank/generating` 写入 `stage`；成功写 `result` 与 `done`。
+- 失败：`attempts < 2` 时回 `queued/retry_wait` 并重投；最终失败调 `_fail_job_and_refund`，用 `quota_refunded` 保证只退一次 `ai_daily` 配额（`quota.refund_ai_daily_quota(user_id)`）。
+- 状态源是 DB 表，Redis 只是管道；任务重入依赖原子更新而非进程内锁，可安全重放。
 
 ## 四、后台任务状态机
 
-`background_tasks` 表字段：`kind`、`target_id`、`payload`、`status`、`attempts`、`error`（`backend/app/models.py:526,555-559`）。
+`background_tasks` 表字段：`kind`、`target_id`、`payload`、`status`、`attempts`、`error`。
 
-- 状态：`queued` → `running` → `done` / `failed`；`attempts` 累计，最多重试 `MAX_ATTEMPTS=3`，超时兜底 `TASK_TIMEOUT_SECONDS=1800`（`background_tasks.py:69,73`）。
-- 入队前去重：同一 `(kind, target_id)` 已有 `queued`/`running` 记录则跳过；只有去重命中返回 `None`，投递出错一律抛异常（`background_tasks.py:114-165`）。
-- 恢复语义（`background_tasks.py:40-46,279`）：
+- 状态：`queued` → `running` → `done` / `failed`；`attempts` 累计，最多重试 `MAX_ATTEMPTS=3`，超时兜底 `TASK_TIMEOUT_SECONDS=1800`。
+- 入队前去重：同一 `(kind, target_id)` 已有 `queued`/`running` 记录则跳过；只有去重命中返回 `None`，投递出错一律抛异常。
+- 恢复语义：
   - worker 启动时 `running` → `queued`（进程崩了，没人知道它还活着）；
   - `queued` → 重新 enqueue（Redis 可能丢过）；
   - 处理函数必须幂等 —— 恢复机制会让同一个任务被跑多次。
-- 不需要分布式锁：整套系统只有一个 worker 消费，`status` 字段本身就是锁（`background_tasks.py:48-52`）。
+- 运行期 `reconcile_background_tasks` 挂在主 worker 的 30s 校对线程里，检查 DB 活跃任务在 RQ 里是否还活着，丢了就补投。
 
-## 五、管理接口（均需管理员）
+`interview_plan_jobs` 的恢复语义：
+
+- `requeue_stale_interview_jobs()` 把 `running` 置回 `queued` 并重投；`queued` 的重投；`attempts >= 2` 的直接置 `failed` 并退额度。
+- `reconcile_interview_plan_jobs(limit=50)` 用 `queue.fetch_job(job.rq_job_id)` 判断 RQ job 是否仍为 `QUEUED/STARTED`；孤儿重置队列并补投，重试耗尽则置 failed 退额度。
+- 面试任务查询一律带 `user_id`：`latest_job_for_user`、`get_job_for_user`；`routers/interview.py` 对非本人任务返回 404「任务不存在或无权查看」。
+
+## 五、管理接口与任务接口
 
 | 方法 | 路径 | 作用 | 依据 |
 |---|---|---|---|
-| GET | `/api/ai-jobs` | 转写任务列表；列表加载时顺手对账 DB 与 RQ 状态 | `ai_jobs.py:53,60,65` |
-| GET | `/api/admin/background-tasks/stats` | 后台任务状态统计（queued/running/done/failed） | `admin.py:114-123` |
-| POST | `/api/admin/background-tasks/requeue` | 手动触发一次 stale 恢复（正常启动时自动跑） | `admin.py:126-131` |
-| GET | `/api/admin/embeddings/status` | 语义块索引进度：有字幕、已索引、缺口、向量覆盖率 | `admin.py:86-91` |
-| POST | `/api/admin/embeddings/scan?limit=50` | 手动触发一次缺失扫描 | `admin.py:94-99` |
-| POST | `/api/admin/embeddings/reindex/{video_id}` | 重建单个视频索引（force 默认 true） | `admin.py:102-111` |
-| GET | `/api/admin/thumbnails/status` | 缩略图补齐进度（inflight = 排队 + 生成中） | `admin.py:134-143` |
-| POST | `/api/admin/thumbnails/rescan` | 扫库投递缺失缩略图（线程池，立即返回） | `admin.py:146-156` |
-| POST | `/api/admin/thumbnails/retry/{video_id}` | 重置失败计数并立刻重试一张 | `admin.py:159-182` |
-| POST | `/api/admin/thumbnails/retry-failed` | 把已放弃的视频计数清零，让扫描重新捡起 | `admin.py:185-188` |
+| GET | `/api/ai-jobs` | 转写任务列表；列表加载时顺手对账 DB 与 RQ 状态（管理员） | `routers/ai_jobs.py` |
+| GET | `/api/admin/background-tasks/stats` | 后台任务状态统计（queued/running/done/failed） | `routers/admin.py` |
+| POST | `/api/admin/background-tasks/requeue` | 手动触发一次 stale 恢复（正常启动时自动跑） | `routers/admin.py` |
+| POST | `/api/interview/plan/generate` | 提交模拟面试计划生成任务，返回 `202` + job（额度不足 429） | `routers/interview.py` |
+| POST | `/api/interview/plan/jd` | 提交 AI 生成 JD 任务，返回 `202` + job | `routers/interview.py` |
+| GET | `/api/interview/plan/jobs/latest?kind=plan\|jd` | 当前用户该类型最新任务（刷新恢复用，按用户隔离） | `routers/interview.py` |
+| GET | `/api/interview/plan/jobs/{job_id}` | 当前用户单个任务详情；非本人 404 | `routers/interview.py` |
+| GET | `/api/admin/embeddings/status` | 语义块索引进度：有字幕、已索引、缺口、向量覆盖率 | `routers/admin.py` |
+| POST | `/api/admin/embeddings/scan?limit=50` | 手动触发一次缺失扫描 | `routers/admin.py` |
+| POST | `/api/admin/embeddings/reindex/{video_id}` | 重建单个视频索引（force 默认 true） | `routers/admin.py` |
+| GET | `/api/admin/thumbnails/status` | 缩略图补齐进度（inflight = 排队 + 生成中） | `routers/admin.py` |
+| POST | `/api/admin/thumbnails/rescan` | 扫库投递缺失缩略图（线程池，立即返回） | `routers/admin.py` |
+| POST | `/api/admin/thumbnails/retry/{video_id}` | 重置失败计数并立刻重试一张 | `routers/admin.py` |
+| POST | `/api/admin/thumbnails/retry-failed` | 把已放弃的视频计数清零，让扫描重新捡起 | `routers/admin.py` |
 
 ## 六、手动新增一种后台任务
 
@@ -73,18 +95,25 @@ def handle_chunk_index(task: BackgroundTask) -> None:
     ...
 ```
 
-投递：`enqueue_task("chunk_index", target_id=str(video_id))`（`background_tasks.py:114-165`）。
+投递：`enqueue_task("chunk_index", target_id=str(video_id))`。
+
+如果是**按用户隔离、耗时长、需要刷新恢复**的任务（如面试计划），不要复用全局去重的 `background_tasks`，按 `interview_plan_jobs` 的模式建专用任务表 + 独立队列 + 用户过滤查询。
 
 ## 七、排查
 
-- 队列注册数与积压：`bash scripts/diagnose.sh` 第 4 段，读 `rq:workers:ai_jobs` 注册数（正常 1；0 没有消费者，2+ 重复 worker），以及 `rq:queue:ai_jobs`、`rq:queue:background` 长度（`scripts/diagnose.sh:73-79`）。
-- 转写一直排队：先确认 worker 在消费，再看 `/api/ai-jobs` 里的失败原因。
-- 检索搜不到新视频：看 `/api/admin/embeddings/status` 的缺口与向量覆盖率，再从 backend/worker 日志按 `bg-<task_id>` 拉单次任务记录。
+- 转写 / 通用队列：`bash ops/scripts/diagnose.sh` 第 4 段查看注册数与积压；若没有输出，手动查 `docker logs --tail 100 p2-siteyeb-worker-1`。
+- 面试计划一直排队或状态不更新：
+  1. `docker ps` 确认 `p2-siteyeb-interview-worker-1` 在运行；
+  2. `docker logs --tail 100 p2-siteyeb-interview-worker-1` 看是否有 `worker ready` 与 `interview-plan-reconciler` 异常；
+  3. 查 DB：`select id,user_id,kind,status,stage,attempts,rq_job_id,error from interview_plan_jobs order by created_at desc limit 10;`
+  4. Redis 看队列键 `p2:queue:interview_plan` 是否积压；若 worker 正常但任务卡 queued，下一轮 20s 对账应自动补投。
+- 注意：`ops/start.bat` / `ops/start.sh` 的「Restart backend only」分支目前只重建 `backend worker`，**未包含新的 `interview-worker`**；改了面试计划相关后端代码后，需手动补 `docker compose --env-file .env -f infra/docker-compose.yml up -d --build --force-recreate backend worker interview-worker`（或后续把脚本补上，见 `docs/docs-refresh-2026-12-16.md` 待跟进项）。
 
 ## 八、数据基线（2026-11-20 口径）
 
 有字幕视频 14,160；语义块 98,271；字幕片段 5,667,374（约 566 万）。实时数字以管理接口为准。
 
-## 待用户确认
+## 待用户确认 / 已知待跟进
 
-- `worker.py:102-103` 注释仍写「background 是缩略图/向量化」，实际缩略图已改走进程内线程池，`background` 队列只剩 `chunk_index`；注释是否要顺手更正属代码侧，本次未改。
+- `worker.py` 注释仍写「background 是缩略图/向量化」，实际缩略图已改走进程内线程池，`background` 队列只剩 `chunk_index`；属代码注释，本次未改。
+- `ops/start.bat` / `ops/start.sh` 的 backend 重启分支未带上 `interview-worker`；本轮只改文档，脚本待后续修正。

@@ -1,6 +1,6 @@
 # 怎么把服务跑起来
 
-> 状态：事实已核实（基线 2026-11-21，7.0 monorepo；2026-11-30 复核端口表与开发备注）
+> 状态：事实已核实（基线 2026-11-21，7.0 monorepo；2026-11-30 复核端口表与开发备注；2026-12-16 补记面试专用 `interview-worker` 与启动脚本缺口）
 
 这份文档回答两个问题：**为什么启动方式和以前不一样了**，以及**本机/服务器上分别怎么起、起完看哪里**。容器组成、镜像、卷的口径见 `docs/docker.md`。
 
@@ -40,6 +40,9 @@
 依据：`ops/start.sh`。
 
 两条脚本都会先 `cd` 到仓库根，并用 `docker compose --env-file .env -f infra/docker-compose.yml`；Docker 未运行、缺 `infra/docker-compose.yml`、缺 `.env` 时先做 sanity check。
+
+> 2026-12-16 补记：compose 现有 7 个服务（`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`）。`ops/start.bat` / `ops/start.sh` 的全量启动走 `up -d`，会一起拉起 `interview-worker`；但「Restart backend only」分支代码仍只 `up -d --build backend worker`，**不会更新 `interview-worker`**。改了面试计划/队列相关后端代码后，手动补：
+> `docker compose --env-file .env -f infra/docker-compose.yml up -d --build --force-recreate backend worker interview-worker`。脚本缺口待后续修，见 `docs/docs-refresh-2026-12-16.md`。
 
 ## 三、端口与访问入口
 
@@ -87,7 +90,7 @@ curl -s http://localhost/ready     # database / vectors / transactions / embeddi
 
 - 整站 502 且 backend 不健康：看第 3 段，有 `idle in transaction` + 锁等待，说明迁移卡在 DDL，后端还没监听端口。
 - backend 健康但仍 502：看第 6 段 nginx 错误。
-- 转写一直排队：看第 4 段 worker 注册数（正常 1；0 没有消费者，2+ 是重复 worker）。
+- 转写一直排队：看第 4 段 worker 注册数（正常 1；0 没有消费者，2+ 是重复 worker）。面试计划一直排队则单独看 `p2-siteyeb-interview-worker-1` 是否在运行、日志是否 ready，以及 `interview_plan_jobs` 的 status/stage（见 `docs/background-tasks.md` 第七节）。
 - 接口 500 但日志没细节：`bash ops/scripts/logq.sh errors`，再按 `request_id` 用 `logq.sh req <id>` 拉全量；日志口径见 `docs/logging.md`。
 
 ## 已知未复核项

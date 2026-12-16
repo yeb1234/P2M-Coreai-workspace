@@ -53,7 +53,8 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 - **学习轨迹**：等级、本周对比、连续天数、成就徽章和 90 天热力图。
 - **日常工作台**：待办、月历 / 周历、番茄钟、时间中心、便签与 Markdown 笔记；左侧插件导航可按工作流展开。
 - **灵境小助手**：LangGraph ReAct Agent，SSE 流式输出，支持中止生成；18 个受治理工具覆盖检索片段、搜视频、看画像、查路径、推荐视频、搜索和保存笔记、安排日历、创建 Todo。
-- **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM 与 OpenAI-compatible 外部模型可以按兜底策略切换，工具契约和权限边界不变。
+- **面试 Agent**：题库拆成常规题（294）/ 我的项目追问（56，按 18 个项目归组）/ 手撕代码（78），共 428 题；支持模拟面试、AI 生成 JD 与模拟面试计划（联网检索 + 个人题库参考 + 本地上传简历解析），长任务走 RQ 后台队列，刷新页面可恢复进度与结果。
+- **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM（Strata Qwen4）与外部 DeepSeek 双通道可按策略兜底切换，支持按通道隔离的参数版本，工具契约和权限边界不变。
 - **写动作可确认、可撤回**：保存笔记、日历事件和 Todo 由 LangGraph `interrupt` 弹出确认卡，确认后才写库；每轮最多 1 个写动作，写入后生成回执，可在消息里撤回。
 - **记忆与检索**：四层记忆（原始消息、会话摘要、长期记忆、用户档案 KV）；检索走词法 `pg_trgm + ILIKE`、HNSW 向量和视频级元数据三路召回，加权 RRF 融合后再重排。
 - **配置与治理**：提示词、检索、向量、LLM 路由、数据库策略和工具治理共 7 个配置资产纳入 PostgreSQL 原生版本库，支持提交、分支、标签、diff、合并、回滚、发布与审计。
@@ -61,16 +62,18 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 
 ## 系统架构
 
-前端是 React 单页应用，由 nginx 提供静态资源并把 `/api` 同源反代到 FastAPI。后端负责鉴权、业务 API、SSE、Agent 编排、Ops 控制面和 MCP；PostgreSQL 17 + pgvector 同时承载业务数据与向量；Redis + RQ 承担异步任务，worker 执行转写、分块、向量化、总结和缩略图。模型侧支持本地 LM Studio 和 OpenAI-compatible 外部通道，按超时、重试、预算和熔断策略切换。
+前端是 React 单页应用，由 nginx 提供静态资源并把 `/api` 同源反代到 FastAPI。后端负责鉴权、业务 API、SSE、Agent 编排、Ops 控制面和 MCP；PostgreSQL 17 + pgvector 同时承载业务数据与向量；Redis + RQ 承担异步任务，主 worker 执行转写、分块、向量化与总结，独立 `interview-worker` 消费面试计划/JD 队列。模型侧支持本地 Strata（OpenAI-compatible）与外部 DeepSeek 通道，按超时、重试、预算和熔断策略切换。
 
 | 组件 | 职责 |
 |---|---|
 | `frontend` | React 19 + Vite；页面、插件、状态与 API 客户端；nginx 静态托管与 `/api` 反代 |
 | `backend` | FastAPI；JWT / 多用户身份、业务 API、SSE、Agent、MCP、Ops API、健康检查 |
 | `postgres` | PostgreSQL 17 + pgvector；视频、字幕、语义块与向量、笔记、待办、日历、记忆、任务和审计 |
-| `redis` | Redis 7 + RQ；`ai_jobs` / `background` 两条队列、缓存、暂停与重试状态 |
-| `worker` | 复用后端镜像的 `SimpleWorker`；转写、分块、向量化、总结、缩略图 |
-| 模型通道 | LM Studio / OpenAI-compatible；本地优先，外部兜底 |
+| `redis` | Redis 7 + RQ；`ai_jobs` / `background` / `interview_plan` 三条队列、缓存、限流与任务状态 |
+| `audio-prep` | 常驻音频预处理 poller（ffmpeg 抽 WAV），把 CPU 预处理与 GPU/Whisper 转写分工 |
+| `worker` | 复用后端镜像的 `SimpleWorker`；转写、分块、向量化、总结等 `ai_jobs` / `background` 任务 |
+| `interview-worker` | 面试计划 / JD 专用队列消费者，单独消费 `interview_plan`，与转写长任务互不堵塞 |
+| 模型通道 | 本地 Strata Qwen4 / 外部 DeepSeek；本地优先或外部优先按策略切换，参数版本按通道隔离 |
 
 **P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略和部署形态见 [7.2 产品线拆分](docs/2026-11-20-p2-7.2-media-split.md)、[检索与元数据设计](docs/retrieval-metadata-design.md) 与 [部署文档](docs/deploy.md)。
 
@@ -98,8 +101,8 @@ cp .env.example .env
 
 Windows 双击 `ops\start.bat`，菜单选择：
 
-- `[1]` 全套：postgres + redis + backend + worker + frontend（转写和索引用这个）
-- `[2]` 仅页面：postgres + redis + backend + frontend，不起 worker
+- `[1]` 全套：`postgres + redis + backend + audio-prep + worker + interview-worker + frontend`（转写、索引与面试计划后台任务用这个）
+- `[2]` 仅页面：`postgres + redis + backend + frontend`，不起 worker（面试计划、转写、索引任务只入队不消费）
 - `[7]` 全停（数据卷保留）
 
 命令行（WSL / macOS / Linux）：
@@ -166,7 +169,7 @@ python -m compileall app
 pytest
 ```
 
-当前测试基线（P2 7.2）：前端 52 个文件 / 406 个用例；后端 99 项；Media 与 Lite / Demo 构建均为 2700 modules。Lite 4 路并发 Agent 峰值约 189.8 MiB（backend 177.7 + frontend 12.1）。
+当前测试基线（2026-12-16）：前端 **59 个文件 / 451 个用例**；后端 **180 passed，2 skipped**（隔离测试库 + Redis DB 1）；前端 `npm run build` 通过。Lite 4 路并发 Agent 峰值约 189.8 MiB 为 2026-11-20 历史实测数据。
 
 ## 治理与排障
 
@@ -182,6 +185,8 @@ pytest
 - [Docker 与容器组成](docs/docker.md)
 - [部署说明](docs/deploy.md)
 - [测试工作流](docs/testing-workflow.md)
+- [配置与阈值调优手册](docs/config-tuning-playbook.md)
+- [后台任务与队列](docs/background-tasks.md)
 - [MCP 与笔记 AI](docs/mcp.md)
 - [性能记录](docs/PERFORMANCE.md)
 - [缺陷修复记录](docs/BUGFIXES.md)

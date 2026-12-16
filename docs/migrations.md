@@ -1,6 +1,6 @@
 # 数据库迁移机制
 
-> 状态：事实已核实（核对基线 2026-11-20）
+> 状态：事实已核实（2026-12-16 复核：版本链 9 个 revision，当前 head `a1b2c3d4e5f7`；ORM 模型 35 个）
 
 ## 一、两套机制并存（2026-11-16 现状，不是「已全部迁完」）
 
@@ -15,12 +15,19 @@ PostgreSQL 上同时存在两套结构管理机制，启动时按顺序都跑：
 
 ### Alembic 版本链
 
-| Revision | 文件 | 说明 |
+| Revision | 文件 | 说明（down_revision） |
 |---|---|---|
-| `ed9ec716c9b0` | `versions/2026_11_16_1356-ed9ec716c9b0_baseline.py` | baseline：首次引入 Alembic 时对空库建全部结构 |
-| `f2f5d8064921` | `versions/2026_11_16_1358-f2f5d8064921_notes_indexes_parity.py` | 补 `notes` 上模型声明了索引、老库缺的两个索引；`down_revision = ed9ec716c9b0`，对新库是无操作 |
+| `ed9ec716c9b0` | `versions/2026_11_16_1356-ed9ec716c9b0_baseline.py` | baseline：首次引入 Alembic 时对空库建全部结构（`None`） |
+| `f2f5d8064921` | `versions/2026_11_16_1358-f2f5d8064921_notes_indexes_parity.py` | 补 `notes` 上模型声明了索引、老库缺的两个索引（`ed9ec716c9b0`） |
+| `a1b2c3d4e5f6` | `versions/2026_11_17_1950-a1b2c3d4e5f6_cleanup_redundant_indexes.py` | 清理冗余索引（`f2f5d8064921`） |
+| `b5c6d7e8f9a0` | `versions/2026_11_17_2100-b5c6d7e8f9a0_user_video_favorites.py` | 按用户隔离的视频收藏（`a1b2c3d4e5f6`） |
+| `c0d1e2f3a4b5` | `versions/2026_11_19_1200-c0d1e2f3a4b5_interview_question_reports.py` | 面试题反馈表（`b5c6d7e8f9a0`） |
+| `d7e8f9a0b1c2` | `versions/2026_11_20_0100-d7e8f9a0b1c2_agent_actions.py` | Agent 写动作审计/回执（`c0d1e2f3a4b5`） |
+| `e8f9a0b1c2d3` | `versions/2026_11_21_0100-e8f9a0b1c2d3_asset_registry.py` | 配置资产 DB 原生版本库（`d7e8f9a0b1c2`） |
+| `f9a0b1c2d3e4` | `versions/2026_12_13_1500-f9a0b1c2d3e4_memory_governance.py` | 记忆治理字段（`e8f9a0b1c2d3`） |
+| `a1b2c3d4e5f7` | `versions/2026_12_16_1200-a1b2c3d4e5f7_interview_plan_jobs.py` | **当前 head**：面试计划/JD 后台任务表 `interview_plan_jobs`、索引与部分唯一索引 `uq_interview_plan_jobs_active`（`f9a0b1c2d3e4`） |
 
-baseline revision 写死在 `database.py:381`（`BASELINE_REVISION`），发布后凝固。
+baseline revision 写死在 `database.py` 的 `BASELINE_REVISION`，发布后凝固。生产库 2026-12-16 核对 `alembic_version = a1b2c3d4e5f7`。
 
 ### 运行时补齐（migrations.py）
 
@@ -83,7 +90,7 @@ alembic upgrade head     # 升到 head
 
 ## 六、模型对齐口径
 
-- `models.py` 共 34 个 ORM 模型，挂在 `Base.metadata`（`backend/app/models.py`，`__tablename__` 计数 34）。
+- `models.py` 共 35 个 ORM 模型，挂在 `Base.metadata`（`backend/app/models.py`，`__tablename__` 计数 35；2026-12-16 新增 `interview_plan_jobs`）。
 - `content_chunks` 不在此映射内，见第三节。
 - 旧文档里「49 个索引」「262 列、82 个索引完全一致」等列/索引计数，是 2026-11-16 首次引入 baseline 时的实测数字，本次未对当前库复核；需要精确数字时在库内 `information_schema` 现查。
 

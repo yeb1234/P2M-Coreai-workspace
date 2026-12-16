@@ -1,6 +1,6 @@
 # Docker 部署组成
 
-> 状态：事实已核实（基线 2026-11-16；2026-11-30 复核端口表、监控口与 `.env.example` 行号，未跑容器）
+> 状态：事实已核实（基线 2026-11-16；2026-11-30 复核端口表、监控口与 `.env.example` 行号；2026-12-16 复核服务清单：新增 `audio-prep` 与 `interview-worker`，当前 compose 共 7 个服务）
 
 ## 一、服务清单
 
@@ -11,8 +11,10 @@ compose 项目名 `p2-siteyeb`（`docker-compose.yml:9`）。主 compose 文件�
 | `postgres` | `pgvector/pgvector:pg17` | 业务库 + pgvector | `pg_isready` | `docker-compose.yml:28-29,78-83` |
 | `redis` | `redis:7-alpine` | 队列、限流、配额计数 | `redis-cli ping` | `docker-compose.yml:85-86,110-112` |
 | `backend` | `p2-siteyeb-backend:3.0` | FastAPI 应用，uvicorn 监听内网 8000 | `curl http://127.0.0.1:8000/health` | `docker-compose.yml:116,123,134-135`；`backend/Dockerfile:81-85` |
-| `worker` | 复用 backend 镜像 | RQ 消费者，跑 `python -m app.worker` | 关闭（`healthcheck: disable: true`） | `docker-compose.yml:260-261,271,372-373` |
-| `frontend` | `p2-siteyeb-frontend:3.0` | nginx 托管 `dist`，同源反代 `/api` | `wget --spider http://127.0.0.1/` | `docker-compose.yml:386,405-410`；`Dockerfile:32-45` |
+| `audio-prep` | `p2-siteyeb-backend:3.0-batch` | 常驻音频预处理 poller（`python -m app.audio_prep`），把抽 WAV 与 GPU 转写分工 | 关闭（`healthcheck: disable: true`） | `docker-compose.yml:288-335` |
+| `worker` | 复用 backend 镜像 | RQ 消费者，跑 `python -m app.worker`，消费 `ai_jobs` / `background` | 关闭（`healthcheck: disable: true`） | `docker-compose.yml:348-373` |
+| `interview-worker` | 复用 backend 镜像（`extends: worker`） | 面试计划 / JD 专用 RQ 消费者，`WORKER_QUEUES=interview_plan`，与转写队列隔离 | 关闭（继承） | `docker-compose.yml:512-521` |
+| `frontend` | `p2-siteyeb-frontend:3.0` | nginx 托管 `dist`，同源反代 `/api` | `wget --spider http://127.0.0.1/` | `docker-compose.yml:523-560`；`Dockerfile` |
 
 ## 二、端口
 
@@ -70,9 +72,10 @@ CORS 允许来源见 `.env.example:84`（六源：`localhost` 与 `127.0.0.1` �
 所有 compose 命令在仓库根执行，并显式带 `--env-file .env -f infra/docker-compose.yml`；下文把这一段写成 `DC` 仅作阅读缩写，实际执行请展开。
 
 ```bash
-docker compose --env-file .env -f infra/docker-compose.yml up -d                                 # 起全部 5 个服务
-docker compose --env-file .env -f infra/docker-compose.yml up -d postgres redis backend frontend # web-only，不带 worker
+docker compose --env-file .env -f infra/docker-compose.yml up -d                                 # 起全部 7 个服务（含 worker / interview-worker / audio-prep）
+docker compose --env-file .env -f infra/docker-compose.yml up -d postgres redis backend frontend # web-only，不带任何后台 worker
 docker compose --env-file .env -f infra/docker-compose.yml build backend                         # 改了后端依赖或代码后重建
+docker compose --env-file .env -f infra/docker-compose.yml up -d --build --force-recreate backend worker interview-worker # 改了面试计划 / 队列代码后三者一起重建
 docker compose --env-file .env -f infra/docker-compose.yml stop                                  # 停容器，保留卷
 docker compose --env-file .env -f infra/docker-compose.yml ps                                    # 看服务状态（以服务名为准）
 docker compose --env-file .env -f infra/docker-compose.yml logs -f backend                       # 跟后端日志
@@ -98,3 +101,4 @@ GPU 转写用覆盖文件：`infra/docker-compose.gpu.yml` 给 backend 和 worke
 
 - `CORS_ORIGINS` 三处默认值已统一为六源：`localhost` / `127.0.0.1` 的 12302、12322，以及裸域 `localhost` / `127.0.0.1`；`.env.example`、`docker-compose.yml:205,341`、`database.py` 代码回退完全一致。
 - 六个运维脚本（`ops/start.bat`、`ops/start.sh`、`ops/scripts/diagnose.sh`、`backup.sh`、`restore.sh`、`preflight.sh`）已统一按 compose 生成名 `p2-siteyeb-<service>-1` 取容器，并保留 `*_CONTAINER` 环境变量覆盖；compose 仍不写死 `container_name`。
+- 已知缺口（2026-12-16）：`ops/start.bat` / `ops/start.sh` 的「Restart backend only」分支只重建 `backend` 与 `worker`，不含 `interview-worker`；改了面试任务代码后请按上面命令三者一起重建，或等后续修启动脚本。

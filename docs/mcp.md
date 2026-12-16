@@ -1,6 +1,6 @@
 # MCP 与笔记 AI 接入
 
-> 状态：现行（2026-11-19 对照代码校对）
+> 状态：现行（2026-12-16 复核：MCP 注册表新增只读工具 `web_search`，由面试计划页的联网检索复用）
 
 ## 笔记 AI
 
@@ -47,6 +47,7 @@
 | `note_create` | 写 | 保存私人笔记，可带 `summary`；需要 `confirm=true` |
 | `todo_create` | 写 | 需要 `confirm=true` |
 | `calendar_create` | 写 | 需要 `confirm=true` |
+| `web_search` | 读 | 通过阿里云百炼 WebSearch MCP 联网检索（两步查询、单次 15s、600s TTL 缓存、返回标题/URL/摘要来源）；面试计划与 JD 生成调用，不落库 |
 | 现有 Agent 只读工具 | 读 | `search_videos`、`search_notes` 等 |
 
 写工具的 `annotations.destructiveHint` 为 `true`；未传 `confirm=true` 时返回 `isError: true`，不会落库。

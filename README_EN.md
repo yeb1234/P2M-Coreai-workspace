@@ -51,7 +51,8 @@ Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271
 - **Learning trail**: levels, weekly comparison, streaks, achievement badges and a 90-day heatmap.
 - **Daily workspace**: tasks, month / week calendar, Pomodoro, time center, sticky notes and Markdown notes; the left plugin rail expands by workflow.
 - **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Eighteen governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling and Todo creation.
-- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local models and OpenAI-compatible external models can switch on a fallback policy without changing tool contracts or permissions.
+- **Interview agent**: the question bank is split into General (294) / My Project Follow-ups (56, grouped across 18 projects) / Hand-written Code (78), 428 questions total. It supports mock interviews, AI-generated JDs and interview plans (web search + personal question-bank references + local resume file parsing); long generation runs on an RQ background queue and survives page refreshes.
+- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local (Strata Qwen4) and external DeepSeek channels switch on a fallback policy, with per-channel parameter presets for timeouts/retries; tool contracts and permissions stay unchanged.
 - **Confirmable, reversible writes**: saving a note, calendar event or Todo opens a LangGraph `interrupt` confirmation card. Nothing is written before confirmation; at most one write action is allowed per turn, followed by a receipt and an undo entry in the message.
 - **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search and video-level metadata, then fuses and reranks with weighted RRF.
 - **Configuration and governance**: seven configuration assets—prompts, retrieval, vectors, LLM routing, database policy and tool governance—live in a PostgreSQL-native version store with commit, branch, tag, diff, merge, rollback, release and audit.
@@ -59,16 +60,18 @@ Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271
 
 ## Architecture
 
-The frontend is a React single-page application. Nginx serves the static assets and proxies `/api` to FastAPI on the same origin. The backend owns authentication, business APIs, SSE, agent orchestration, the Ops control plane and MCP. PostgreSQL 17 with pgvector stores both business data and vectors. Redis and RQ run asynchronous jobs; workers transcribe, chunk, embed, summarize and generate thumbnails. Model access supports a local LM Studio endpoint and OpenAI-compatible external providers, with timeout, retry, budget and circuit-breaker policies.
+The frontend is a React single-page application. Nginx serves the static assets and proxies `/api` to FastAPI on the same origin. The backend owns authentication, business APIs, SSE, agent orchestration, the Ops control plane and MCP. PostgreSQL 17 with pgvector stores both business data and vectors. Redis and RQ run asynchronous jobs; the main worker transcribes, chunks, embeds and summarizes, while a dedicated `interview-worker` consumes the interview plan / JD queue. Model access supports a local Strata endpoint and an external DeepSeek channel, with timeout, retry, budget and circuit-breaker policies.
 
 | Component | Responsibility |
 |---|---|
 | `frontend` | React 19 + Vite; pages, plugins, state and API client; Nginx static hosting and `/api` proxy |
 | `backend` | FastAPI; JWT / multi-user identity, business APIs, SSE, agent, MCP, Ops API and health probes |
 | `postgres` | PostgreSQL 17 + pgvector; videos, subtitles, semantic chunks and vectors, notes, tasks, calendar, memory, jobs and audit |
-| `redis` | Redis 7 + RQ; `ai_jobs` / `background` queues, cache, pause and retry state |
-| `worker` | `SimpleWorker` reusing the backend image; transcription, chunking, embeddings, summaries and thumbnails |
-| Model channel | LM Studio / OpenAI-compatible; local first, external fallback |
+| `redis` | Redis 7 + RQ; `ai_jobs` / `background` / `interview_plan` queues, cache, rate limits and job state |
+| `audio-prep` | Always-on audio preprocessing poller (ffmpeg WAV extraction) splitting CPU prep from GPU/Whisper work |
+| `worker` | `SimpleWorker` reusing the backend image; transcription, chunking, embeddings and summaries on `ai_jobs` / `background` |
+| `interview-worker` | Dedicated consumer for the `interview_plan` queue (interview plans / JD), isolated from long transcription jobs |
+| Model channel | Local Strata Qwen4 / external DeepSeek; switchable fallback policy with per-channel parameter presets |
 
 **P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See the [7.2 product split](docs/2026-11-20-p2-7.2-media-split.md), [retrieval and metadata design](docs/retrieval-metadata-design.md) and [deployment guide](docs/deploy.md) for request flows, retrieval strategy and deployment details.
 
@@ -93,8 +96,8 @@ cp .env.example .env
 
 On Windows, open `ops\start.bat` and choose:
 
-- `[1]` Full stack: postgres + redis + backend + worker + frontend (use this for transcription and indexing)
-- `[2]` Web only: postgres + redis + backend + frontend, without a worker
+- `[1]` Full stack: `postgres + redis + backend + audio-prep + worker + interview-worker + frontend` (use this for transcription, indexing and interview plan background jobs)
+- `[2]` Web only: `postgres + redis + backend + frontend`, without workers (background jobs queue up but are not consumed)
 - `[7]` Stop everything, keeping data volumes
 
 From a WSL, macOS or Linux shell:
@@ -161,7 +164,7 @@ python -m compileall app
 pytest
 ```
 
-Current P2 7.2 baseline: 52 frontend files / 406 test cases; 99 backend tests; Media and Lite / Demo builds at 2,700 modules. Lite with four concurrent agents peaks at about 189.8 MiB (backend 177.7 + frontend 12.1).
+Current baseline (2026-12-16): 59 frontend files / 451 test cases; backend 180 passed, 2 skipped (isolated test DB + Redis DB 1); `npm run build` passes. The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
 
 ## Operations and troubleshooting
 
@@ -177,6 +180,8 @@ Current P2 7.2 baseline: 52 frontend files / 406 test cases; 99 backend tests; M
 - [Docker and container layout](docs/docker.md)
 - [Deployment](docs/deploy.md)
 - [Testing workflow](docs/testing-workflow.md)
+- [Configuration and tuning playbook](docs/config-tuning-playbook.md)
+- [Background tasks and queues](docs/background-tasks.md)
 - [MCP and note AI](docs/mcp.md)
 - [Performance notes](docs/PERFORMANCE.md)
 - [Bugfix log](docs/BUGFIXES.md)

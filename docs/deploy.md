@@ -1,6 +1,6 @@
 # 部署与上线
 
-> 状态：事实已核实（核对基线 2026-11-21，7.0 monorepo）
+> 状态：事实已核实（核对基线 2026-11-21，7.0 monorepo；2026-12-16 复核服务数：新增 `audio-prep` 与 `interview-worker`，当前 compose 共 7 个服务）
 
 这份文档解决一个问题：**从「本机能跑」到「可以给别人用」，中间还差什么。**
 容器组成、端口、卷的口径见 `docs/docker.md`；本文只讲上线前的准备、探针、备份和排障入口。
@@ -21,7 +21,7 @@
 docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 ```
 
-起 5 个服务：`postgres`、`redis`、`backend`、`worker`、`frontend`。backend 容器入口先等库可连，再跑 `ensure_runtime_schema()`，最后才 exec uvicorn（`backend/docker-entrypoint.sh:10-56`）。库表结构的两套机制见 `docs/migrations.md`。
+起 7 个服务：`postgres`、`redis`、`backend`、`audio-prep`、`worker`、`interview-worker`、`frontend`。backend 容器入口先等库可连，再跑 `ensure_runtime_schema()`，最后才 exec uvicorn（`backend/docker-entrypoint.sh:10-56`）。库表结构的两套机制见 `docs/migrations.md`。`interview-worker` 专门消费 `p2:queue:interview_plan`（面试计划 / JD），转写队列长任务不会堵住它；改了面试相关后端代码需连同 `backend`、`worker` 一起重建。
 
 web-only（不带 AI worker）：
 

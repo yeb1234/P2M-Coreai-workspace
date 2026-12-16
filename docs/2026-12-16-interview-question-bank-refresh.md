@@ -1,5 +1,7 @@
 # 面试 Agent 题库改版：常规题 / 我的项目追问 / 手撕代码
 
+> 状态：部分现行（2026-12-16 第一轮拆分的留档；当天后续又并入博客 32 题与 6 道 P12 项目追问，当前题库 428 题，以文末「后续变化」与 `questions.json` 为准）
+
 - 日期：2026-12-16
 - 页面：`http://127.0.0.1:12302/#/interview`
 - 题库真源：`frontend/src/data/interview/questions.json`
@@ -218,3 +220,10 @@ P6、P8、ZB03 在本机没有找到独立源码目录，保留原有题目，�
 - P12M 是 mock/方案演示，题目已明确写「不是上线产线」，面试时不要包装成真实客户项目。
 - P9、FOUNDATION 的旧题保留，但不再作为项目追问主入口；通用底座内容已经回到常规题。
 - 题库真源仍是 JSON。以后加题只需要补 `track` 和 `projectId`，后端镜像构建会自动从 `frontend/src/data/interview/questions.json` 覆盖副本，不需要手动同步两份。
+
+## 9. 后续变化（2026-12-16 晚）
+
+- 并入技术博客精选内容（提交 `188bb39`）：390 → **422 题**（general 294 / project 50 / handwrite 78），来源见 `docs/2026-12-16-interview-bank-blog-update.md`。
+- 补强项目追问（提交 `04d6b5e`）：新增 `X-DISK-P12-01`～`06` 六道 P12 项目追问，422 → **428 题**；当前分布 **general 294 / project 56 / handwrite 78**，项目归组 **18 个**（P12 6 题）；前后端 JSON SHA256 前 12 位一致为 `e4396203b49a`。
+- 当前测试基线：后端全量 **180 passed，2 skipped**；前端 **59 文件 / 451 用例通过**；`npm run build` 通过。接口当前 `count=428`、`trackCounts={general:294, project:56, handwrite:78}`。
+- 本文件第 1～8 节的 390 题数字、题数分布与测试数字均保留为第一轮拆分时点快照。

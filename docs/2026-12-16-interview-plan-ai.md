@@ -1,5 +1,7 @@
 # P2 面试 Agent：AI 模拟面试计划功能交付报告
 
+> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十、十一节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖）
+
 - 日期：2026-12-16
 - 仓库：`C:\SiteYeb`
 - 线上入口：`http://127.0.0.1:12302/#/interview` → 「AI 面试计划」
@@ -93,6 +95,8 @@
 
 ## 七、后续建议
 
+> 后续变化（2026-12-16）：本节三条建议中，「加异步任务/轮询」已在第十一节落地为 RQ + Redis 持久化队列；`timeout_s=220` 已在第十节放宽为本地 900s / 预算 930s；只有「调高题库复用上限」仍保持现状。
+
 - 本地 Qwen4 生成计划约 70–115 秒，属于本地算力限制；若想更快，可继续减少默认简历长度或降低题数上限，当前 `timeout_s=220` 已为本地留足余量。
 - 建议后续为「计划生成」加一条异步任务/轮询或 SSE 进度，避免长请求占用浏览器连接。
 - 个人题库检索当前最多取 6 条参考，本地紧凑模式取 4 条；如希望更高比例复用题库，可调高 `bank_refs` 上限并观察耗时。
@@ -128,3 +132,54 @@
 - `frontend/src/components/interview/InterviewPlanTab.tsx` 的迁移逻辑扩展为同时识别最早简版与 2026-12-16 首次 P12 版两个旧默认模板，旧缓存自动迁移到新模板；用户手动编辑或上传的简历保持原样。
 - 验证：前端定向测试与全量测试通过，`npm run build` 通过；内置浏览器刷新并进入「AI 面试计划」后，简历框显示新模板且包含「P12 企业 Harness 研发中台 / DeepSeek Harness / P12M」。
 - 口径说明：以 147 线上 2026-12-15 版本作为项目事实源；P12 标注为本地开发版本、未部署公网，P12M 按交互原型与集成边界讲，不写成已上线产线。
+
+## 十、本地模型超时放宽（2026-12-16 下午，提交 `dda9ec7`）
+
+背景：用户反馈生成 120 分钟（约 20 题）计划时仍报 `面试计划生成服务暂时不可用：local: Request timed out.`，早间本地 `timeout_s=220`、`max_tokens=3400` 对长计划不够。
+
+改动：
+
+- `services/llm.py`：新增测试阶段下限 `LOCAL_TEST_TIMEOUT_FLOOR_S = 300`；`build_chat_model` 对本地通道取 `max(显式 timeout, 设置页 local_timeout_s, 300)`，业务里写死的短超时不再把本地长输出中途掐断；业务显式更大的值（如计划 900s）继续按大的来。
+- `services/interview_plan.py`：本地计划单次 LLM `900s`、总预算 `930s`；本地 JD 单次 `600s`、总预算 `630s`；`_plan_max_tokens()` 改为按题量动态计算——本地 `max(4600, min(12000, 1800 + 题数×420))`（20 题 = 10200，上限 12000），外部通道仍 6400。
+- 默认配置：`local_timeout_s` 默认从 180s 调到 600s（`database.py`、`schemas.py`、`admin_settings.py`、前端 `AISettingsSection.tsx`）；生产库 `assistant_runtime_settings` 已写入 `local_timeout_s=600`。
+- 前端 / 网关：`learningApi.ts`、`noteAiApi.ts`、`videoApi.ts`、`NotesPage.tsx` 等长请求超时同步放宽；`artifacts/demo-hub/nginx-p2-demo.conf` 与主 nginx 代理超时对齐。
+- 测试：新增 `backend/tests/test_local_timeout_floor.py`；实测 120 分钟计划在本地模型下约 264 秒生成 20 题。
+
+> 注意：该下限是**测试阶段**策略。因为当前默认 `local_timeout_s=600`，所有走 `build_chat_model` 的本地调用实际至少等 600s；生产上线前应收紧或按功能分档，避免轻任务失败时用户等过久。详见 `docs/config-tuning-playbook.md`。
+
+## 十一、Celery 等价队列化：RQ + Redis 后台任务（2026-12-16 晚，提交 `e5cde73`）
+
+背景：同步接口只要刷新页面，生成中的请求与结果就全部丢失，且多人使用时任务无法按用户区分。项目原有异步栈是 **RQ 1.16 + Redis**（不是 Celery），本轮复用现有队列底座，语义等价于 Celery + Redis broker，不额外引入 Celery 依赖。
+
+### 11.1 数据与隔离
+
+- 新增 `interview_plan_jobs` 表（迁移 `a1b2c3d4e5f7`，`down_revision=f9a0b1c2d3e4`）：`id`、`user_id`、`kind(plan/jd)`、`status(queued/running/done/failed/cancelled)`、`stage`、`payload/result`（JSONB）、`error`、`attempts`、`quota_used/quota_limit/quota_refunded`、`rq_job_id`、时间字段。
+- 部分唯一索引 `uq_interview_plan_jobs_active`：同一 `user_id + kind` 同时只能有一个 `queued/running` 任务（PostgreSQL 与 SQLite 都带 `WHERE status IN ('queued','running')`）。
+- 服务 `services/interview_plan_jobs.py`：
+  - `submit_interview_job` 先查同用户同 kind 活跃任务，有则返回 `(job, deduped=True)` 且不重复扣额度；否则扣 `ai_daily` 配额、建项，唯一索引冲突时退额度并返回已有任务。
+  - `run_interview_plan_job` 用 `UPDATE ... WHERE status='queued'` 原子抢单，写 `attempts+1`、`running/starting`；调用 `generate_plan` / `generate_jd` 并把 `web_search → bank/generating` 写入 `stage`；成功写 `result/done`。
+  - 失败且 `attempts < 2` 回 `queued/retry_wait` 并重投；最终失败由 `_fail_job_and_refund` 退额度（`quota_refunded` 保证只退一次）。任务常量：`INTERVIEW_JOB_TIMEOUT_SECONDS=25*60`、`INTERVIEW_JOB_MAX_ATTEMPTS=2`。
+  - `requeue_stale_interview_jobs`（启动恢复，Redis 锁 `ivplan:recovery:lock` TTL 120s）把 `running` 重置为 `queued` 并重投，超重试上限置 failed 退额度；`reconcile_interview_plan_jobs`（运行期对账）检查 RQ job 是否仍为 `QUEUED/STARTED`，孤儿则补投。
+  - `latest_job_for_user`、`get_job_for_user` 强制带 `user_id`；`job_to_dict` 合并 `quota: {used, limit}`。
+- `quota.py` 新增 `AI_DAILY_QUOTA_NAME = "ai_daily"` 与 `refund_ai_daily_quota(user_id)` 供 worker 退配额。
+
+### 11.2 API 与前端
+
+- `POST /api/interview/plan/generate`、`POST /api/interview/plan/jd` 改为 `202` 只入队，返回任务快照 + `deduped`；额度不足 429，建任务异常 503。
+- 新增 `GET /api/interview/plan/jobs/latest?kind=plan|jd` 与 `GET /api/interview/plan/jobs/{job_id}`，均按当前登录用户过滤；非本人任务返回 404「任务不存在或无权查看」。
+- 前端 `lib/interviewApi.ts`：新增任务类型与 `isInterviewPlanJobActive`，用 `submitInterviewPlanJob` / `submitInterviewJDJob` 取代旧同步生成函数；`fetchInterviewPlanJob` / `fetchLatestInterviewPlanJob` 传 `cacheTtlMs: 0` 避开 GET 2.5s 缓存。
+- `InterviewPlanTab.tsx`：任务状态 + 2s 轮询 + 阶段文案（① 联网检索 → ② 题库参考 → ③ LLM 生成）；挂载时拉取该用户 `latest` 自动恢复进行中任务或已完成结果；轮询失败最多重试 5 次后清本地生成态并提示刷新恢复（后台任务不丢）；`SavedPlanState` 增 `planJobId` / `jdJobId`。`InterviewPage.tsx` 将当前激活 Tab 按账号持久化到 `p2.interview.tab.v1`，刷新后仍停在「AI 面试计划」，不再被弹回常规题。
+- worker：`worker.py` 支持 `WORKER_QUEUES=interview_plan` 只消费 `p2:queue:interview_plan`；仅面试 worker 启动时调用 `requeue_stale_interview_jobs()`，并启动每 20s 的 `interview-plan-reconciler`（锁 `ivplan:reconcile:lock`）。`infra/docker-compose.yml` 新增 `interview-worker`（`extends: worker`，覆盖队列/名称/日志环境变量），与转写长任务互不堵塞。
+
+### 11.3 验证与交付
+
+| 项 | 结果 |
+| --- | --- |
+| 后端全量 pytest（隔离库） | **180 passed，2 skipped**（新增 `test_interview_plan_jobs.py` 6 项：去重/额度、worker 进度、重试退额度、启动恢复、路由 202/latest/跨用户 404） |
+| 前端全量 Vitest | **59 文件 / 451 用例通过**（新增 `interviewPlanQueue.test.tsx` 覆盖提交轮询、刷新恢复、失败态、去重提示、JD 恢复） |
+| 前端构建 | `npm run build` 通过 |
+| 真实 API 端到端（20 分钟 3 题） | 提交 202 → 轮询 3s 到 running/generating → 66s 完成 done，题数 3，配额只扣 1 次 |
+| 真实浏览器 120 分钟（20 题） | 点击生成后刷新：页面自动保持在「AI 面试计划」并显示「后台队列任务 88e648be · 正在生成题目」；约 **296s** 完成后页面自动切到结果面板，共 **19 道题 / 120 分钟**，无 timeout；`attempts=1` |
+| 部署 | 迁移已应用到生产库（`alembic_version=a1b2c3d4e5f7`），`backend` / `worker` / `interview-worker` 重建运行；提交 `e5cde73` 已推送 main |
+
+> 本轮参数与阈值总览见 `docs/config-tuning-playbook.md`；后台任务三套机制见 `docs/background-tasks.md`。

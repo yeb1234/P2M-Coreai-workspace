@@ -1,0 +1,77 @@
+# 配置与阈值调优手册
+
+> 状态：现行（2026-12-16 建立；参数对照 `dda9ec7` 超时放宽与 `e5cde73` 面试计划队列化后的代码与生产库）
+
+这份文档沉淀一个项目上线后**反复调整的不是业务逻辑，而是配置和阈值**的经验。重点不是背数字，而是知道有哪些旋钮、旋钮之间怎么互相约束、P2 现在实际设成了什么。
+
+## 一、反复调的东西有哪些
+
+| 类别 | 典型参数 | P2 里的例子 / 位置 | 常见调整信号 |
+| --- | --- | --- | --- |
+| LLM 调用 | 单次超时、首 token 超时、总耗时预算、max_tokens、上下文裁剪、temperature、重试次数与退避、并发数、通道降级阈值 | `services/llm.py`；`services/interview_plan.py`；`assistant_runtime_settings`；`web_search_mcp.py`（单次 15s / 缓存 600s） | 超时率、p95 延迟、输出被截断、429/限流、本地模型长输出失败 |
+| 后台任务与队列 | 单任务 timeout、最大 attempts、重试退避、同用户去重、worker 数量、队列隔离、轮询间隔、stale 判据、对账间隔、结果保留 TTL | `interview_plan.py` 的 900s/930s；`interview_plan_jobs.py` 的 25min / 2 次；前端轮询 2s；`worker.py` 对账 20s | 刷新丢任务、任务卡 running、长任务互相堵塞、重复扣额度 |
+| 配额与限流 | 每日 AI 次数、按角色配额、单 IP/账号限流、失败退额度、上传大小、字段长度上限 | `quota.py` 的 `ai_daily`；`schemas.py` 简历 12000 字；简历上传 5MB；`interview_plan.py` 的 `_plan_max_tokens()` | 用户反馈额度、费用敏感、接口被刷、上传解析失败 |
+| 缓存与数据库 | GET 缓存 TTL、写后失效、Redis 过期/淘汰、连接池、SQL 超时、慢查询阈值、分页上限、HNSW 参数 | `apiFetch` 默认 GET 缓存 2.5s，轮询接口显式 `cacheTtlMs: 0`；检索配置在 `configs/`；`DB_POOL_*` | 轮询看到旧状态、缓存击穿、慢查询、邻居表膨胀 |
+| 检索 / RAG | top_k、候选数、chunk 大小与 overlap、rerank 阈值、RRF 权重、上下文预算、embedding batch/维度 | `docs/retrieval-tuning.md`、`configs/retrieval.yaml`、`docs/retrieval-metadata-design.md` | 答非所问、上下文超长、召回变差、延迟变高 |
+| 网关与前端 | 前端 fetch/上传超时、nginx `proxy_read_timeout`、请求体上限、轮询重试次数、防抖、自动保存频率 | `infra/nginx.conf`（`/api` 3600s、上传 300s / 50m）；`interviewApi.ts` 提交 60s；`InterviewPlanTab.tsx` 轮询 2s / 失败最多重试 5 次 | 前端先报超时但后台还在跑、大文件上传 413、移动网络抖动 |
+| 存储、转写与运维 | whisper 模型与分段、转写并发、缓存清理、缩略图批量、日志轮转、容器内存、备份保留、trace 采样率 | `audio-prep` 的并发/轮询；`thumbnail_worker.py`；`docker-compose.tencent.yml`；`ops/scripts/backup.sh` | 磁盘满、OOM、转写排队、日志噪音、成本 |
+| 产品规则 | 面试题数估算、风格权重、每题追问数、JD/简历字符上限、默认简历模板、每日额度 | `interview_plan.py`（basic=4 / scenario=7 / project=6 / advanced=6 / handwrite=10 分钟估算）；`planDefaults.ts` | 用户反馈题量多少、难度、生成时长、额度不够用 |
+
+## 二、P2 当前关键预算（2026-12-16 核对）
+
+### 2.1 LLM 超时分层
+
+| 层 | 当前值 | 说明 / 依据 |
+| --- | --- | --- |
+| 本地单次调用下限 | `LOCAL_TEST_TIMEOUT_FLOOR_S = 300s` | `services/llm.py:59`；`build_chat_model` 对本地通道取 `max(显式值, local_timeout_s, 300)` |
+| 本地通道设置默认 | `local_timeout_s = 600s`（可选 30–1800） | `schemas.py:263`；`database.py` / `admin_settings.py`；生产库已写入 600。**所有走 `build_chat_model` 的本地调用实际至少等 600s**，这是测试阶段有意放宽 |
+| 外部通道设置默认 | `external_timeout_s = 120s` | 设置页可调；外部网关 429 时靠重试退避 |
+| 面试计划（本地） | 单次 LLM `900s`，总预算 `930s` | `interview_plan.py` 的 `LOCAL_PLAN_TIMEOUT_S/BUDGET_S` |
+| 面试 JD（本地） | 单次 LLM `600s`，总预算 `630s` | `interview_plan.py` 的 `LOCAL_JD_TIMEOUT_S/BUDGET_S` |
+| 面试计划输出上限 | 本地 `max(4600, min(12000, 1800 + 题数×420))`；20 题 = 10200；外部 6400 | `interview_plan.py` 的 `_plan_max_tokens()`；按题量线性放宽，避免 20 题 JSON 中途截断 |
+| 后台任务 timeout | `25 分钟`（`1500s`） | `interview_plan_jobs.py` 的 `INTERVIEW_JOB_TIMEOUT_SECONDS`；覆盖单次 900s + 排队/重试余量 |
+| 任务最大尝试 | `2 次` | `INTERVIEW_JOB_MAX_ATTEMPTS`；失败退额度只退一次 |
+| 前端 / 网关 | 提交任务 POST 60s；状态轮询 GET 2s；nginx `/api` 3600s、上传 300s / 50m | 提交只负责入队，不再等整份计划生成 |
+
+### 2.2 队列与状态（与 `background-tasks.md` 互相对照）
+
+- 状态源是 `interview_plan_jobs` 表；Redis/RQ 只是管道，不作为状态依据。
+- 队列 `p2:queue:interview_plan` 由独立 `interview-worker` 消费（`WORKER_QUEUES=interview_plan`、`WORKER_SECONDARY=1`）。
+- 提交去重：同一 `user_id + kind` 只允许一个 `queued/running` 任务（部分唯一索引 `uq_interview_plan_jobs_active`）；命中已有任务不重复扣额度。
+- 轮询接口 `GET /api/interview/plan/jobs/{id}` 与 `/jobs/latest?kind=plan|jd` 一律带 `user_id` 过滤，非本人任务 404；前端用 `cacheTtlMs: 0` 避开 GET 缓存。
+- 恢复：`interview-worker` 启动时 `requeue_stale_interview_jobs()`（Redis 锁 `ivplan:recovery:lock` TTL 120s）；运行期 reconciler 每 20s 对账一次（锁 `ivplan:reconcile:lock`），RQ job 已丢则补投，重试耗尽置 failed 并退额度。
+- 轮询容错：前端轮询失败最多重试到 5 次后清空本地生成态并提示刷新/重新点击恢复，服务端任务仍在后台跑。
+
+## 三、四条硬经验
+
+1. **预算要对齐，不是单点调大**
+   `单次 LLM timeout ≤ 功能总预算 ≤ 队列 job timeout`；`前端超时 ≥ 网关超时 ≥ 后端响应`。之前出现前端报 `local: Request timed out`、后台其实仍在跑，就是各层超时分散写死、没有对齐。
+2. **超时和重试要一起算**
+   单次 900s × 最大 2 次，队列 timeout 至少要覆盖两次总耗时，否则第一次还没跑完就被队列掐掉。重试必须配合幂等（任务抢占用 `UPDATE ... WHERE status='queued'`）和一次性退额度（`quota_refunded`）。
+3. **分层配置，别散落魔法数**
+   全局默认 → 功能级覆盖 → 本地/外部通道覆盖。测试期给本地通道一个下限（300s / 600s）是临时策略，生产应收紧或只对长任务放开，避免简单问答也被拖到几分钟才报错。
+4. **调参靠观测，不靠拍脑袋**
+   先看 p95 延迟、超时率、重试率、token 用量、排队时长，再决定放大多少。按功能分档：短交互十几秒到几十秒，重生成（JD / 计划 / 转写）走独立队列、分钟到小时级。
+
+## 四、轮询与刷新类功能的三个专项结论
+
+- **异步长任务不要同步等**：HTTP 请求只做校验 + 入队，返回 202 + `job_id`；重活交给 worker。页面刷新或关闭后按 `job_id` / `latest` 恢复。
+- **轮询接口不能被 GET 缓存**：`apiFetch` 默认 2.5s GET 缓存，轮询状态接口必须 `cacheTtlMs: 0`，否则刷新后读到旧状态。
+- **页面标签和任务状态都要按用户作用域存**：`userScopedStorage` 存 `p2.interview.plan.v1` 与标签页 `p2.interview.tab.v1`；任务查询接口强制 `user_id` 过滤，避免 A 的刷新恢复拿到 B 的任务。
+
+## 五、上线前检查清单（新增按钮 / 新功能时照抄）
+
+1. 这个功能最慢一次要多久？属于短交互、几十秒同步，还是分钟级后台任务？
+2. 超时链是否对齐：LLM / 业务预算 / 队列 timeout / 前端 / nginx？重试后总耗时是否超上限？
+3. max_tokens 是否按输出规模计算，是否会被截断？超长输入是否裁剪并记录截断？
+4. 是否需要配额？失败退额度是否幂等（只退一次）？重复点击是否去重？
+5. 状态存哪里？刷新后从哪个接口恢复？是否按 `user_id` 隔离？轮询接口是否禁缓存？
+6. 有没有可观测信号：p95、超时率、重试率、失败原因、队列积压？
+7. 参数是否落在配置/设置接口或集中的常量里，文档是否同步（见 `docs/README.md` 索引）？
+
+## 六、相关文档
+
+- 本次超时放宽与队列化的完整经过：`docs/2026-12-16-interview-plan-ai.md` 第十、十一节
+- 后台任务与 worker 分工：`docs/background-tasks.md`
+- 双通道模型与参数版本：`docs/2026-12-13-dual-llm-runtime.md`、`docs/2026-12-16-local-llm-presets-report.md`
+- 数据库迁移口径：`docs/migrations.md`
