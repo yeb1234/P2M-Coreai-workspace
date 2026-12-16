@@ -190,6 +190,7 @@ _QUESTION_SUMMARY_FIELDS = (
     "chapter",
     "title",
     "question",
+    "contextNote",
     "tags",
     "bookTitle",
 )
@@ -482,7 +483,9 @@ def select_plan_bank_references(
             continue
         seen.add(qid)
         track = track_of(question)
-        answer = _truncate(str(question.get("answer") or ""), 220).replace("\n", " ")
+        answer_source = question.get("oralAnswer") or question.get("answer") or ""
+        answer = _truncate(str(answer_source), 220).replace("\n", " ")
+        context_note = str(question.get("contextNote") or "")
         rubric = question.get("rubric") or []
         if not isinstance(rubric, list):
             rubric = [str(rubric)]
@@ -491,6 +494,7 @@ def select_plan_bank_references(
                 "id": qid,
                 "title": str(question.get("title") or qid),
                 "question": str(question.get("question") or "")[:260],
+                "contextNote": context_note[:300],
                 "track": track,
                 "trackLabel": _TRACK_LABELS.get(track, "常规题"),
                 "type": str(question.get("type") or ""),
@@ -575,10 +579,12 @@ def _score_question(question: dict, query: str, tokens: set[str]) -> int:
     title = _norm(question.get("title"))
     stem = _norm(question.get("question"))
     answer = _norm(question.get("answer"))
+    oral_answer = _norm(question.get("oralAnswer"))
+    context_note = _norm(question.get("contextNote"))
     tags = _norm(" ".join(str(item) for item in (question.get("tags") or [])))
     chapter = _norm(question.get("chapter"))
     group_label = _norm(question.get("groupLabel"))
-    haystack = " ".join((title, stem, tags, chapter, group_label))
+    haystack = " ".join((title, stem, context_note, tags, chapter, group_label))
     normalized_query = _norm(query)
 
     score = 0
@@ -594,9 +600,11 @@ def _score_question(question: dict, query: str, tokens: set[str]) -> int:
             score += 5 * weight
         elif token in stem:
             score += 3 * weight
+        elif token in context_note:
+            score += 3 * weight
         elif token in chapter or token in group_label:
             score += 2 * weight
-        elif token in answer:
+        elif token in answer or token in oral_answer:
             score += 1 * weight
     return score
 
@@ -711,6 +719,10 @@ def format_question(question: dict, include_answer: bool = True, answer_limit: i
     lines.append("")
     lines.append("题干：")
     lines.append(str(question.get("question") or ""))
+    if question.get("contextNote"):
+        lines.append("")
+        lines.append("题干指代说明：")
+        lines.append(str(question.get("contextNote")))
     rubric = question.get("rubric") or []
     if rubric:
         lines.append("")
@@ -722,9 +734,19 @@ def format_question(question: dict, include_answer: bool = True, answer_limit: i
         lines.append("常见追问：")
         lines.extend(f"- {item}" for item in follow_ups)
     if include_answer:
-        lines.append("")
-        lines.append("参考答案（题库原文）：")
-        lines.append(_truncate(str(question.get("answer") or ""), max(200, int(answer_limit))))
+        oral_answer = str(question.get("oralAnswer") or "").strip()
+        study_answer = str(question.get("answer") or "").strip()
+        if oral_answer and oral_answer != study_answer:
+            lines.append("")
+            lines.append("面试口述版（模拟面试/计划优先使用）：")
+            lines.append(_truncate(oral_answer, max(200, int(answer_limit))))
+            lines.append("")
+            lines.append("学习详解（仅在用户要求展开/学习时使用）：")
+            lines.append(_truncate(study_answer, max(200, int(answer_limit))))
+        else:
+            lines.append("")
+            lines.append("参考答案（题库原文）：")
+            lines.append(_truncate(study_answer, max(200, int(answer_limit))))
     tags = question.get("tags") or []
     if tags:
         lines.append("")

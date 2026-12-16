@@ -13,6 +13,7 @@ from app.services.interview_library import (
     list_question_summaries,
     question_count,
     question_detail,
+    questions,
     random_question,
     search_knowledge,
     search_library,
@@ -21,7 +22,8 @@ from app.services.interview_library import (
 
 
 def test_bank_and_knowledge_are_complete():
-    assert question_count() == 422
+    assert question_count() == len(questions())
+    assert question_count() >= 428
     assert knowledge_count() == 12
 
 
@@ -74,7 +76,7 @@ def test_formats_keep_rubric_and_sources():
 
 def test_library_meta_and_paginated_summaries():
     meta = library_meta()
-    assert meta["count"] == 422
+    assert meta["count"] == question_count()
     assert meta["knowledgeCount"] == 12
     assert meta["sourceCounts"]["书B"] > 0
     assert meta["version"]
@@ -83,7 +85,7 @@ def test_library_meta_and_paginated_summaries():
     assert meta["trackCounts"]["handwrite"] > 0
 
     page = list_question_summaries(limit=60)
-    assert page["total"] == 422
+    assert page["total"] == question_count()
     assert len(page["items"]) == 60
     # 列表只带轻字段，答案/评分点不能回到首屏 payload。
     assert "answer" not in page["items"][0]
@@ -149,4 +151,57 @@ def test_question_report_accepts_ambiguous_reason():
     from app.routers.interview import _REPORT_REASONS
 
     assert {"ambiguous", "stem", "answer", "other"} <= _REPORT_REASONS
+
+
+def test_p12_questions_carry_boundaries_and_dual_answers():
+    question = get_question("X-DISK-P12-01")
+    assert question is not None
+    assert question["track"] == "project"
+    assert question["projectId"] == "P12"
+    assert "S0" in question["question"] or "S8" in question["question"]
+    assert question.get("oralAnswer")
+    assert question.get("answer")
+
+    text = format_question(question)
+    assert "面试口述版" in text
+    assert "学习详解" in text
+
+
+def test_legacy_project_questions_have_disambiguation_note():
+    for qid in ("X-PROJ-05", "X-PROJ-06", "X-PROJ-07"):
+        question = get_question(qid)
+        assert question is not None
+        assert question.get("contextNote")
+
+        summary = next(item for item in list_question_summaries(limit=500)["items"] if item["id"] == qid)
+        assert summary["contextNote"]
+
+
+def test_plan_bank_references_prefer_oral_answer():
+    from app.services.interview_library import select_plan_bank_references
+
+    refs = select_plan_bank_references(
+        jd="AI Agent 研发中台 门禁 审计",
+        resume="P12 Harness 工作流与证据链",
+        role="AI Agent 开发",
+        styles=["project"],
+        limit=12,
+    )
+    p12 = next((item for item in refs if item["id"] == "X-DISK-P12-01"), None)
+    assert p12 is not None
+    assert p12["answerExcerpt"]
+    assert "simulated" in p12["answerExcerpt"] or "执行器" in p12["answerExcerpt"]
+
+
+def test_salary_guard_replaces_stale_jd_range():
+    from app.services.interview_plan import ensure_requested_salary
+
+    jd = "# AI Agent 工程师（10-20K）\n\n薪资：10-20K。\n"
+    result = ensure_requested_salary(jd, "20-30K")
+    title_line = result.splitlines()[0]
+    assert "20-30K" in title_line
+    assert "10-20K" not in title_line
+
+    missing = ensure_requested_salary("# 岗位\n\n职责内容。", "25-35K")
+    assert "25-35K" in missing
 

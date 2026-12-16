@@ -34,7 +34,12 @@ export interface InterviewQuestion {
   chapter: string;
   title: string;
   question: string;
+  /** 学习/看书场景的完整详解；模拟面试评分也以它作为校准材料。 */
   answer: string;
+  /** 面试口述版：更短、可直接说出口；没有时前端回退到 answer。 */
+  oralAnswer?: string;
+  /** 当时项目背景/题干指代消歧，避免旧题里的简称和当前项目对不上。 */
+  contextNote?: string;
   followUps: string[];
   rubric: string[];
   tags: string[];
@@ -44,7 +49,7 @@ export interface InterviewQuestion {
 /** 列表/搜索用的轻量题目：不含参考答案、rubric 和追问。 */
 export type InterviewQuestionSummary = Omit<
   InterviewQuestion,
-  'answer' | 'followUps' | 'rubric'
+  'answer' | 'oralAnswer' | 'contextNote' | 'followUps' | 'rubric'
 >;
 
 export interface InterviewLibraryMeta {

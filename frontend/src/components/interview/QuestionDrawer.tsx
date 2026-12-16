@@ -18,6 +18,7 @@ import { IS_LITE } from '../../config/appProfile';
 import { useAIStore } from '../../stores';
 import { BOOK_TITLES, typeLabel } from '../../data/interview/labels';
 import { fetchInterviewQuestionReport } from '../../lib/interviewApi';
+import { profileForQuestion } from '../../data/interview/projectProfiles';
 import { QuestionReportDialog } from './QuestionReportDialog';
 import type { InterviewQuestion, InterviewState } from '../../data/interview/types';
 
@@ -52,6 +53,11 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
   const reportTriggerRef = useRef<HTMLButtonElement>(null);
   const reportOpenRef = useRef(false);
   const answerHtml = useMemo(() => renderMarkdown(question.answer), [question.answer]);
+  const oralAnswerHtml = useMemo(
+    () => (question.oralAnswer ? renderMarkdown(question.oralAnswer) : ''),
+    [question.oralAnswer],
+  );
+  const profile = useMemo(() => profileForQuestion(question), [question]);
   const bookTitle = question.bookId ? question.bookTitle || BOOK_TITLES[question.bookId] : '';
   const confidence = state?.confidence ?? 0;
 
@@ -166,6 +172,28 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
             <p>{question.question}</p>
           </div>
 
+          {question.contextNote && (
+            <div className="iv-context-note">
+              <strong>题干背景</strong>
+              <p>{question.contextNote}</p>
+            </div>
+          )}
+
+          {profile && (
+            <details className="iv-project-context">
+              <summary>结合我的项目背景：{profile.name}</summary>
+              <p className="iv-project-context-summary">{profile.summary}</p>
+              <ul>
+                {profile.proofs.slice(0, 4).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              <p className="iv-project-context-boundary">
+                <strong>回答边界：</strong>{profile.boundaries.join('；')}
+              </p>
+            </details>
+          )}
+
           <div className="iv-drawer-actions">
             <button className="iv-btn iv-btn-primary" onClick={() => onPractice(question)}>
               <Target size={15} /> 用这题模拟面试
@@ -214,7 +242,20 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
               </div>
             </div>
             {answerOpen ? (
-              <div className="iv-md" dangerouslySetInnerHTML={{ __html: answerHtml }} />
+              <div className="iv-answer-content">
+                {question.oralAnswer && question.oralAnswer !== question.answer && (
+                  <div className="iv-oral-answer">
+                    <span className="iv-answer-label">面试口述版</span>
+                    <div className="iv-md" dangerouslySetInnerHTML={{ __html: oralAnswerHtml }} />
+                  </div>
+                )}
+                <div className="iv-study-answer">
+                  {question.oralAnswer && question.oralAnswer !== question.answer && (
+                    <span className="iv-answer-label">学习详解</span>
+                  )}
+                  <div className="iv-md" dangerouslySetInnerHTML={{ __html: answerHtml }} />
+                </div>
+              </div>
             ) : (
               <button className="iv-answer-teaser" onClick={() => setAnswerOpen(true)}>
                 <span>先自己讲一遍，再看参考。</span>

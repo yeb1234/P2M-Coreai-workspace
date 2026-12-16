@@ -750,7 +750,7 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
   useEffect(() => {
     if (!chatOpen || !pendingPrompt) return;
     setInput(pendingPrompt);
-    setLiveIntent(detectIntent(pendingPrompt, pageContext?.kind));
+    setLiveIntent(detectIntent(pendingPrompt, pageContext));
     consumePendingPrompt();
     window.requestAnimationFrame(() => inputRef.current?.focus());
   }, [chatOpen, pendingPrompt, consumePendingPrompt, pageContext?.kind]);

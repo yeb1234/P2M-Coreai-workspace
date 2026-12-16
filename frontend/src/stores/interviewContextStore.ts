@@ -7,6 +7,18 @@ export interface InterviewProjectGroup {
   mastered: number;
 }
 
+export interface InterviewPlanDraftContext {
+  company: string;
+  role: string;
+  salary: string;
+  durationMinutes: number;
+  styles: string[];
+  jdExcerpt: string;
+  resumeExcerpt: string;
+  hasPlan: boolean;
+  updatedAt: number;
+}
+
 export interface InterviewBookLocation {
   bookId: string;
   page: number;
@@ -29,11 +41,14 @@ interface InterviewContextState {
   bookLocation: InterviewBookLocation | null;
   /** 项目特训当前按简历组聚合的题量；由题库页写入，供助手回答「有几组/每组几题」。 */
   projectGroups: InterviewProjectGroup[] | null;
+  /** AI 面试计划页当前表单摘要；只截取前文，避免把整份简历反复塞进全局订阅。 */
+  planDraft: InterviewPlanDraftContext | null;
   setTab: (tab: string) => void;
   setActiveQuestion: (question: InterviewQuestion | null) => void;
   setActiveArticle: (article: KnowledgeArticle | null) => void;
   setBookLocation: (location: InterviewBookLocation | null) => void;
   setProjectGroups: (groups: InterviewProjectGroup[] | null) => void;
+  setPlanDraft: (draft: InterviewPlanDraftContext | null) => void;
 }
 
 export const useInterviewContextStore = create<InterviewContextState>()((set) => ({
@@ -42,9 +57,11 @@ export const useInterviewContextStore = create<InterviewContextState>()((set) =>
   activeArticle: null,
   bookLocation: null,
   projectGroups: null,
+  planDraft: null,
   setTab: (tab) => set({ tab }),
   setActiveQuestion: (activeQuestion) => set({ activeQuestion }),
   setActiveArticle: (activeArticle) => set({ activeArticle }),
   setBookLocation: (bookLocation) => set({ bookLocation }),
   setProjectGroups: (projectGroups) => set({ projectGroups }),
+  setPlanDraft: (planDraft) => set({ planDraft }),
 }));

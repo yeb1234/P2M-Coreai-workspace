@@ -10,6 +10,7 @@ import {
   useVideoStore,
 } from '../stores';
 import { selectTodoProjection } from './projections/todo';
+import { profileForQuestion } from '../data/interview/projectProfiles';
 import { getItemsForCalendarDates, getScheduleItemsForDate } from './projections/calendar';
 import { datePart, timePart } from './scheduleTime';
 import { toLocalDateString } from './date';
@@ -57,8 +58,11 @@ const CALENDAR_ITEM_TYPE_LABELS: Record<string, string> = {
 
 const INTERVIEW_TAB_LABELS: Record<string, string> = {
   all: '题库',
-  project: '项目特训',
+  general: '常规题',
+  project: '我的项目追问',
+  handwrite: '手撕代码',
   mock: '模拟面试',
+  plan: 'AI 面试计划',
   books: '原书',
   knowledge: '知识库',
 };
@@ -279,7 +283,7 @@ function buildMdNotesContext(): AssistantPageContext {
 }
 
 function buildInterviewContext(): AssistantPageContext {
-  const { tab, activeQuestion, activeArticle, bookLocation, projectGroups } = useInterviewContextStore.getState();
+  const { tab, activeQuestion, activeArticle, bookLocation, projectGroups, planDraft } = useInterviewContextStore.getState();
   const tabLabel = INTERVIEW_TAB_LABELS[tab] || tab;
   const projectGroupLine = tab === 'project' && projectGroups?.length
     ? `项目题分组（共 ${projectGroups.reduce((sum, group) => sum + group.count, 0)} 题）：${
@@ -291,6 +295,15 @@ function buildInterviewContext(): AssistantPageContext {
     : '';
   const bookText = tab === 'books' && bookLocation?.text
     ? `\n[当前书页原文开头]\n${truncateText(bookLocation.text, 2400)}`
+    : '';
+  const planDraftText = tab === 'plan' && planDraft
+    ? [
+        '\n[AI 面试计划表单快照]',
+        `公司：${planDraft.company || '未填'}；岗位：${planDraft.role || '未填'}；薪资：${planDraft.salary || '未填'}`,
+        `时长：${planDraft.durationMinutes} 分钟；风格：${planDraft.styles.join('、') || '默认'}；已生成计划：${planDraft.hasPlan ? '是' : '否'}`,
+        planDraft.jdExcerpt ? `\n[当前 JD 摘要]\n${truncateText(planDraft.jdExcerpt, 1600)}` : '',
+        planDraft.resumeExcerpt ? `\n[当前简历摘要]\n${truncateText(planDraft.resumeExcerpt, 1600)}` : '',
+      ].filter(Boolean).join('\n')
     : '';
 
   if (!activeQuestion && tab === 'knowledge' && activeArticle) {
@@ -320,6 +333,23 @@ function buildInterviewContext(): AssistantPageContext {
   }
 
   if (!activeQuestion) {
+    if (tab === 'plan') {
+      return {
+        kind: 'interview',
+        label: '已探测 AI 面试计划页',
+        promptContext: [
+          '当前页面：面试题库',
+          '当前标签：AI 面试计划',
+          '当前没有打开具体题目。',
+          '这一页负责：按目标岗位/薪资生成 JD、载入或上传简历、按面试时长和风格生成带参考答案的模拟面试计划，并导出 Markdown/HTML。',
+          '用户问 JD、薪资区间、简历解析、面试时长、题量、出题风格、计划导出或参考答案时，直接围绕这些表单字段和生成结果给可执行说明。',
+          '不要声称已经替用户点击生成/上传/导出按钮；如果页面动作未由前端动作系统执行，只能给出操作步骤或提示用户点击对应按钮。',
+          '若用户要练某一道具体题，请他从题库打开题目，或让他提供题号/标题；需要检索题库时调用面试题库工具。',
+          planDraftText,
+        ].join('\n'),
+      };
+    }
+
     if (tab === 'books' && bookLocation) {
       const body = [
         '当前页面：面试题库',
@@ -349,13 +379,27 @@ function buildInterviewContext(): AssistantPageContext {
         '当前没有打开具体题目。',
         tab === 'knowledge' ? '当前也没有打开知识库文章。' : '',
         '可用能力：检索整套题库、检索面试知识库、按用户要求推荐站内视频。',
+        tab === 'plan'
+          ? 'AI 面试计划页可讨论 JD、简历、时长、题量、风格、答案详略和导出；不要把它当成单题模拟评分页。'
+          : '',
+        tab === 'handwrite' ? '当前是手撕代码独立入口；用户没要求时不要主动提高算法题优先级。' : '',
         '用户如果问「这题」，先请他在题库里点开一道题，或让他在问题里带题号/标题。',
         tab === 'knowledge' ? '用户如果问「这篇文章」，先请他在知识库列表里点开一篇。' : '',
+        planDraftText,
       ].filter(Boolean).join('\n'),
     };
   }
 
   const typeLabel = INTERVIEW_TYPE_LABELS[activeQuestion.type] || activeQuestion.type;
+  const profile = profileForQuestion(activeQuestion);
+  const profileLines = profile
+    ? [
+        `\n[我的项目背景：${profile.name}]`,
+        profile.summary,
+        ...profile.proofs.slice(0, 4).map((item) => `- ${item}`),
+        `回答边界：${profile.boundaries.join('；')}`,
+      ].join('\n')
+    : '';
   const body = [
     '当前页面：面试题库',
     `当前标签：${tabLabel}`,
@@ -369,22 +413,32 @@ function buildInterviewContext(): AssistantPageContext {
       : '',
     tab === 'books' && bookLine ? `\n[当前书页]\n${bookLine}${bookText}` : '',
     `\n[题干]\n${truncateText(activeQuestion.question, 1200)}`,
+    activeQuestion.contextNote ? `\n[题干指代说明]\n${activeQuestion.contextNote}` : '',
+    profileLines,
     activeQuestion.rubric.length
       ? `\n[评分点]\n${activeQuestion.rubric.map((item) => `- ${item}`).join('\n')}`
       : '',
     activeQuestion.followUps.length
       ? `\n[常见追问]\n${activeQuestion.followUps.map((item) => `- ${item}`).join('\n')}`
       : '',
-    `\n[参考答案开头]\n${truncateText(activeQuestion.answer, 1800)}`,
+    activeQuestion.oralAnswer
+      ? `\n[面试口述版]\n${truncateText(activeQuestion.oralAnswer, 900)}`
+      : '',
+    `\n[学习详解开头]\n${truncateText(activeQuestion.answer, 2200)}`,
     activeQuestion.tags.length ? `\n标签：${activeQuestion.tags.join(' / ')}` : '',
+    tab === 'plan' ? planDraftText : '',
     '\n当前标签对应功能：',
     tab === 'mock'
-      ? '- 模拟面试：按评分点给分、指出缺口、模拟面试官追问。'
-      : tab === 'knowledge'
-        ? '- 知识库：优先检索专题文章，再回到题目。'
-        : tab === 'books'
-          ? '- 原书：按书页和章节定位，不虚构原文。'
-          : '- 题库/项目题：讲题、追问、找同类题、按评分点检查答案。',
+      ? '- 模拟面试：优先按面试口述版和评分点给分、指出缺口、模拟面试官追问；要求用户先自己作答，不要一上来替他写长答案。'
+      : tab === 'plan'
+        ? '- AI 面试计划：围绕 JD、简历、时长、题量、风格、参考答案和导出给建议；计划答案保持可口述长度，不要把学习详解整段塞进计划。'
+        : tab === 'knowledge'
+          ? '- 知识库：优先检索专题文章，再回到题目。'
+          : tab === 'books'
+            ? '- 原书/学习观看：可以结合书页和学习详解展开，讲清背景、推导和易错点。'
+            : tab === 'handwrite'
+              ? '- 手撕代码是独立低优先级入口：只在用户明确要算法/手写练习时展开，不主动替代项目题。'
+              : '- 题库/项目题：先消解题干里的项目简称和历史边界，再讲题、追问、找同类题、按评分点检查答案。',
     '- 用户明确要视频/课程时：检索站内视频，给《标题》和时间点；没有就如实说。',
   ].filter(Boolean).join('\n');
 

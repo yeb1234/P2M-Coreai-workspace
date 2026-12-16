@@ -137,7 +137,7 @@ PROMPT = """你是一个严格但公允的技术面试官，正在评估候选�
 - 不要因为答案长就给高分；只看是否答到点子上。
 - 候选人没提到关键机制、边界或项目证据，要在 gaps 里明确指出来。
 {project_rule}
-- rewrite 给一份「可以直接在面试里说出口」的参考回答，Markdown，控制在 800 字以内；不要编造候选人没做过的项目。
+- rewrite 给一份「可以直接在面试里说出口」的参考回答，Markdown，默认控制在 220–380 字；复杂系统设计题最多 500 字。先结论，再 2–4 个关键点，不要展开成学习长文，也不要编造候选人没做过的项目。
 - followUps 给 2–4 个面试官会继续追的问题，优先追候选人答案里的薄弱点。
 - 只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。结构必须是：
 {{
@@ -256,8 +256,8 @@ def _normalize(payload: dict) -> dict:
         verdict = "pass" if total >= 80 else ("borderline" if total >= 60 else "fail")
 
     rewrite = str(payload.get("rewrite") or "").strip()
-    if len(rewrite) > 4000:
-        rewrite = rewrite[:4000].rstrip() + "\n\n…（已截断）"
+    if len(rewrite) > 1400:
+        rewrite = rewrite[:1400].rstrip() + "\n\n…（已截断）"
 
     return {
         "score": total,

@@ -8,7 +8,8 @@
     "interview_extension_data.py",
     "interview_personal_project_data.py",
     "disk-scan-2026-12-16",
-    "tech-blog-2026-12-16"
+    "tech-blog-2026-12-16",
+    "p12-local-readme-and-speedcard-2026-12-16"
   ],
   "groups": {
     "agent": "Agent / RAG 高阶核心组",
@@ -39,9 +40,10 @@
     "proj-P8D": "P8D 设计打样台",
     "proj-ZB01": "ZB01 Agent Copilot",
     "proj-P11": "P11 Forge",
-    "proj-P12M": "P12M 制造业方案"
+    "proj-P12M": "P12M 制造业方案",
+    "proj-P12": "P12 企业 Harness 研发中台"
   },
-  "count": 422,
+  "count": 428,
   "questions": [
     {
       "id": "B-1-1",
@@ -8686,7 +8688,8 @@
         "幂等"
       ],
       "track": "project",
-      "projectId": "P8"
+      "projectId": "P8",
+      "contextNote": "这是早期全栈抽卡练手题，不是 147 看板里的 P8 PROOF 多模型评审台；回答时先说明它是历史练手项目，避免把两个 P8 混为一谈。"
     },
     {
       "id": "X-PROJ-06",
@@ -8722,7 +8725,8 @@
         "版本"
       ],
       "track": "project",
-      "projectId": "P7"
+      "projectId": "P7",
+      "contextNote": "这是早期 HarnessAuto 流水线练手题，不是当前 P12 企业 Harness 研发中台；P12 要按 S0–S8、门禁、证据链和人工审批的真实 demo 口径回答。"
     },
     {
       "id": "X-PROJ-07",
@@ -8758,7 +8762,8 @@
         "仿真"
       ],
       "track": "project",
-      "projectId": "P1"
+      "projectId": "P1",
+      "contextNote": "这是早期 SimTrack 仿真追踪题，不是当前 P1 SlimTrack 健康管理 Agent；不要把 MCP、健康数据和 RLS 等新口径套到这道旧题上。"
     },
     {
       "id": "X-PROJ-08",
@@ -12698,6 +12703,231 @@
         "交付门禁",
         "证据包",
         "P11"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12-01",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12",
+      "resumeGroupLabel": "P12 企业 Harness 研发中台",
+      "projectId": "P12",
+      "type": "project",
+      "difficulty": "压轴",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "P12 项目档案",
+      "title": "P12 三类执行器与 S0–S8 续跑：暂停后为什么不能直接重跑脚本",
+      "question": "P12 里的 simulated、headless、SDK 三类执行器分别解决什么问题？S0–S8 暂停、恢复和受控发布是怎么设计的，当前还有什么没验证完？",
+      "answer": "先把项目边界说准：P12 是本机可运行的研发中台 demo，默认 SQLite 加 simulated runner；真实 DeepSeek Harness headless/SDK、PostgreSQL/Redis 和生产对象存储编排属于已留接口或设计路径，不能说成已经全部生产联调。\n\n三类执行器的分工是：simulated 用确定性事件模拟执行过程，没有模型密钥也能演示选段、门禁、暂停和失败路径，也适合自动化测试；headless 面向无人值守流水线，按 `dsh --profile ... --json` 这类 JSON/NDJSON 事件流接入；Python SDK 面向需要多轮会话、审批 seam、常驻 worker 和更细编排的阶段。\n\n一次运行从创建 RunSpec 开始，控制面记录选中的段位、策略版本、项目和输入参数；每个 StageAttempt 再记录输入/输出 digest、执行器、会话标识、状态和事件。未选择的段位标成 skip，不能伪装成 done。暂停恢复时不是把整条脚本从头重跑，而是读取最近成功段位、产物清单、事件日志和可续接的 session 信息，从安全边界继续；涉及发布、写业务系统等副作用的动作还要有幂等键，避免审批恢复后重复执行。S8 是受控发布段，如果缺少 S6 门禁或 S7 人工评审，系统会自动补齐前置段，而不是允许直接发布。\n\n已知缺口要主动承认：当时后端 36 条测试中 35 条通过，`test_manual_pause_and_resume` 在 simulated 执行器下存在会跑过暂停点的时序失败；所以暂停/恢复只能讲“状态模型和接口已实现、仍有一个时序问题待修”，不能讲成完全验证的生产能力。",
+      "oralAnswer": "P12 把控制面和执行面分开：simulated 负责无密钥演示和确定性测试，headless 接无人值守任务，SDK 接需要多轮确认的编排。续跑依赖 RunSpec、段位状态、输入输出 digest、事件日志和 session 标识，从最近成功段位恢复；写操作靠幂等键防重复，S8 不能绕过 S6 门禁和 S7 人签。当前是单机 demo，暂停恢复还有一个已知时序测试缺口，我不会说成生产级。",
+      "contextNote": "这里的 S0–S8 是 P12 研发交付九段；旧材料里若只写 S1–S8，以当前 README 的 S0–S8 口径为准。",
+      "followUps": [
+        "恢复时怎么判断外部工作区已经被人改过？",
+        "幂等键应该放在执行器、控制面还是业务工具层？",
+        "simulated 和真实 headless 事件不一致时怎么测试？"
+      ],
+      "rubric": [
+        "三类执行器的适用场景清楚，不把 simulated 说成真实模型执行",
+        "能讲清 RunSpec、StageAttempt、digest、事件和 session 的续跑作用",
+        "S8 自动补 S6/S7、写操作幂等和人工审批是关键约束",
+        "主动说明 SQLite、真实 dsh 和暂停时序测试的边界"
+      ],
+      "tags": [
+        "P12",
+        "DeepSeek Harness",
+        "状态机",
+        "幂等",
+        "面试高频"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12-02",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12",
+      "resumeGroupLabel": "P12 企业 Harness 研发中台",
+      "projectId": "P12",
+      "type": "project",
+      "difficulty": "高级",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "P12 项目档案",
+      "title": "P12 证据链：截图、命令、会话和门禁结论怎么回放",
+      "question": "P12 反复讲“证据链”，它具体把哪些东西关联到 run 和段位？事件回放和普通日志有什么区别？",
+      "answer": "P12 想解决的是进度表、代码仓库、群聊结论和测试报告互相对不上的问题，所以证据不是一个事后压缩包，而是围绕 run、stage 和资产版本建立的索引。\n\n一条证据可以是手写笔记、截图、命令输出、测试/JUnit 报告、门禁决策、评审记录、交接材料或发布记录。控制面保存它属于哪个 run、哪个段位、哪个 agent/人、创建时间、资产版本、内容哈希和对象键；文件正文不塞进业务数据库。dsh 执行过程中的 SessionEvent 采用仅追加事件流，控制面通过事件摄入接口更新段位状态，前端再按时间线展示工具调用、门禁、审批和阻塞原因。\n\n它和普通日志的区别是：日志主要给机器排障，证据链还要回答“这个结论基于哪份输入、哪次命令、哪张截图、哪个策略版本和谁的审批”。因此每个 StageAttempt 有输入/输出 digest，门禁记录 policy_version，历史 run 不会因为策略后来修改而被重新解释；证据对象用 sha256 内容寻址，数据库保存元数据和引用，必要时可以校验文件是否被替换。\n\n边界也要说清：当前实现是本机存储抽象和演示数据，不是区块链、WORM 存储或合规级审计系统；如果本地对象目录被删除，而保留策略和备份没做，证据仍可能丢失。生产化需要对象存储权限、生命周期、备份和审计导出。",
+      "oralAnswer": "证据链就是把截图、命令输出、测试报告、门禁结论、审批和 Agent 会话都挂到具体 run、段位和资产版本上。数据库存元数据、哈希和对象键，文件走对象存储或本地内容寻址目录；SessionEvent 只追加，用来回放状态变化。它比普通日志更强调可追溯：能回到当时的输入、策略版本和审批人。当前还不是合规 WORM，生产要补权限、备份和保留策略。",
+      "followUps": [
+        "证据文件和业务数据为什么不放在同一张表？",
+        "哈希链能防止数据库管理员改状态吗？",
+        "第三方 CI 的报告怎么接进证据包？"
+      ],
+      "rubric": [
+        "列出至少四类证据及关联维度",
+        "说明 digest、policy_version、对象键和事件流的作用",
+        "区分证据链与普通日志，不夸大为不可篡改审计",
+        "承认备份、权限和保留策略尚未生产化"
+      ],
+      "tags": [
+        "P12",
+        "证据链",
+        "事件溯源",
+        "对象存储"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12-03",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12",
+      "resumeGroupLabel": "P12 企业 Harness 研发中台",
+      "projectId": "P12",
+      "type": "project",
+      "difficulty": "压轴",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "P12 项目档案",
+      "title": "P12 四层门禁与 AI 评审：为什么平均分不能覆盖 BLOCK",
+      "question": "P12 的 L1–L4 门禁、S6/S7/S8 和评审实验室是什么关系？AI 评审打了高分能不能直接发布？",
+      "answer": "P12 的门禁不是“整体看起来不错就放行”的评分表，而是分层决策。L1 是硬事实，例如测试/类型检查等确定性命令是否通过、是否存在重复写、越权、密钥泄漏或证据缺失；命中 BLOCK 就终止或进入例外处理。L2 看阈值指标，L3 看与基线的对比，L4 可以包含更综合的评审判断，但它们不能抵消 L1 的硬阻断。\n\n段位和门禁的关系是：S0–S8 是交付过程，S6 负责汇聚 EvalRun、指标、基线和策略并给出 PASS/WARN/BLOCK；S7 是人工发布评审，S8 才执行发布和回滚点。若 S6 已经 BLOCK，需要走设计中的例外门和人工批准，而不是让模型自己解释成通过；S8 还会自动补齐缺失的 S6/S7。\n\n评审实验室里的多角色评审也要诚实表述：它是架构、质量、交付等 persona 的演示型预评审，不是三家真实模型独立盲签。材料里的报告质量约 3.7/5、设计评分约 4.0/5，但 `decision` 为空，说明它只能帮助发现冲突和生成评审材料，不能替代 S7 人工签字。当时还发现过图数据与 spec 不一致、绕过 RunService 唯一写者、幂等键和 decisions 表混用等问题，这正是把评审结论关联回具体 section、边和代码证据的原因。\n\n面试收尾可以说：AI 负责发现问题和降低评审整理成本，确定性门禁负责不可协商的事实，人负责高风险发布决策。",
+      "oralAnswer": "P12 把硬事实、阈值、基线和综合评审分层：L1 命中测试失败、重复写、越权、密钥或证据缺失就 BLOCK，后面的平均分不能抵消。S6 出门禁结论，S7 必须人工评审，S8 才能发布并保留回滚点。评审实验室是多角色 persona 预评审，不是真实独立盲签；即使有 4.0 分，decision 仍为空，不能替代人工签字。",
+      "followUps": [
+        "WARN 和 BLOCK 的边界怎么配置才不会天天误拦？",
+        "如果人工例外批准了 BLOCK，系统要留哪些记录？",
+        "LLM-as-judge 的分数不稳定怎么控制？"
+      ],
+      "rubric": [
+        "L1 硬门禁与 L2/L3/L4 评分分层清楚",
+        "S6、S7、S8 和例外门的顺序正确",
+        "明确 AI 评审是预评审，decision 为空且不能替代人签",
+        "能举出一个真实发现的一致性或幂等问题"
+      ],
+      "tags": [
+        "P12",
+        "质量门禁",
+        "Human-in-the-loop",
+        "多 Agent 评审"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12-04",
+      "group": "backend",
+      "groupLabel": "后端 & 异步管线底座组",
+      "resumeGroup": "proj-P12",
+      "resumeGroupLabel": "P12 企业 Harness 研发中台",
+      "projectId": "P12",
+      "type": "project",
+      "difficulty": "高级",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "P12 项目档案",
+      "title": "P12 对象存储与 Token 账：为什么业务库不存文件二进制",
+      "question": "P12 为什么把 prompt、证据、报告等文件放到 MinIO/S3 或内容寻址目录？Token 成本和资产版本怎么跟一次 run 绑定？",
+      "answer": "这里要区分“控制面事实”和“资产正文”。项目、工作项、段位状态、门禁决策、审批、版本关系和索引需要事务查询，适合放 PostgreSQL；prompt、skill、Golden Set、语料、截图、命令输出、测试报告和导出包等大文件不适合直接作为 bytea 塞进业务表，否则会撑大表、WAL、备份和查询内存。\n\nP12 的存储设计是 S3 兼容对象存储，bucket 例如 `p12-assets`；本地开发不依赖真实 MinIO 时，用同一套 sha256 内容寻址键落到 `.data/objects/`，例如 `sha256/前两位/再两位/完整哈希`，相同内容天然去重。数据库只保存对象键、原始文件名、MIME、大小、哈希、上传者、run/stage 关联和版本号。下游引用资产时使用 id 加 version，而不是可变文件名。\n\nToken/成本账的目标也不是做财务计费系统，而是让一次 run 能回答“用了哪个模型、哪版 prompt/skill、产生多少 token、成本比例和门禁结果如何”。这些记录与 run、stage、资产版本以及外部 trace 关联；演示中接了 Langfuse observation/score，但生产计费、预算拦截和多租户账单仍需要额外实现。\n\n边界是：MinIO/PostgreSQL 的生产 compose 当时没有完整实机验证，不能说已经上云或完成备份；能讲的是存储边界、对象键、元数据模型和本地内容寻址链路。",
+      "oralAnswer": "P12 把数据库当控制面，存状态、索引、版本和审批；把截图、报告、prompt、语料这些大文件放 S3/MinIO，本地用 sha256 内容寻址目录模拟同一套键。业务表只存对象键和元数据，避免二进制撑大 WAL 和备份。Token、模型版本、prompt 版本和成本记录挂到 run 与段位，必要时关联 trace；但它还不是完整计费系统，生产存储编排也不能吹成已验证。",
+      "followUps": [
+        "内容哈希相同但文件名和权限不同，应该存一个对象还是多个？",
+        "对象存储和数据库提交不一致时怎么补偿？",
+        "Token 成本按段位还是按 Agent 调用归集？"
+      ],
+      "rubric": [
+        "控制面元数据与文件正文分离",
+        "内容寻址、去重、id+version 引用讲清楚",
+        "Token 账关联模型、prompt、run/stage 和 trace",
+        "主动说明生产 MinIO/PG 编排和计费能力边界"
+      ],
+      "tags": [
+        "P12",
+        "MinIO",
+        "S3",
+        "Token 成本",
+        "资产版本"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12-05",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12",
+      "resumeGroupLabel": "P12 企业 Harness 研发中台",
+      "projectId": "P12",
+      "type": "project",
+      "difficulty": "高级",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "P12M 制造业方案",
+      "title": "P12 与 P12M 的关系：研发中台如何切到制造业协同",
+      "question": "P12 和 P12M 是同一个系统吗？面试时怎么讲制造业 Agent，才不会把交互原型说成已接 MES/ERP？",
+      "answer": "P12 主线是研发交付中台，解决 Agent 研发过程的段位、门禁、证据、评审、审批和资产版本；P12M 是面向制造业协同的方案验证/交互原型，用来展示同一套“Agent 做认知和编排、确定性系统做执行、关键写操作需确认和审计”的思想如何落到老板、交付、制造、质量、采购、财务六个视角。\n\nP12M 串联的业务叙事包括研发工艺、计划采购、制造质量和交付回款，并呈现 PLM、MES、QMS、ERP 等系统的边界。Agent 可以理解需求、抽取信息、生成方案、汇总异常和提示下一步，但排产计算、库存扣减、工单状态、质量判定和财务过账必须由对应确定性系统按规则和接口执行；写操作要有幂等、权限、审计和人工确认。\n\n当前页面的数据是构造的 mock，系统集成是架构边界和单向同步设计，不是已经接入真实产线或客户。被问“有没有真实客户”时，应直接回答没有，当前价值是业务拆解、交互原型和集成方案；下一步优先接只读接口，例如 MES 工单/报工、QMS 检验记录或 ERP 库存/订单，先做查询、归因和建议，再逐步开放受控写操作。",
+      "oralAnswer": "P12 是研发交付中台，P12M 是它在制造业协同场景的方案原型，不是同一个已上线产品。P12M 用六个角色视角串起研发、采购、制造、质量和回款，但 Agent 只做理解、分析和建议，排产、库存、工单和财务仍由 MES/ERP/QMS 等确定性系统执行。当前是 mock 原型，没有真实产线接入；下一步应先接只读接口，再做带审批和幂等的写操作。",
+      "followUps": [
+        "如果 MES 没有开放 API，只有数据库或 Excel，怎么过渡？",
+        "哪些制造业写操作必须人工确认？",
+        "六视角里先做哪一个 ROI 最高？"
+      ],
+      "rubric": [
+        "区分 P12 研发中台与 P12M 制造业原型",
+        "Agent 认知层和工厂确定性执行层边界清楚",
+        "六视角和 PLM/MES/QMS/ERP 集成只按设计讲",
+        "主动承认 mock、无真实客户和未接产线"
+      ],
+      "tags": [
+        "P12",
+        "P12M",
+        "制造业 Agent",
+        "系统边界"
+      ],
+      "bookTitle": null,
+      "track": "project"
+    },
+    {
+      "id": "X-DISK-P12-06",
+      "group": "delivery",
+      "groupLabel": "交付 & 封装形态组",
+      "resumeGroup": "proj-P12",
+      "resumeGroupLabel": "P12 企业 Harness 研发中台",
+      "projectId": "P12",
+      "type": "project",
+      "difficulty": "中档",
+      "source": "项目",
+      "bookId": null,
+      "bookPage": null,
+      "chapter": "P12 项目档案",
+      "title": "P12 和 Jenkins/GitLab CI 有什么区别",
+      "question": "P12 也跑测试和门禁，它和传统 CI/CD 是什么关系？会不会重复造轮子？",
+      "answer": "不要把 P12 讲成替代 Jenkins 或 GitLab CI。传统 CI/CD 擅长代码提交后的构建、测试、制品、部署流水线和执行器资源调度；P12 更靠近 Agent 研发过程的控制面和证据面：选择 S0–S8 段位、记录 Agent run 和会话、关联需求/方案/评审/测试/审批/发布证据、按策略版本给门禁结论，并把人工签字和资产版本串起来。\n\n实际落地时，P12 的 S6 等段位可以调用 CI 命令、读取测试报告或接收 CI 结果，而不是自己重新实现一套构建集群。它增加的是跨段位状态、Agent 执行轨迹、评审决策、证据索引、策略版本和发布审批；CI 仍然是确定性执行基础设施。\n\n面试时可以用一句话收口：CI 回答“代码能不能构建、测试是否通过”，P12 还回答“这次 Agent 交付改了什么、依据是什么、谁批准、证据在哪、发布后能不能追溯和回滚”。当前 P12 是单机 demo，不能宣称已经替代公司级 CI/CD。",
+      "oralAnswer": "P12 不替代 Jenkins/GitLab CI。CI 负责构建、测试、制品和部署；P12 负责 Agent 研发的段位状态、证据链、门禁策略、评审和人工发布审批。它可以调用 CI 或消费 CI 报告，把结果和 run、资产版本、审批记录关联起来。当前是单机演示，不是公司级发布平台。",
+      "followUps": [
+        "如果 CI 已经有质量门禁，P12 还有必要吗？",
+        "P12 的策略引擎和 CI pipeline as code 怎么同步？",
+        "发布回滚点具体应该包含哪些制品和数据库版本？"
+      ],
+      "rubric": [
+        "明确不替代 CI/CD，而是消费和编排 CI 能力",
+        "说清控制面、证据面与执行基础设施的差异",
+        "能给出 S6 调用测试/读取报告的落地方式",
+        "承认当前单机 demo 边界"
+      ],
+      "tags": [
+        "P12",
+        "CI/CD",
+        "研发效能",
+        "系统定位"
       ],
       "bookTitle": null,
       "track": "project"

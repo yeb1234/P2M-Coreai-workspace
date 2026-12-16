@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   useCalendarStore,
+  useInterviewContextStore,
   usePomodoroStore,
   useScheduleStore,
   useTimeCenterStore,
@@ -54,6 +55,14 @@ function resetStores() {
       linkedTodoId: null,
     },
     sessions: {},
+  });
+  useInterviewContextStore.setState({
+    tab: 'all',
+    activeQuestion: null,
+    activeArticle: null,
+    bookLocation: null,
+    projectGroups: null,
+    planDraft: null,
   });
 }
 
@@ -261,6 +270,33 @@ describe('TimeCenter 页面上下文', () => {
     expect(ctx.promptContext).toContain('早起闹钟');
     expect(ctx.promptContext).toContain('泡茶');
     expect(ctx.promptContext).toContain('Asia/Tokyo');
+  });
+});
+
+describe('Interview AI 计划页上下文', () => {
+  it('把当前薪资、JD 和简历摘要交给面试助手', () => {
+    useUIStore.setState({ activeView: 'interview' });
+    useInterviewContextStore.setState({
+      tab: 'plan',
+      planDraft: {
+        company: '测试公司',
+        role: 'AI Agent 开发',
+        salary: '20-30K',
+        durationMinutes: 45,
+        styles: ['scenario', 'project'],
+        jdExcerpt: '负责 Agent 工具调用、RAG 与评测体系。',
+        resumeExcerpt: '做过 P12 Harness 研发中台与证据链。',
+        hasPlan: false,
+        updatedAt: 1,
+      },
+    });
+
+    const ctx = getAssistantPageContext();
+    expect(ctx.kind).toBe('interview');
+    expect(ctx.promptContext).toContain('AI 面试计划');
+    expect(ctx.promptContext).toContain('20-30K');
+    expect(ctx.promptContext).toContain('Agent 工具调用');
+    expect(ctx.promptContext).toContain('P12 Harness');
   });
 });
 

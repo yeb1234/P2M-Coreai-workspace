@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from typing import Any
 
-from app.services.interview_library import select_plan_bank_references
+from app.services.interview_library import question_count, select_plan_bank_references
 from app.services.llm import (
     build_chat_model,
     call_with_retry,
@@ -483,6 +483,49 @@ def _salary_guidance(salary: str) -> str:
     )
 
 
+def _salary_compact(value: str) -> str:
+    return (
+        re.sub(r"\s+", "", str(value or ""))
+        .replace("–", "-")
+        .replace("—", "-")
+        .replace("～", "~")
+        .replace("至", "-")
+        .lower()
+    )
+
+
+def ensure_requested_salary(jd: str, salary: str) -> str:
+    """防止模型被联网 JD 里的旧薪资（如 10-20K）带偏。
+
+    只修正 JD 开头标题/概览区的第一个薪资区间；正文里的市场资料不动。
+    若模型完全没写薪资，则在标题后补一条明确概览。
+    """
+    text = str(jd or "")
+    requested = _clean_str(salary, 40)
+    if not requested or not text:
+        return text
+    head_limit = min(len(text), 1400)
+    head = text[:head_limit]
+    if _salary_compact(requested) in _salary_compact(head):
+        return text
+
+    range_pattern = re.compile(
+        r"\d+(?:\.\d+)?\s*[-–—~～至]\s*\d+(?:\.\d+)?\s*(?:k|K|千|万)?"
+        r"(?:\s*[·x*×]\s*\d+\s*薪)?"
+    )
+    requested_is_range = bool(re.search(r"\d+\s*[-–—~～至]\s*\d+", requested))
+    match = range_pattern.search(head)
+    if match and requested_is_range:
+        return text[:match.start()] + requested + text[match.end():]
+
+    lines = text.splitlines()
+    insert_at = 1 if lines and lines[0].lstrip().startswith("#") else 0
+    salary_line = f"> 薪资范围：{requested}（以用户填写为准）"
+    if insert_at == 1:
+        return "\n".join([lines[0], "", salary_line, *lines[1:]]).strip()
+    return "\n".join([salary_line, "", text]).strip()
+
+
 def _jd_prompt(company: str, role: str, salary: str, extra: str, sources_block: str) -> str:
     salary_note = _salary_guidance(salary)
     return f"""你是一名务实的招聘技术负责人。先看联网搜索 MCP 检索到的岗位资料，再为下面的招聘需求写一份中文 JD。
@@ -586,7 +629,7 @@ def _plan_prompt(
 </web_search>
 
 <question_bank>
-以下是从候选人自己的面试题库（同一应用内，共 422 题）里按 JD / 简历 / 风格检索出的高匹配题，可优先复用或按岗位场景改写：
+以下是从候选人自己的面试题库（同一应用内，共 {question_count()} 题）里按 JD / 简历 / 风格检索出的高匹配题，可优先复用或按岗位场景改写：
 {bank_block}
 </question_bank>
 
@@ -654,13 +697,14 @@ def generate_jd(
     extra: str = "",
 ) -> dict[str, Any]:
     role = _clean_str(role, 80)
+    salary = _clean_str(salary, 40)
     if len(role) < 2:
         raise InterviewPlanError("请先填写目标岗位名称")
     web_result = search_for_job(company, role, salary)
     prompt = _jd_prompt(
         _clean_str(company, 80),
         role,
-        _clean_str(salary, 40),
+        salary,
         _clean_str(extra, 500),
         format_sources_block(web_result.get("sources") or []),
     )
@@ -675,6 +719,7 @@ def generate_jd(
                 max_attempts=1 if provider == "local" else None,
                 budget_s=100 if provider == "local" else None,
             )
+            jd = ensure_requested_salary(jd, salary)
             return {
                 "jd": jd,
                 "sources": public_sources(web_result.get("sources") or []),

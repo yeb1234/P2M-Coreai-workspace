@@ -97,6 +97,15 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplatePreset[] = [
       '只有用户明确要视频/课程/相关视频时才推荐站内视频，正文写《标题》和时间点；没有就直说，不要拿无关课程凑数。',
   },
   {
+    id: 'interview-plan',
+    name: '面试计划教练',
+    hint: 'JD、简历、时长、题量与导出',
+    content:
+      '当前在 AI 面试计划页。围绕目标岗位/JD、薪资范围、简历解析、面试时长、题量、出题风格、参考答案和 Markdown/HTML 导出给可执行建议。' +
+      '生成的面试答案保持适合口述的长度，结论先行并结合用户真实项目；需要完整题库依据时调用面试题库工具，不要把学习详解整段复制进面试计划。' +
+      '不能声称已经替用户上传文件、点击生成或导出；页面动作未接入时明确提示用户点击对应按钮。',
+  },
+  {
     id: 'note-save',
     name: '保存笔记',
     hint: '把当前笔记存进个人笔记库',
@@ -143,6 +152,14 @@ export const LITE_PROMPT_TEMPLATES: PromptTemplatePreset[] = [
       '当前页面是面试题库。用户问「这题 / 继续 / 展开 / 参考答案」时，默认指页面上已打开的题，不要反问是哪道。' +
       '先给答题骨架，再给 3-5 个关键点和易错点，最后给 1-2 个面试官可能追问的问题；不要直接粘贴整篇参考答案。' +
       '需要同类题时检索题库，问原理或设计取舍时检索知识库。这个版本没有视频库，不要推荐视频。',
+  },
+  {
+    id: 'interview-plan',
+    name: '面试计划教练',
+    hint: 'JD、简历、时长与导出',
+    content:
+      '当前在 AI 面试计划页。围绕 JD、简历、面试时长、题量、风格、参考答案和导出给建议；答案保持可口述长度并结合真实项目。' +
+      '需要题库依据时调用面试检索工具；不要声称已经替用户上传文件或点击生成按钮。这个版本没有视频库，不要推荐视频。',
   },
   {
     id: 'coding-helper',
@@ -258,7 +275,28 @@ const NOTE_SAVE_RE =
 // 也要把面试工具包挂上，否则页面上下文里没有题目就会误判成“没有题库能力”。
 const INTERVIEW_QUESTION_ID_RE = /[A-Za-z]{1,4}-\d+(?:-[A-Za-z0-9]+)*/;
 
-export function detectIntent(input: string, pageKind?: string | null): string | null {
+const INTERVIEW_PLAN_RE =
+  /(?:AI\s*面试计划|面试计划|模拟面试安排|出题计划|生成\s*JD|JD|岗位描述|招聘要求|目标岗位|薪资|月薪|\d+\s*[-–~至]\s*\d+\s*[kK]|简历|面试时长|面试时间|多少分钟|题量|几道题|多少题|出题风格|场景题风格|导出(?:Markdown|HTML|md|html)?)/i;
+
+type DetectIntentContext =
+  | string
+  | null
+  | undefined
+  | { kind?: string | null; promptContext?: string | null };
+
+function detectPageKind(pageContext: DetectIntentContext): string | null {
+  if (typeof pageContext === 'string') return pageContext;
+  return pageContext?.kind ?? null;
+}
+
+function isInterviewPlanTab(pageContext: DetectIntentContext): boolean {
+  return typeof pageContext === 'object'
+    && pageContext !== null
+    && /当前标签：AI 面试计划/.test(pageContext.promptContext || '');
+}
+
+export function detectIntent(input: string, pageContext?: DetectIntentContext): string | null {
+  const pageKind = detectPageKind(pageContext);
   // 先用剥完口语的关键词判断；剥空了（「那个是啥来着」）退回原文
   const keywords = extractIntentKeywords(input);
   const text = keywords || (input || '').trim();
@@ -273,11 +311,18 @@ export function detectIntent(input: string, pageKind?: string | null): string | 
   // 面试题讲解：页面上下文优先。用户在题目页说「这题/继续/展开」，
   // 不该被课程推荐或通用知识问答抢走；但「怎么学」仍归路径规划。
   if (pageKind === 'interview') {
-    if (
+    const asksCurrentQuestion =
       INTERVIEW_QUESTION_ID_RE.test(raw) ||
       /(?:这题|这道题|当前题|本页|这页|题目|题干|题号|同组|按组|题库|刷题|练题|知识库|知识文章|专题文章|查知识|检索知识|原理|版本演进|版本差异|演进路线|设计取舍|参考答案|标准答案|怎么答|答题|讲讲|展开|继续讲|追问|考点|评分点|评分|下一题|再来一题|同类题|相关视频|视频推荐)/.test(raw) ||
-      /^(?:继续|展开|再讲|再讲讲|为什么|怎么说|还有呢|然后呢|这题呢|不会|没思路|给点提示|提示一下)[？?！!。.\s]*$/.test(raw)
-    ) {
+      /^(?:继续|展开|再讲|再讲讲|为什么|怎么说|还有呢|然后呢|这题呢|不会|没思路|给点提示|提示一下)[？?！!。.\s]*$/.test(raw);
+
+    // 正在 AI 计划页且没有明确指向某道题时，JD/简历/时长/导出等请求走计划教练；
+    // 若用户说“这题/题号/参考答案”，仍优先回到单题讲解与题库工具。
+    if (!asksCurrentQuestion && (isInterviewPlanTab(pageContext) || INTERVIEW_PLAN_RE.test(raw))) {
+      return 'interview-plan';
+    }
+
+    if (asksCurrentQuestion) {
       return 'interview-question';
     }
   }

@@ -47,6 +47,7 @@ import {
   normalizePlanStyles,
 } from '../../lib/interviewPlanExport';
 import { userScopedStorage } from '../../lib/userScopedStorage';
+import { useInterviewContextStore } from '../../stores/interviewContextStore';
 import './InterviewPlanTab.css';
 
 const STORAGE_KEY = 'p2.interview.plan.v1';
@@ -158,6 +159,22 @@ export const InterviewPlanTab: React.FC = () => {
     () => estimatePlanQuestionCount(durationMinutes, styles),
     [durationMinutes, styles],
   );
+  const setPlanDraftContext = useInterviewContextStore((state) => state.setPlanDraft);
+
+  useEffect(() => {
+    setPlanDraftContext({
+      company: company.trim(),
+      role: role.trim(),
+      salary: salary.trim(),
+      durationMinutes,
+      styles: normalizePlanStyles(styles),
+      jdExcerpt: jd.trim().slice(0, 1800),
+      resumeExcerpt: resume.trim().slice(0, 1800),
+      hasPlan: Boolean(plan),
+      updatedAt: Date.now(),
+    });
+    return () => setPlanDraftContext(null);
+  }, [company, role, salary, durationMinutes, styles, jd, resume, plan, setPlanDraftContext]);
 
   useEffect(() => {
     try {

@@ -48,6 +48,13 @@ def test_interview_question_has_bank_tools():
     assert "get_video_summary" in names
 
 
+def test_interview_plan_uses_same_bank_tools_and_only_explicit_videos():
+    assert need("interview-plan", "帮我按 20-30K 生成面试计划") is False
+    assert need("interview-plan", "推荐相关视频") is True
+    names = {tool.name for tool in _tools_for_intent("interview-plan")}
+    assert {"get_interview_question", "search_interview_questions", "search_interview_knowledge"} <= names
+
+
 def test_knowledge_qa_only_when_asking_for_video():
     # 纯知识问题：模型直接回答就行，硬塞片段会让人以为答非所问
     assert need("knowledge-qa", "什么是GC算法") is False

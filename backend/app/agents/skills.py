@@ -121,9 +121,9 @@ SKILLS: tuple[SkillSpec, ...] = (
     ),
     SkillSpec(
         name="interview-coach",
-        version="1.0.0",
-        description="站在面试题库页上讲解当前题目、检索同类题与知识库，并按需推荐站内视频。",
-        intents=("interview-question",),
+        version="1.1.0",
+        description="站在面试题库、模拟面试和 AI 面试计划页上讲解题目、检索题库/知识库，并辅助 JD、简历与面试安排；按需推荐站内视频。",
+        intents=("interview-question", "interview-plan"),
         tools=(
             "get_interview_question",
             "search_interview_questions",
@@ -201,9 +201,9 @@ LITE_SKILLS: tuple[SkillSpec, ...] = (
     ),
     SkillSpec(
         name="lite-interview-coach",
-        version="1.0.0",
-        description="讲解当前面试题、检索同类题与知识库，不推荐站内视频。",
-        intents=("interview-question",),
+        version="1.1.0",
+        description="讲解当前面试题、检索同类题与知识库，并辅助面试计划/JD/简历问题，不推荐站内视频。",
+        intents=("interview-question", "interview-plan"),
         tools=(
             "get_interview_question",
             "search_interview_questions",

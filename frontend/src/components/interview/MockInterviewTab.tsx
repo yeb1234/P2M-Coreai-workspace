@@ -352,7 +352,8 @@ export const MockInterviewTab: React.FC<MockInterviewTabProps> = ({
       let reference = answerCacheRef.current.get(selected.id);
       if (reference === undefined) {
         const detail = await fetchInterviewQuestionDetail(selected.id);
-        reference = detail.answer;
+        // 模拟面试评分优先使用短口述版；长学习详解仍保留在题库抽屉里。
+        reference = detail.oralAnswer || detail.answer;
         answerCacheRef.current.set(selected.id, reference);
       }
       const data = await evaluateInterviewAnswer({

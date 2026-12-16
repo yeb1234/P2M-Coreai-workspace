@@ -211,7 +211,7 @@ class AgentContext:
 # intent 为空时也走内容判断（而不是无脑给），避免再出现"答 Python 推前端"。
 _COURSE_INTENT = "course-recommend"
 _QUESTION_ANSWER_INTENT = "question-answer"
-_INTERVIEW_INTENT = "interview-question"
+_INTERVIEW_INTENTS = {"interview-question", "interview-plan"}
 
 # 「我要找某个视频/课程」的信号词。宁可窄一点：漏给卡片只是少个便利，
 # 错给卡片会让用户怀疑整个检索是坏的。
@@ -231,7 +231,7 @@ def _needs_video_references(intent: str | None, message: str = "") -> bool:
         return True
     # 面试题讲解默认不推视频；只有用户明确要视频/课程，或在题目详情里点
     # “推荐相关视频”时才生成引用卡片，避免每道题都挂一堆不相关课程。
-    if intent == _INTERVIEW_INTENT:
+    if intent in _INTERVIEW_INTENTS:
         return bool(_VIDEO_SEEKING_RE.search(message or ""))
     if intent == "knowledge-qa":
         return bool(_VIDEO_SEEKING_RE.search(message or ""))
@@ -553,10 +553,10 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "「如果你想更系统地看，我可以按这个方向给你推荐站内相关视频。」"
         )
 
-    if ctx.intent == _INTERVIEW_INTENT:
+    if ctx.intent in _INTERVIEW_INTENTS:
         parts.append(
-            "## 本轮意图：面试题讲解（当前页面是面试题库）\n"
-            "先读「当前页面上下文」里的当前标签、题号、题干、评分点和追问。\n"
+            "## 本轮意图：面试教练（当前页面是面试模块）\n"
+            "先读「当前页面上下文」里的当前标签、题号、题干、题干指代说明、项目背景、面试口述版、学习详解、评分点和追问。\n"
             "- 用户说「这题 / 继续 / 展开 / 再讲讲 / 标准答案」时，默认指当前题号，"
             "不要反问是哪一道；先给答题骨架，再展开关键点和易错点。\n"
             "- 页面上下文只有题目开头，需要完整参考答案时调用 get_interview_question；"
@@ -571,9 +571,18 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "- 当前标签对应的功能：题库/项目题 → 题目讲解与同类题；模拟面试 → 按评分点"
             "给追问和追问方向；知识库 → 先检索专题；原书 → 引用书页。"
             "用户问「这个页面还能做什么」时，只按当前标签回答，不要编造不存在的页面功能。\n"
-            "- 不要直接粘贴整篇参考答案；先给结论/骨架，再给 3-5 个关键点，"
-            "最后给 1-2 个面试官可能追问的问题。"
+            "- 不要直接粘贴整篇学习详解；模拟面试和计划答案先给结论/骨架，再给 3-5 个可口述关键点，"
+            "最后给 1-2 个面试官可能追问的问题。用户明确在看书/知识库或要求详细展开时，才使用更长的学习详解。"
         )
+        if ctx.intent == "interview-plan":
+            parts.append(
+                "## 面试计划页专项规则\n"
+                "- 本轮重点是 JD/薪资、简历、面试时长、题量、出题风格、参考答案和 Markdown/HTML 导出，不是单题评分。\n"
+                "- 薪资区间以用户最新输入为准；若页面上下文仍显示旧值，提示旧表单可能未刷新，并建议重新生成 JD，不要把旧 JD 当成新薪资结果。\n"
+                "- 简历上传、文件解析、生成 JD、生成计划和导出都是前端动作；没有真实工具回执时，不要声称已经上传、生成或导出，只能给出操作步骤或可复制文本。\n"
+                "- 计划参考答案保持 80-180 字左右的口述长度；需要完整依据时调用 get_interview_question，并优先使用 oralAnswer。\n"
+                "- 题库检索可用于保证题目来自用户真实题库；检索为空时，明确说明是模型按 JD 生成，不冒充题库原题。\n"
+            )
 
     if ctx.system_prompt_extra.strip():
         parts.append(f"## 用户自定义要求\n{ctx.system_prompt_extra.strip()}")

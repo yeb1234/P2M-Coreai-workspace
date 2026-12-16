@@ -103,6 +103,11 @@ def test_intent_policy_is_not_all_tools():
         "get_video_summary",
     }
 
+    interview_plan = build_governed_toolset("interview-plan")
+    assert "get_interview_question" in interview_plan.tool_names
+    assert "search_interview_questions" in interview_plan.tool_names
+    assert "search_interview_knowledge" in interview_plan.tool_names
+
 
 def test_unknown_intent_falls_back_to_conservative_search():
     toolset = build_governed_toolset(None)
@@ -154,6 +159,7 @@ def test_all_known_intents_are_bound_exactly_once():
         "task-planning",
         "note-save",
         "interview-question",
+        "interview-plan",
     }
     bound = [intent for skill in SKILLS for intent in skill.intents]
     assert set(bound) == known

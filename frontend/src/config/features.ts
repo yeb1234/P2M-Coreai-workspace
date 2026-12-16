@@ -23,7 +23,11 @@ export const FEATURES: FeatureFlags = {
   chatVideoReferences: !IS_LITE,
 };
 
-/** 相关视频卡片只属于「问题解答」和明确要视频的「面试题讲解」。 */
+/** 相关视频卡片只属于「问题解答」和明确要视频的面试场景。 */
 export function canShowChatVideoReferences(intent?: string | null): boolean {
-  return FEATURES.chatVideoReferences && (intent === 'question-answer' || intent === 'interview-question');
+  return FEATURES.chatVideoReferences && (
+    intent === 'question-answer'
+    || intent === 'interview-question'
+    || intent === 'interview-plan'
+  );
 }

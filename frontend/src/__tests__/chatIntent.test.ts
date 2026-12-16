@@ -70,5 +70,20 @@ describe('聊天意图识别', () => {
     // 非面试页上同样的「继续」不能误判
     expect(detectIntent('继续', 'video')).toBeNull();
   });
+
+  it('AI 面试计划页的 JD、薪资、简历和导出请求走独立计划意图', () => {
+    const planContext = {
+      kind: 'interview',
+      promptContext: '当前页面：面试题库\n当前标签：AI 面试计划',
+    };
+    expect(detectIntent('我填 20-30K，重新生成 JD', planContext)).toBe('interview-plan');
+    expect(detectIntent('上传 PDF 简历后按 45 分钟出题', planContext)).toBe('interview-plan');
+    expect(detectIntent('把面试计划导出成 HTML', planContext)).toBe('interview-plan');
+    expect(detectIntent('这题怎么答', planContext)).toBe('interview-question');
+  });
+
+  it('面试计划意图也有对应提示词模板', () => {
+    expect(DEFAULT_PROMPT_TEMPLATES.some((template) => template.id === 'interview-plan')).toBe(true);
+  });
 });
 
