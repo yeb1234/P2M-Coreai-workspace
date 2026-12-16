@@ -1,6 +1,6 @@
 # P2 面试 Agent：AI 模拟面试计划功能交付报告
 
-> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十二节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖）
+> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十三节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖）
 
 - 日期：2026-12-16
 - 仓库：`C:\SiteYeb`
@@ -213,3 +213,35 @@
 
 - 右侧「灵境小助手」展开后主内容区变窄时，共享 `PageTitle` 把标题与副标题压成左侧一列竖排单字，操作区横占一行。已调整 `PageTitle.tsx` 与全局样式：标题区在 `>=640px` 保留 `flex: 1 1 320px` 最小可读宽度、操作区允许整体换行且 `max-width:100%`；`InterviewPage.css` 的 `.iv-title-actions` 同步允许收缩换行。实测 1706×1090、右侧助手展开时标题横向两行可读，操作按钮换到下一行。
 - 产品版本升到 `7.3.1`，重新构建后的构建戳同步更新。
+
+## 十三、超时收敛、生成日志与历史记录（2026-12-16 晚，v7.4.0）
+
+背景：流式修复后真实生成已成功，但测试阶段放大的超时仍偏高、生成过程只有容器 stdout 可查、生成过的计划和 JD 无法再次查看/复用/删除。本轮把三项一起补齐。
+
+### 13.1 超时收敛回正常
+
+- `services/interview_plan.py`：本地计划单次 `LOCAL_PLAN_TIMEOUT_S=900s`、总预算 `LOCAL_PLAN_BUDGET_S=930s`；本地 JD `LOCAL_JD_TIMEOUT_S=600s`、总预算 `LOCAL_JD_BUDGET_S=630s`（依据：120 分钟 / 20 题实测 304.1s，保留约 3 倍余量）。
+- `services/interview_plan_jobs.py`：`INTERVIEW_JOB_TIMEOUT_SECONDS=20*60`（1200s），覆盖单次 930s 预算 + 检索/入库余量。重试仍是失败后重新入队，每次 RQ job 尝试各有 20 分钟 timeout，最多 2 次尝试；不再是一个 job 包住两次尝试。
+
+### 13.2 持久化生成日志
+
+- 新表 `interview_plan_job_logs`（ORM `InterviewPlanJobLog`，迁移 `d4e5f6a7b8c9`）：`id`、`job_id`、`user_id`、`level`、`event`、`message`、`detail(JSONB)`、`created_at`；索引 `(job_id, created_at)`、`(user_id, created_at)`，外键 CASCADE。
+- 服务层 `_append_job_log` 双写：标准 JSON logger（`extra_fields` 带 `job_id/user_id/event/detail`）+ 数据库；日志写失败只降级为标准日志，不打断生成。
+- 埋点事件：`submitted`、`enqueued`、`enqueue_failed`、`started`、`stage`、`first_output`、`retry`、`done`、`failed`、`recovered`。失败日志记录 `attempts/error/quotaRefunded`；二次 `_fail_job_and_refund` 不重复写 failed 日志；恢复/对账循环中的日志先收集、事务关闭后再写，避免嵌套事务。日志只记状态与错误摘要，不记 JD/简历正文。
+
+### 13.3 历史记录与管理
+
+- 后端：`list_jobs_for_user`（分页、可按 `kind/status` 筛选、按创建时间倒序）、`list_job_logs_for_user`、`delete_job_for_user`、`job_history_item`（列表不含 result/payload，单任务详情返回 payload 供复用）。新增 `GET /api/interview/plan/jobs`、`GET /api/interview/plan/jobs/{job_id}/logs`、`DELETE /api/interview/plan/jobs/{job_id}`；所有接口强制 `user_id` 过滤，跨用户 404；`queued/running` 任务删除返回 409，已结束任务删除同步删日志。
+- 前端：`InterviewPlanTab.tsx` 配置区下方新增「生成历史」面板：类型切换（全部/面试计划/JD 生成）、状态下拉（全部/生成中/排队中/已完成/失败/已取消）、刷新、每页 8 条 + 加载更多；行内「查看结果 / 复用参数 / 日志 / 删除」，删除为行内二次确认且生成中禁用删除；日志展开后读取，生成中任务每 3 秒轮询并在终态自动停；异步请求带 token 归属校验防止旧响应覆盖新界面；提交成功与任务进入终态自动刷新历史。
+
+### 13.4 验证与部署
+
+| 项 | 结果 |
+| --- | --- |
+| 后端全量 pytest（隔离库） | **185 passed，2 skipped**（`test_interview_plan_jobs.py` 扩展成功路径日志事件序列、重试/最终失败日志、历史列表/筛选/分页/日志/删除/用户隔离路由测试） |
+| 前端全量 Vitest / 构建 | **60 文件 / 457 用例通过**（`interviewPlanQueue.test.tsx` 新增筛选+日志+删除、查看结果+复用参数 2 项）；`npm run build` 通过 |
+| 数据库迁移 | 生产库 `alembic current = d4e5f6a7b8c9 (head)`，`interview_plan_job_logs` 表/索引/外键存在 |
+| 部署 | `backend` / `worker` / `interview-worker` 重建，容器内核对 `INTERVIEW_JOB_TIMEOUT_SECONDS=1200`、`LOCAL_PLAN_TIMEOUT_S=900`、`LOCAL_PLAN_BUDGET_S=930` |
+| 产品版本 | `frontend/package.json` / `package-lock.json` 升到 `7.4.0` |
+
+> 旧任务在日志表上线前创建，没有历史日志记录，日志面板显示「这个任务暂时没有日志记录」；v7.4.0 之后新建的任务才有完整事件链。超时参数总览见 `docs/config-tuning-playbook.md`，三套后台机制与日志表说明见 `docs/background-tasks.md`。

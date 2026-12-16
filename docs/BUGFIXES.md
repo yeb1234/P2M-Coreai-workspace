@@ -116,9 +116,12 @@
 
 ### 2026-12-16
 
+- **[P1] 面试计划生成过程与历史结果不可追溯** —— 生成中/失败只有容器 stdout，页面刷新后旧计划和 JD 无法找回，也无法复用参数或删除。
+  修法：新增 `interview_plan_jobs` 事件日志表 `interview_plan_job_logs`（迁移 `d4e5f6a7b8c9`，按 `job_id/user_id` 索引），双写标准 JSON 日志与 DB（`submitted/enqueued/started/stage/first_output/retry/done/failed/recovered`，写失败只降级）；新增 `GET /api/interview/plan/jobs` 历史分页、`GET /.../{id}/logs`、`DELETE /.../{id}`（进行中 409、跨用户 404，删除同步清日志）；前端新增「生成历史」面板支持查看结果/复用参数/日志/删除；超时收敛为计划 900s / JD 600s / 队列 20 分钟。`7.4.0`
+
 - **[P1] 120 分钟面试计划放大超时后仍约 300 秒报 `502 - fetch failed`，且生成时看不到输出** —— 本地 Strata 模型下，即便把 P2 超时调到 900s，120 分钟 / 20 题仍在约 300s 失败。
   根因有两层：① Strata 网关的 Node/undici 非流式 fetch 约 300s 超时，引擎约 301s 仅生成 ~4777 tokens 即被取消；② LangChain 1.8.10 的 `ChatOpenAI` 在构造时显式传了 `streaming=False`，`BaseChatModel._streaming_disabled` 会让 `model.stream()` 静默退化回非流式 `invoke()`，所以请求仍未走流式，依旧被网关掐断。
-  修法：`_invoke_plan` / `_invoke_jd` 对本地通道显式传 `streaming=provider == "local"`，`_local_stream_text` 用 `model.stream()` 收增量；新增 `interview_plan_jobs.progress_text`（迁移 `c3d4e5f6a7b8`）按 1.5s / 240 字符落库由前端轮询预览；计划本地超时 1800s / 预算 1830s、JD 1200s / 1230s、队列 job timeout 40 分钟。真实 120 分钟 / 20 题 304.1s 完成，4.9s 见首段增量，跨过 300s 无 502。`c657dc0`
+  修法：`_invoke_plan` / `_invoke_jd` 对本地通道显式传 `streaming=provider == "local"`，`_local_stream_text` 用 `model.stream()` 收增量；新增 `interview_plan_jobs.progress_text`（迁移 `c3d4e5f6a7b8`）按 1.5s / 240 字符落库由前端轮询预览；计划本地超时 1800s / 预算 1830s、JD 1200s / 1230s、队列 job timeout 40 分钟。真实 120 分钟 / 20 题 304.1s 完成，4.9s 见首段增量，跨过 300s 无 502。`c657dc0`（超时随后在 v7.4.0 收敛为计划 900s / JD 600s / 队列 20 分钟，见 `CHANGELOG.md` 与 `docs/2026-12-16-interview-plan-ai.md` 第十三节）
 
 - **[P1] 120 分钟模拟面试计划在本地模型下必超时** —— 页面报 `面试计划生成服务暂时不可用：local: Request timed out.`，20 题（约 120 分钟）在本地 Qwen4 下生成到一半被掐断。
   根因：本地通道默认 `timeout_s=180`、业务侧 `timeout_s=220`、`max_tokens=3400` 对 20 题长 JSON 输出不够，且重试总耗时没有预算概念。

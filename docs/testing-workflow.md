@@ -10,9 +10,9 @@
 |---|---|---|---|
 | 前端单元/组件 | `frontend/src/__tests__/` | **59** 个 `.test.ts` / `.test.tsx` | Vitest + jsdom；覆盖 store、工具函数、关键组件与页面交互 |
 | 前端契约回归 | `frontend/tests/contracts/` | **1** 个 `.test.ts` | Vitest，`vitest.config.ts` 的 `include` 同时覆盖 `src/**/*.test.ts(x)` 与 `tests/contracts/**/*.test.ts` |
-| 前端合计 | `src/__tests__` + `tests/contracts` | **60 个文件 / 455 个用例** | 2026-12-16 `npx vitest run` 全通过，含 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复/流式预览）与 `interviewScheduleTab.test.tsx`（面试安排/复盘 3 例） |
+| 前端合计 | `src/__tests__` + `tests/contracts` | **60 个文件 / 457 个用例** | 2026-12-16 `npx vitest run` 全通过（v7.4.0），含 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复/流式预览/历史/日志/删除/复用）与 `interviewScheduleTab.test.tsx`（面试安排/复盘 3 例） |
 | 前端 E2E | `frontend/tests/e2e/` | **4 个 spec 文件**（`ai-job-batch-preview` / `layout` / `playlist-resize` / `real-backend-smoke`） | Playwright，3 个 Chromium 项目；2026-12-16 本轮未重跑，历史结果见 `docs/demo/evaluation.md` |
-| 后端单元/路由 | `backend/tests/` | **31** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）全量 **184 passed，2 skipped** |
+| 后端单元/路由 | `backend/tests/` | **31** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）全量 **185 passed，2 skipped**（v7.4.0） |
 | 后端在线校验脚本 | `backend/scripts/verify_fixes.py` | 1 个 | 起容器后用 `urllib` 打本机 API 的针对性校验脚本，**不是** pytest 套件 |
 | 手动多账号脚本 | `backend/scripts/test_multi_user.py` | 1 个 | 手动脚本，不在自动测试链路里 |
 
@@ -96,7 +96,7 @@ npm run test:watch
 - **框架**：Vitest + jsdom + `@testing-library/react`
 - **覆盖范围**：工具函数、store 逻辑、组件渲染
 - **策略**：核心工具函数必须覆盖，UI 组件以关键交互为主
-- **盘点**：`src/__tests__/` 59 个文件 + `tests/contracts/` 1 个，合计 60 个文件、455 个用例（2026-12-16 口径）；口径与清单见第 0 节
+- **盘点**：`src/__tests__/` 59 个文件 + `tests/contracts/` 1 个，合计 60 个文件、457 个用例（2026-12-16 v7.4.0 口径）；口径与清单见第 0 节
 
 ### 3.2 E2E 测试（Playwright）
 
@@ -120,7 +120,7 @@ python -m pytest tests -q
 # Windows 本机：backend\.venv311\Scripts\python.exe -m pytest tests -q
 ```
 
-- **现状（2026-12-16）**：31 个 `test_*.py`，全量 **184 passed，2 skipped**。推荐用隔离测试库与 Redis DB，避免碰生产库：
+- **现状（2026-12-16）**：31 个 `test_*.py`，全量 **185 passed，2 skipped**（v7.4.0）。推荐用隔离测试库与 Redis DB，避免碰生产库：
   ```powershell
   # Windows PowerShell（仓库 backend 目录）
   $env:DATABASE_URL='postgresql+psycopg://p2user:p2user@127.0.0.1:12502/p2learning_test'

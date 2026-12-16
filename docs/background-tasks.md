@@ -6,14 +6,14 @@
 
 | | AI 转写队列 | 通用后台任务 | 面试计划 / JD 队列 |
 |---|---|---|---|
-| 数据表 | `ai_jobs` | `background_tasks` | `interview_plan_jobs` |
+| 数据表 | `ai_jobs` | `background_tasks` | `interview_plan_jobs` + `interview_plan_job_logs`（任务事件日志） |
 | RQ 队列 | `ai_jobs` | `background` | `p2:queue:interview_plan`（`interview_plan`） |
 | 触发 | 前端任务中心 / 批量转写 | 转写完成后自动投递、定时扫描兜底、管理接口手动触发 | 面试计划页点击「AI 生成 JD」/「生成模拟面试计划」 |
 | 状态机 | `queued / running / cancelling / completed / failed / cancelled` | `queued / running / done / failed` | `queued / running / done / failed / cancelled`，另有 `stage`：`queued / starting / web_search / bank / generating / retry_wait / done / failed` |
-| 重试 / 超时 | 见 `services/ai_jobs.py`（转写 4h） | `MAX_ATTEMPTS=3`、`TASK_TIMEOUT_SECONDS=1800` | `INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=40*60` |
+| 重试 / 超时 | 见 `services/ai_jobs.py`（转写 4h） | `MAX_ATTEMPTS=3`、`TASK_TIMEOUT_SECONDS=1800` | `INTERVIEW_JOB_MAX_ATTEMPTS=2`、`INTERVIEW_JOB_TIMEOUT_SECONDS=20*60`（单次本地计划 900s / 预算 930s，JD 600s / 630s） |
 | 状态恢复 | worker 启动 `requeue_interrupted_ai_jobs` + 列表接口 `reconcile_stuck_ai_jobs` | worker 启动 `requeue_stale_tasks` + 运行期 `reconcile_background_tasks` | `interview-worker` 启动 `requeue_stale_interview_jobs` + 每 20s `reconcile_interview_plan_jobs` |
 | 用户隔离 | 按任务所属用户 / 管理员列表 | 全局 `(kind,target_id)` 去重，无独立用户字段 | 强制 `user_id` 过滤；同 `user_id + kind` 仅一个活跃任务（部分唯一索引） |
-| 前端入口 | 前端 AI 任务中心（`useAiJobCenter` / `VideoAiJobCenter`），轮询 `GET /api/ai-jobs`（管理员） | 无独立任务中心；进度经 `/api/admin/embeddings/*`、`/api/admin/thumbnails/*` 查看 | 面试页「AI 面试计划」：提交拿 `job_id`，2s 轮询 `GET /api/interview/plan/jobs/{id}`，刷新按 `/jobs/latest` 恢复 |
+| 前端入口 | 前端 AI 任务中心（`useAiJobCenter` / `VideoAiJobCenter`），轮询 `GET /api/ai-jobs`（管理员） | 无独立任务中心；进度经 `/api/admin/embeddings/*`、`/api/admin/thumbnails/*` 查看 | 面试页「AI 面试计划」：提交拿 `job_id`，2s 轮询 `GET /api/interview/plan/jobs/{id}`，刷新按 `/jobs/latest` 恢复；「生成历史」可筛选、查看结果、复用参数、展开生成日志与二次确认删除 |
 
 依据：`backend/app/services/rq_client.py`、`routers/interview.py`、`services/interview_plan_jobs.py`、`services/background_tasks.py`、`frontend/src/components/interview/InterviewPlanTab.tsx`、`hooks/useAiJobCenter.ts`。
 
@@ -44,6 +44,8 @@
 - 提交：`services/interview_plan_jobs.submit_interview_job(db, user, kind, payload)` 先查该用户同 kind 的 `queued/running` 活跃任务；命中直接返回 `(job, deduped=True)` 且不扣额度。否则扣 `ai_daily` 配额、写 `interview_plan_jobs`，再由 `_push_interview_job` 以 `rq_job_id = ivplan-{job_id}-{rand}` 入队；唯一索引冲突时退回额度并返回已有任务。
 - 执行：`run_interview_plan_job(job_id)` 用 `UPDATE ... WHERE status='queued'` 原子抢单（`attempts+1`、`running/starting`），调用 `generate_plan` / `generate_jd`，通过 `progress` 回调把 `web_search → bank/generating` 写入 `stage`；本地流式生成时 `on_delta` 按 1.5s / 240 字符节流把累计输出尾部（最多 24000 字符）写入 `progress_text`，`job_to_dict` 返回 `progressText` 供前端显示实时输出；成功写 `result` 与 `done`，完成/失败/重试时清空 `progress_text`。
 - 失败：`attempts < 2` 时回 `queued/retry_wait` 并重投；最终失败调 `_fail_job_and_refund`，用 `quota_refunded` 保证只退一次 `ai_daily` 配额（`quota.refund_ai_daily_quota(user_id)`）。
+- 任务事件日志：`interview_plan_job_logs`（迁移 `d4e5f6a7b8c9`）按 `job_id + user_id` 记录 `submitted / enqueued / enqueue_failed / started / stage / first_output / retry / done / failed / recovered`，同时写标准 JSON 日志（`extra_fields` 带 `job_id/user_id/event`）；日志落库失败只降级为标准日志，不阻断生成。日志只存状态与错误摘要，不存 JD / 简历正文。
+- 历史与删除：`GET /api/interview/plan/jobs` 分页返回当前用户的轻量历史项（不含 result 正文），`GET /api/interview/plan/jobs/{id}/logs` 按时间正序返回日志，`DELETE /api/interview/plan/jobs/{id}` 仅允许删除已结束任务并同步清理日志；`queued/running` 任务删除返回 409，跨用户一律 404。
 - 状态源是 DB 表，Redis 只是管道；任务重入依赖原子更新而非进程内锁，可安全重放。
 
 ## 四、后台任务状态机
@@ -74,7 +76,10 @@
 | POST | `/api/interview/plan/generate` | 提交模拟面试计划生成任务，返回 `202` + job（额度不足 429） | `routers/interview.py` |
 | POST | `/api/interview/plan/jd` | 提交 AI 生成 JD 任务，返回 `202` + job | `routers/interview.py` |
 | GET | `/api/interview/plan/jobs/latest?kind=plan\|jd` | 当前用户该类型最新任务（刷新恢复用，按用户隔离） | `routers/interview.py` |
-| GET | `/api/interview/plan/jobs/{job_id}` | 当前用户单个任务详情；非本人 404 | `routers/interview.py` |
+| GET | `/api/interview/plan/jobs?kind=&status=&limit=&offset=` | 当前用户历史生成记录（分页，按创建时间倒序，可按类型/状态筛选） | `routers/interview.py` |
+| GET | `/api/interview/plan/jobs/{job_id}/logs` | 当前用户单个任务的事件日志（按时间正序）；非本人 404 | `routers/interview.py` |
+| GET | `/api/interview/plan/jobs/{job_id}` | 当前用户单个任务详情（含 `payload`，供历史复用参数）；非本人 404 | `routers/interview.py` |
+| DELETE | `/api/interview/plan/jobs/{job_id}` | 删除已结束任务并清理日志；进行中 409，非本人 404 | `routers/interview.py` |
 | GET | `/api/admin/embeddings/status` | 语义块索引进度：有字幕、已索引、缺口、向量覆盖率 | `routers/admin.py` |
 | POST | `/api/admin/embeddings/scan?limit=50` | 手动触发一次缺失扫描 | `routers/admin.py` |
 | POST | `/api/admin/embeddings/reindex/{video_id}` | 重建单个视频索引（force 默认 true） | `routers/admin.py` |

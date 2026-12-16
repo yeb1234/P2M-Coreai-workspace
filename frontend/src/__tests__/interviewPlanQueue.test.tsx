@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { InterviewPlanTab } from '../components/interview/InterviewPlanTab';
 import * as interviewApi from '../lib/interviewApi';
 import type { InterviewPlan, GeneratedInterviewJD } from '../data/interview/types';
@@ -12,6 +12,9 @@ vi.mock('../lib/interviewApi', async (importOriginal) => {
     submitInterviewJDJob: vi.fn(),
     fetchInterviewPlanJob: vi.fn(),
     fetchLatestInterviewPlanJob: vi.fn(),
+    fetchInterviewPlanHistory: vi.fn(),
+    fetchInterviewPlanJobLogs: vi.fn(),
+    deleteInterviewPlanJob: vi.fn(),
   };
 });
 
@@ -104,6 +107,35 @@ const mockedSubmitPlan = vi.mocked(interviewApi.submitInterviewPlanJob);
 const mockedSubmitJd = vi.mocked(interviewApi.submitInterviewJDJob);
 const mockedFetchJob = vi.mocked(interviewApi.fetchInterviewPlanJob);
 const mockedLatest = vi.mocked(interviewApi.fetchLatestInterviewPlanJob);
+const mockedHistory = vi.mocked(interviewApi.fetchInterviewPlanHistory);
+const mockedJobLogs = vi.mocked(interviewApi.fetchInterviewPlanJobLogs);
+const mockedDeleteJob = vi.mocked(interviewApi.deleteInterviewPlanJob);
+
+const emptyHistory = { items: [], total: 0, limit: 8, offset: 0 };
+
+function makeHistoryItem(
+  overrides: Partial<interviewApi.InterviewPlanHistoryItem> = {},
+): interviewApi.InterviewPlanHistoryItem {
+  return {
+    id: 'job-plan-12345678',
+    kind: 'plan',
+    status: 'done',
+    stage: 'done',
+    error: '',
+    attempts: 1,
+    createdAt: '2026-12-16T12:00:00+08:00',
+    startedAt: '2026-12-16T12:00:01+08:00',
+    finishedAt: '2026-12-16T12:05:00+08:00',
+    company: '示例公司',
+    role: 'AI Agent 开发工程师',
+    salary: '20-30K',
+    durationMinutes: 120,
+    questionCount: 1,
+    title: '队列恢复测试计划',
+    hasResult: true,
+    ...overrides,
+  };
+}
 
 describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () => {
   beforeEach(() => {
@@ -112,8 +144,14 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     mockedSubmitJd.mockReset();
     mockedFetchJob.mockReset();
     mockedLatest.mockReset();
+    mockedHistory.mockReset();
+    mockedJobLogs.mockReset();
+    mockedDeleteJob.mockReset();
     localStorage.clear();
     mockedLatest.mockImplementation(async () => ({ job: null }) as never);
+    mockedHistory.mockResolvedValue(emptyHistory);
+    mockedJobLogs.mockResolvedValue({ jobId: '', items: [] });
+    mockedDeleteJob.mockResolvedValue({ ok: true, deletedId: '' });
   });
 
   afterEach(() => {
@@ -328,5 +366,174 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     expect(jdBox.value).toBe(jdResult.jd);
     expect(screen.getByText(/JD 已生成/)).toBeTruthy();
     expect(mockedSubmitJd).not.toHaveBeenCalled();
+  });
+
+  it('历史记录支持筛选、展开生成日志，并可确认删除已结束任务', async () => {
+    const history = [
+      makeHistoryItem({
+        id: 'job-history-1',
+        title: '历史计划 A',
+        company: '历史公司',
+      }),
+      makeHistoryItem({
+        id: 'job-history-2',
+        kind: 'jd',
+        status: 'failed',
+        stage: 'failed',
+        title: '',
+        company: '失败公司',
+        role: '后端工程师',
+        durationMinutes: null,
+        questionCount: 0,
+        hasResult: false,
+        error: 'local: Request timed out.',
+        attempts: 2,
+      }),
+      makeHistoryItem({
+        id: 'job-history-3',
+        status: 'running',
+        stage: 'generating',
+        title: '生成中的计划',
+        hasResult: false,
+        attempts: 1,
+      }),
+    ];
+    mockedHistory.mockResolvedValue({ items: history, total: 3, limit: 8, offset: 0 });
+    mockedJobLogs.mockResolvedValue({
+      jobId: 'job-history-1',
+      items: [
+        {
+          id: 1,
+          jobId: 'job-history-1',
+          level: 'info',
+          event: 'submitted',
+          eventLabel: '提交任务',
+          message: '已提交易试计划',
+          detail: null,
+          createdAt: '2026-12-16T12:00:00+08:00',
+        },
+        {
+          id: 2,
+          jobId: 'job-history-1',
+          level: 'info',
+          event: 'done',
+          eventLabel: '生成完成',
+          message: '生成完成：历史计划 A（共 1 题）',
+          detail: null,
+          createdAt: '2026-12-16T12:05:00+08:00',
+        },
+      ],
+    });
+    mockedDeleteJob.mockResolvedValue({ ok: true, deletedId: 'job-history-1' });
+
+    render(<InterviewPlanTab />);
+    await flush();
+
+    expect(screen.getByText('生成历史')).toBeTruthy();
+    expect(screen.getByText('历史计划 A')).toBeTruthy();
+    expect(screen.getByText('local: Request timed out.')).toBeTruthy();
+    expect(screen.getByText(/共 3 条/)).toBeTruthy();
+
+    // 切换类型与状态筛选会带对应参数重新请求第一页
+    fireEvent.click(screen.getByRole('button', { name: 'JD 生成' }));
+    await flush();
+    expect(mockedHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'jd', offset: 0, limit: 8 }),
+    );
+    fireEvent.change(screen.getByLabelText('按状态筛选历史记录'), { target: { value: 'failed' } });
+    await flush();
+    expect(mockedHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'failed', offset: 0, limit: 8 }),
+    );
+    // 恢复全部筛选，便于后续断言
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    fireEvent.change(screen.getByLabelText('按状态筛选历史记录'), { target: { value: 'all' } });
+    await flush();
+    expect(screen.getByText('历史计划 A')).toBeTruthy();
+
+    // 展开日志：按时间正序显示提交与完成事件
+    const doneRow = screen.getByText('历史计划 A').closest('li') as HTMLLIElement;
+    fireEvent.click(within(doneRow).getByRole('button', { name: /^日志$/ }));
+    await flush();
+    expect(mockedJobLogs).toHaveBeenCalledWith('job-history-1');
+    expect(screen.getByText(/生成日志 · job-hist/)).toBeTruthy();
+    expect(screen.getByText('提交任务')).toBeTruthy();
+    expect(screen.getByText('生成完成')).toBeTruthy();
+    expect(screen.getByText(/生成完成：历史计划 A/)).toBeTruthy();
+    const activeRow = screen.getByText('生成中的计划').closest('li') as HTMLLIElement;
+    expect((within(activeRow).getByRole('button', { name: /删除/ }) as HTMLButtonElement).disabled)
+      .toBe(true);
+
+    // 删除需要二次确认，确认后从列表移除
+    fireEvent.click(within(doneRow).getByRole('button', { name: /删除/ }));
+    expect(within(doneRow).getByText(/删除后不可恢复/)).toBeTruthy();
+    expect(mockedDeleteJob).not.toHaveBeenCalled();
+    fireEvent.click(within(doneRow).getByRole('button', { name: '确认删除' }));
+    await flush();
+    expect(mockedDeleteJob).toHaveBeenCalledWith('job-history-1');
+    expect(screen.queryByText('历史计划 A')).toBeNull();
+    expect(screen.getByText(/已删除这条历史记录/)).toBeTruthy();
+    expect(screen.getByText(/共 2 条/)).toBeTruthy();
+  });
+
+  it('历史记录可查看已生成结果，并复用提交参数回填表单', async () => {
+    const oldPlan = { ...samplePlan, title: '历史归档计划', company: '历史公司', role: '历史岗位' };
+    mockedHistory.mockResolvedValue({
+      items: [
+        makeHistoryItem({
+          id: 'job-old-plan',
+          title: '历史归档计划',
+          company: '历史公司',
+          role: '历史岗位',
+          salary: '18-25K',
+          durationMinutes: 90,
+        }),
+      ],
+      total: 1,
+      limit: 8,
+      offset: 0,
+    });
+    mockedFetchJob.mockResolvedValue(
+      makePlanJob({
+        id: 'job-old-plan',
+        status: 'done',
+        stage: 'done',
+        result: oldPlan,
+        payload: {
+          company: '历史公司',
+          role: '历史岗位',
+          salary: '18-25K',
+          jd: '这是历史归档的岗位 JD 内容，用于验证参数复用是否完整回填。',
+          resume: '这是历史归档的简历内容，用于验证复用参数时简历也能回填到输入框。',
+          duration_minutes: 90,
+          styles: ['scenario'],
+        },
+      }),
+    );
+
+    const { container } = render(<InterviewPlanTab />);
+    await flush();
+    const row = screen.getByText('历史归档计划').closest('li') as HTMLLIElement;
+
+    fireEvent.click(within(row).getByRole('button', { name: /查看/ }));
+    await flush();
+    expect(mockedFetchJob).toHaveBeenCalledWith('job-old-plan');
+    expect(screen.getByText(/已载入历史任务的结果/)).toBeTruthy();
+    expect(container.querySelector('#ip-plan-result')?.textContent).toContain('历史归档计划');
+
+    fireEvent.click(within(row).getByRole('button', { name: /复用参数/ }));
+    await flush();
+    const companyInput = screen.getByPlaceholderText(/某 AI 应用团队/) as HTMLInputElement;
+    const roleInput = screen.getByPlaceholderText(/AI Agent 开发工程师/) as HTMLInputElement;
+    const salaryInput = screen.getByPlaceholderText(/10-20K/) as HTMLInputElement;
+    const jdBox = container.querySelector('textarea.ip-textarea-jd') as HTMLTextAreaElement;
+    const resumeBox = container.querySelector('textarea.ip-textarea-resume') as HTMLTextAreaElement;
+    expect(companyInput.value).toBe('历史公司');
+    expect(roleInput.value).toBe('历史岗位');
+    expect(salaryInput.value).toBe('18-25K');
+    expect(jdBox.value).toContain('历史归档的岗位 JD 内容');
+    expect(resumeBox.value).toContain('历史归档的简历内容');
+    expect(screen.getByLabelText('自定义面试时长（分钟）')).toHaveProperty('value', '90');
+    expect(screen.getByText(/已载入这条历史任务的参数/)).toBeTruthy();
   });
 });

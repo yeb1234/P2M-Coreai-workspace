@@ -1,6 +1,6 @@
 # 配置与阈值调优手册
 
-> 状态：现行（2026-12-16 建立；参数对照本地流式修复、1800s 计划超时与 `interview_plan_jobs.progress_text` 后的代码与生产库）
+> 状态：现行（2026-12-16 v7.4.0 核对：超时收敛为计划 900s / JD 600s / 队列 20min，新增 `interview_plan_job_logs` 生成事件日志与历史记录管理）
 
 这份文档沉淀一个项目上线后**反复调整的不是业务逻辑，而是配置和阈值**的经验。重点不是背数字，而是知道有哪些旋钮、旋钮之间怎么互相约束、P2 现在实际设成了什么。
 
@@ -9,7 +9,7 @@
 | 类别 | 典型参数 | P2 里的例子 / 位置 | 常见调整信号 |
 | --- | --- | --- | --- |
 | LLM 调用 | 单次超时、首 token 超时、总耗时预算、max_tokens、上下文裁剪、temperature、重试次数与退避、并发数、通道降级阈值 | `services/llm.py`；`services/interview_plan.py`；`assistant_runtime_settings`；`web_search_mcp.py`（单次 15s / 缓存 600s） | 超时率、p95 延迟、输出被截断、429/限流、本地模型长输出失败 |
-| 后台任务与队列 | 单任务 timeout、最大 attempts、重试退避、同用户去重、worker 数量、队列隔离、轮询间隔、流式进度刷新频率/保留长度、stale 判据、对账间隔、结果保留 TTL | `interview_plan.py` 的 1800s/1830s；`interview_plan_jobs.py` 的 40min / 2 次、进度 1.5s/240 字符/24000 字符；前端轮询 2s；`worker.py` 对账 20s | 刷新丢任务、任务卡 running、长任务互相堵塞、重复扣额度、生成中看不到输出 |
+| 后台任务与队列 | 单任务 timeout、最大 attempts、重试退避、同用户去重、worker 数量、队列隔离、轮询间隔、流式进度刷新频率/保留长度、stale 判据、对账间隔、结果保留 TTL、历史保留/删除策略 | `interview_plan.py` 的 900s/930s、600s/630s；`interview_plan_jobs.py` 的 20min / 2 次、进度 1.5s/240 字符/24000 字符；前端轮询 2s；`worker.py` 对账 20s；历史列表分页 8 条 | 刷新丢任务、任务卡 running、长任务互相堵塞、重复扣额度、生成中看不到输出、失败无法追溯 |
 | 配额与限流 | 每日 AI 次数、按角色配额、单 IP/账号限流、失败退额度、上传大小、字段长度上限 | `quota.py` 的 `ai_daily`；`schemas.py` 简历 12000 字；简历上传 5MB；`interview_plan.py` 的 `_plan_max_tokens()` | 用户反馈额度、费用敏感、接口被刷、上传解析失败 |
 | 缓存与数据库 | GET 缓存 TTL、写后失效、Redis 过期/淘汰、连接池、SQL 超时、慢查询阈值、分页上限、HNSW 参数 | `apiFetch` 默认 GET 缓存 2.5s，轮询接口显式 `cacheTtlMs: 0`；检索配置在 `configs/`；`DB_POOL_*` | 轮询看到旧状态、缓存击穿、慢查询、邻居表膨胀 |
 | 检索 / RAG | top_k、候选数、chunk 大小与 overlap、rerank 阈值、RRF 权重、上下文预算、embedding batch/维度 | `docs/retrieval-tuning.md`、`configs/retrieval.yaml`、`docs/retrieval-metadata-design.md` | 答非所问、上下文超长、召回变差、延迟变高 |
@@ -26,13 +26,13 @@
 | 本地单次调用下限 | `LOCAL_TEST_TIMEOUT_FLOOR_S = 300s` | `services/llm.py:59`；`build_chat_model` 对本地通道取 `max(显式值, local_timeout_s, 300)` |
 | 本地通道设置默认 | `local_timeout_s = 600s`（可选 30–1800） | `schemas.py:263`；`database.py` / `admin_settings.py`；生产库已写入 600。**所有走 `build_chat_model` 的本地调用实际至少等 600s**，这是测试阶段有意放宽 |
 | 外部通道设置默认 | `external_timeout_s = 120s` | 设置页可调；外部网关 429 时靠重试退避 |
-| 面试计划（本地） | 单次 LLM `1800s`，总预算 `1830s` | `interview_plan.py` 的 `LOCAL_PLAN_TIMEOUT_S/BUDGET_S`；避免 20 题长输出被网关/引擎提前掐断 |
-| 面试 JD（本地） | 单次 LLM `1200s`，总预算 `1230s` | `interview_plan.py` 的 `LOCAL_JD_TIMEOUT_S/BUDGET_S` |
+| 面试计划（本地） | 单次 LLM `900s`，总预算 `930s` | `interview_plan.py` 的 `LOCAL_PLAN_TIMEOUT_S/BUDGET_S`；实测 120 分钟 20 题耗时 304.1s，900s 约 3 倍余量 |
+| 面试 JD（本地） | 单次 LLM `600s`，总预算 `630s` | `interview_plan.py` 的 `LOCAL_JD_TIMEOUT_S/BUDGET_S` |
 | 面试计划输出上限 | 本地 `max(4600, min(12000, 1800 + 题数×420))`；20 题 = 10200；外部 6400 | `interview_plan.py` 的 `_plan_max_tokens()`；按题量线性放宽，避免 20 题 JSON 中途截断 |
 | 本地流式与进度落库 | `streaming=True`；进度每 `1.5s` 或 `240` 字符写库、保留尾部 `24000` 字符；前端预览尾部 `5000` 字符 | `interview_plan.py` 本地通道显式开流式；`interview_plan_jobs.py` 的 `INTERVIEW_JOB_PROGRESS_*`；LangChain 构造时显式 `streaming=False` 会让 `.stream()` 退化回 `invoke()` |
-| 后台任务 timeout | `40 分钟`（`2400s`） | `interview_plan_jobs.py` 的 `INTERVIEW_JOB_TIMEOUT_SECONDS`；覆盖单次 1800s + 排队/重试余量 |
-| 任务最大尝试 | `2 次` | `INTERVIEW_JOB_MAX_ATTEMPTS`；失败退额度只退一次 |
-| 前端 / 网关 | 提交任务 POST 60s；状态轮询 GET 2s；nginx `/api` 3600s、上传 300s / 50m | 提交只负责入队，不再等整份计划生成 |
+| 后台任务 timeout | `20 分钟`（`1200s`） | `interview_plan_jobs.py` 的 `INTERVIEW_JOB_TIMEOUT_SECONDS`；覆盖单次计划 930s 预算 + 检索/入库余量。每次尝试各投递一个 RQ job、各自享有 20min timeout，而不是一个 job 包两次尝试 |
+| 任务最大尝试 | `2 次` | `INTERVIEW_JOB_MAX_ATTEMPTS`；失败后立即重新入队，退额度只退一次 |
+| 前端 / 网关 | 提交任务 POST 60s；状态轮询 GET 2s；日志轮询 3s（仅活跃任务）；nginx `/api` 3600s、上传 300s / 50m | 提交只负责入队，不再等整份计划生成 |
 
 ### 2.2 队列与状态（与 `background-tasks.md` 互相对照）
 
@@ -40,15 +40,17 @@
 - 队列 `p2:queue:interview_plan` 由独立 `interview-worker` 消费（`WORKER_QUEUES=interview_plan`、`WORKER_SECONDARY=1`）。
 - 提交去重：同一 `user_id + kind` 只允许一个 `queued/running` 任务（部分唯一索引 `uq_interview_plan_jobs_active`）；命中已有任务不重复扣额度。
 - 轮询接口 `GET /api/interview/plan/jobs/{id}` 与 `/jobs/latest?kind=plan|jd` 一律带 `user_id` 过滤，非本人任务 404；前端用 `cacheTtlMs: 0` 避开 GET 缓存。
-- 恢复：`interview-worker` 启动时 `requeue_stale_interview_jobs()`（Redis 锁 `ivplan:recovery:lock` TTL 120s）；运行期 reconciler 每 20s 对账一次（锁 `ivplan:reconcile:lock`），RQ job 已丢则补投，重试耗尽置 failed 并退额度。
+- 恢复：`interview-worker` 启动时 `requeue_stale_interview_jobs()`（Redis 锁 `ivplan:recovery:lock` TTL 120s）；运行期 reconciler 每 20s 对账一次（锁 `ivplan:reconcile:lock`），RQ job 已丢则补投，重试耗尽置 failed 并退额度；恢复动作写 `recovered` 日志。
+- 日志：`interview_plan_job_logs` 记录 `submitted / enqueued / enqueue_failed / started / stage / first_output / retry / done / failed / recovered`，按 `job_id + user_id` 建索引；同步写标准 JSON 日志（`extra_fields` 带 `job_id/user_id/event`）。日志失败只降级不打断生成。只记状态与错误摘要，不记 JD/简历正文。
+- 历史与删除：`GET /api/interview/plan/jobs` 轻量分页列表（可按 `kind/status` 筛选，不含结果正文），`GET /api/interview/plan/jobs/{id}/logs` 读日志，`DELETE /api/interview/plan/jobs/{id}` 仅删已结束任务并同步删日志（进行中 409）；所有接口带 `user_id` 过滤，跨用户 404。
 - 轮询容错：前端轮询失败最多重试到 5 次后清空本地生成态并提示刷新/重新点击恢复，服务端任务仍在后台跑。
 
-## 三、七条硬经验
+## 三、九条硬经验
 
 1. **预算要对齐，不是单点调大**
    `单次 LLM timeout ≤ 功能总预算 ≤ 队列 job timeout`；`前端超时 ≥ 网关超时 ≥ 后端响应`。之前出现前端报 `local: Request timed out`、后台其实仍在跑，就是各层超时分散写死、没有对齐。
 2. **超时和重试要一起算**
-   单次 900s × 最大 2 次，队列 timeout 至少要覆盖两次总耗时，否则第一次还没跑完就被队列掐掉。重试必须配合幂等（任务抢占用 `UPDATE ... WHERE status='queued'`）和一次性退额度（`quota_refunded`）。
+   超时必须按「单次 LLM timeout ≤ 功能预算 ≤ 单次队列 job timeout」对齐：当前本地计划 900s / 预算 930s / RQ job timeout 1200s，JD 为 600s / 630s。每次重试是失败后重新入队的新 RQ job，各自有 20min 上限，所以不要求单个 job timeout 覆盖两次总耗时；但产品侧要把「最多 2 次尝试 + 排队」计入总等待预期（计划最坏约 31 分钟）。重试必须配合幂等（任务抢占用 `UPDATE ... WHERE status='queued'`）和一次性退额度（`quota_refunded`）。
 3. **分层配置，别散落魔法数**
    全局默认 → 功能级覆盖 → 本地/外部通道覆盖。测试期给本地通道一个下限（300s / 600s）是临时策略，生产应收紧或只对长任务放开，避免简单问答也被拖到几分钟才报错。
 4. **调参靠观测，不靠拍脑袋**
@@ -59,6 +61,10 @@
    LangChain 构造 `ChatOpenAI` 时如果显式传 `streaming=False`，即使调用 `.stream()` 也会退化回非流式 `invoke()`；上游网关（如 Strata 约 300s）会先掐断长非流式请求。必须传 `streaming=True` 并用 mock SSE / 真实短请求验证「请求体 `stream=true` + 收到多个增量块」，不能只看代码调用了 `.stream()`。
 7. **长输出任务把中间进度落库，而不是只放进程内存**
    worker 的 `on_delta` 按节流频率（1.5s / 240 字符）写 `progress_text` 尾部窗口，任务完成/失败/重试清空；前端轮询即可显示「正在输出」且刷新不丢。进度字段只用于展示，最终结果仍只以 `result` 为准。
+8. **状态变化要留可查的持久化日志，不能只靠容器 stdout**
+   提交、入队、开始、阶段切换、首段输出、重试、失败、完成、恢复都要写结构化事件日志（`interview_plan_job_logs` + 标准 JSON 日志），按 `job_id/user_id` 隔离，历史记录页能直接展开查看；日志写失败只降级，不能反过来把主任务打挂。
+9. **调大的临时值要记得收回**
+   测试期为看生成把计划/队列 timeout 放大到 1800s/40min，验证通过后按实测（304.1s）收敛回 900s/20min，并同步文档，避免长期占用 worker 与掩盖真实超时故障。
 
 ## 四、轮询与刷新类功能的三个专项结论
 

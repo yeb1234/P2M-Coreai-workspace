@@ -246,3 +246,4 @@ Windows 宿主连不到 compose 里的 Postgres（5432 未映射），在宿主�
 - **自动化基线**：后端 **180 passed，2 skipped**；前端 **59 文件 / 451 用例通过**；`npm run build` 通过。
 - **文档入口**：详细经历见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节；参数清单与调优原则见 `docs/config-tuning-playbook.md`；任务机制见 `docs/background-tasks.md`。
 - **同日再更新（v7.3.1）**：本地计划超时提升到 1800s / 预算 1830s、JD 1200s / 1230s、队列 timeout 40 分钟；本地通道构造模型显式 `streaming=True` 修复 LangChain `.stream()` 退化回 `invoke()`，新增 `progress_text` 实时进度（迁移 `c3d4e5f6a7b8`）；真实 120 分钟 / 20 题 304.1s 完成，前端基线 60 文件 / 455 用例、后端 184 passed / 2 skipped。详见 `docs/2026-12-16-interview-plan-ai.md` 第十二节。
+- **同日再更新（v7.4.0）**：按实测耗时把超时收敛回正常：本地计划单次 900s / 预算 930s、JD 600s / 630s、队列 job timeout 20 分钟（每次重试是新的 RQ job，各自享有 20 分钟）；新增持久化生成日志表 `interview_plan_job_logs`（迁移 `d4e5f6a7b8c9`）与按用户隔离的生成历史/日志/删除接口；前端基线 60 文件 / 457 用例、后端 185 passed / 2 skipped。详见 `docs/2026-12-16-interview-plan-ai.md` 第十三节。

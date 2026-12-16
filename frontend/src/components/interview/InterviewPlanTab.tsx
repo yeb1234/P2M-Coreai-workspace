@@ -5,19 +5,24 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Clock3,
   Download,
   Eye,
   FileText,
   Globe,
+  History,
   Lightbulb,
   ListChecks,
   MessageSquare,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Target,
+  Trash2,
   Upload,
   Wallet,
   X,
@@ -37,13 +42,19 @@ import {
   isLegacyDefaultResume,
 } from '../../data/interview/planDefaults';
 import {
+  deleteInterviewPlanJob,
+  fetchInterviewPlanHistory,
   fetchInterviewPlanJob,
+  fetchInterviewPlanJobLogs,
   fetchLatestInterviewPlanJob,
   isInterviewPlanJobActive,
   parseResumeFile,
   submitInterviewJDJob,
   submitInterviewPlanJob,
+  type InterviewPlanHistoryItem,
   type InterviewPlanJob,
+  type InterviewPlanJobLogItem,
+  type InterviewPlanJobStatus,
 } from '../../lib/interviewApi';
 import {
   DEFAULT_PLAN_STYLES,
@@ -66,6 +77,56 @@ const RESUME_MAX_BYTES = 5 * 1024 * 1024;
 const PLAN_JOB_POLL_MS = 2000;
 const PLAN_JOB_POLL_RETRY_MS = 3000;
 const PLAN_JOB_MAX_POLL_FAILURES = 5;
+const HISTORY_PAGE_SIZE = 8;
+const HISTORY_LOG_POLL_MS = 3000;
+
+const HISTORY_KIND_LABELS: Record<'all' | 'plan' | 'jd', string> = {
+  all: '全部',
+  plan: '面试计划',
+  jd: 'JD 生成',
+};
+const HISTORY_STATUS_LABELS: Record<InterviewPlanJobStatus, string> = {
+  queued: '排队中',
+  running: '生成中',
+  done: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+const HISTORY_STATUS_OPTIONS: Array<{ value: 'all' | InterviewPlanJobStatus; label: string }> = [
+  { value: 'all', label: '全部状态' },
+  { value: 'running', label: '生成中' },
+  { value: 'queued', label: '排队中' },
+  { value: 'done', label: '已完成' },
+  { value: 'failed', label: '失败' },
+  { value: 'cancelled', label: '已取消' },
+];
+
+function formatHistoryTime(value: string | null): string {
+  if (!value) return '时间未知';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function formatLogTime(value: string | null): string {
+  if (!value) return '--:--:--';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
 
 /** 后台任务阶段 → 页面步骤条下标（0/1/2） */
 const PLAN_STAGE_STEP: Record<string, number> = {
@@ -208,6 +269,31 @@ export const InterviewPlanTab: React.FC = () => {
   const [notice, setNotice] = useState('');
   const [previewHtml, setPreviewHtml] = useState('');
 
+  // 历史记录与生成日志：列表独立于当前结果，查看/复用/删除都走当前用户接口。
+  const [historyKind, setHistoryKind] = useState<'all' | 'plan' | 'jd'>('all');
+  const [historyStatus, setHistoryStatus] = useState<'all' | InterviewPlanJobStatus>('all');
+  const [historyItems, setHistoryItems] = useState<InterviewPlanHistoryItem[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyMoreLoading, setHistoryMoreLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [historyViewingId, setHistoryViewingId] = useState<string | null>(null);
+  const [historyReusingId, setHistoryReusingId] = useState<string | null>(null);
+  const [historyDeletingId, setHistoryDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+  const [jobLogs, setJobLogs] = useState<InterviewPlanJobLogItem[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState('');
+  const [logsNonce, setLogsNonce] = useState(0);
+  const historyItemsRef = useRef<InterviewPlanHistoryItem[]>([]);
+  const historyRequestRef = useRef(0);
+  const historyActionTokenRef = useRef(0);
+  const logsRequestRef = useRef(0);
+  const loadHistoryRef = useRef<(
+    mode?: 'reset' | 'more',
+  ) => Promise<void>>(async () => undefined);
+
   // 生成中状态完全由后台任务驱动：刷新后从任务接口恢复，不再靠组件内存里的布尔值。
   const generatingPlan = isInterviewPlanJobActive(planJob);
   const generatingJd = isInterviewPlanJobActive(jdJob);
@@ -272,6 +358,129 @@ export const InterviewPlanTab: React.FC = () => {
       // 存储配额满或隐私模式下忽略：不影响本次生成与导出。
     }
   }, [company, role, salary, extra, jd, resume, durationMinutes, styles, plan, jdMeta, planJobId, jdJobId]);
+
+  const loadHistory = useCallback(async (mode: 'reset' | 'more' = 'reset') => {
+    const isMore = mode === 'more';
+    const offset = isMore ? historyItemsRef.current.length : 0;
+    const token = historyRequestRef.current + 1;
+    historyRequestRef.current = token;
+    setHistoryError('');
+    if (isMore) setHistoryMoreLoading(true);
+    else setHistoryLoading(true);
+    try {
+      const res = await fetchInterviewPlanHistory({
+        kind: historyKind === 'all' ? undefined : historyKind,
+        status: historyStatus === 'all' ? undefined : historyStatus,
+        limit: HISTORY_PAGE_SIZE,
+        offset,
+      });
+      if (token !== historyRequestRef.current) return;
+      setHistoryTotal(res.total);
+      if (isMore) {
+        setHistoryItems((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const next = [...prev, ...res.items.filter((item) => !seen.has(item.id))];
+          historyItemsRef.current = next;
+          return next;
+        });
+      } else {
+        historyItemsRef.current = res.items;
+        setHistoryItems(res.items);
+      }
+    } catch (err) {
+      if (token !== historyRequestRef.current) return;
+      if (isMore) {
+        setHistoryError(errText(err, '加载更多历史记录失败，请稍后重试。'));
+      } else {
+        historyItemsRef.current = [];
+        setHistoryItems([]);
+        setHistoryTotal(0);
+        setHistoryError(errText(err, '加载历史记录失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === historyRequestRef.current) {
+        setHistoryLoading(false);
+        setHistoryMoreLoading(false);
+      }
+    }
+  }, [historyKind, historyStatus]);
+
+  useEffect(() => {
+    loadHistoryRef.current = loadHistory;
+  }, [loadHistory]);
+
+  // 筛选条件变化时重新拉第一页；取消上一轮筛选尚未返回的请求结果。
+  useEffect(() => {
+    setConfirmDeleteId(null);
+    void loadHistory('reset');
+  }, [loadHistory]);
+
+  // 提交成功、轮询完成或失败后刷新历史，让新记录与状态及时出现。
+  const planTerminalId =
+    planJob && !isInterviewPlanJobActive(planJob) ? planJob.id : '';
+  const jdTerminalId =
+    jdJob && !isInterviewPlanJobActive(jdJob) ? jdJob.id : '';
+  useEffect(() => {
+    if (planTerminalId || jdTerminalId) void loadHistoryRef.current('reset');
+  }, [planTerminalId, jdTerminalId]);
+
+  // 卸载后让历史/日志/详情请求的迟到响应全部失效。
+  useEffect(() => () => {
+    historyRequestRef.current += 1;
+    historyActionTokenRef.current += 1;
+    logsRequestRef.current += 1;
+  }, []);
+
+  const expandedLogItem = useMemo(
+    () => historyItems.find((item) => item.id === expandedLogId) ?? null,
+    [historyItems, expandedLogId],
+  );
+  const expandedLogActive = expandedLogItem ? isInterviewPlanJobActive(expandedLogItem) : false;
+
+  // 展开日志时立即读取；任务仍在生成中则每 3 秒增量刷新，完成后自动停。
+  useEffect(() => {
+    if (!expandedLogId) {
+      setJobLogs([]);
+      setLogsError('');
+      setLogsLoading(false);
+      return undefined;
+    }
+    const targetId = expandedLogId;
+    let stopped = false;
+    let timer: number | undefined;
+    let inFlight = false;
+    setJobLogs([]);
+    setLogsError('');
+    const run = async (showLoading: boolean) => {
+      if (inFlight) return;
+      inFlight = true;
+      const token = logsRequestRef.current + 1;
+      logsRequestRef.current = token;
+      if (showLoading) setLogsLoading(true);
+      try {
+        const res = await fetchInterviewPlanJobLogs(targetId);
+        if (stopped || token !== logsRequestRef.current) return;
+        setJobLogs(res.items);
+        setLogsError('');
+      } catch (err) {
+        if (stopped || token !== logsRequestRef.current) return;
+        if (showLoading || logsRequestRef.current === token) {
+          setLogsError(errText(err, '加载生成日志失败，请稍后重试。'));
+        }
+      } finally {
+        inFlight = false;
+        if (!stopped && token === logsRequestRef.current) setLogsLoading(false);
+      }
+    };
+    void run(true);
+    if (expandedLogActive) {
+      timer = window.setInterval(() => { void run(false); }, HISTORY_LOG_POLL_MS);
+    }
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [expandedLogId, expandedLogActive, logsNonce]);
 
   const applyPlanJob = useCallback((job: InterviewPlanJob<InterviewPlan>) => {
     setPlanJob(job);
@@ -475,6 +684,7 @@ export const InterviewPlanTab: React.FC = () => {
       if (job.deduped && isInterviewPlanJobActive(job)) {
         setNotice('检测到你有正在生成的 JD 任务，已直接恢复该任务进度（不会重复扣额度）。');
       }
+      void loadHistoryRef.current('reset');
     } catch (err) {
       setError(errText(err, 'JD 生成失败，请稍后重试。'));
     }
@@ -510,9 +720,128 @@ export const InterviewPlanTab: React.FC = () => {
       if (job.deduped && isInterviewPlanJobActive(job)) {
         setNotice('检测到你有正在生成的面试计划任务，已直接恢复该任务进度（不会重复扣额度）。');
       }
+      void loadHistoryRef.current('reset');
     } catch (err) {
       setError(errText(err, '面试计划生成失败，请稍后重试。'));
     }
+  };
+
+  const historyActionBusy = Boolean(
+    historyViewingId || historyReusingId || historyDeletingId,
+  );
+
+  const handleViewHistory = async (item: InterviewPlanHistoryItem) => {
+    if (historyActionBusy || generatingPlan || generatingJd || !item.hasResult) return;
+    const token = historyActionTokenRef.current + 1;
+    historyActionTokenRef.current = token;
+    setHistoryError('');
+    setHistoryViewingId(item.id);
+    try {
+      const job = await fetchInterviewPlanJob(item.id);
+      if (token !== historyActionTokenRef.current) return;
+      if (item.kind === 'plan') {
+        const detail = job as InterviewPlanJob<InterviewPlan>;
+        applyPlanJob(detail);
+        setPlanJobId(detail.id);
+      } else {
+        const detail = job as InterviewPlanJob<GeneratedInterviewJD>;
+        applyJdJob(detail);
+        setJdJobId(detail.id);
+        window.setTimeout(() => {
+          document.querySelector('.ip-jd-editor')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+      setNotice('已载入历史任务的结果，可继续查看或导出。');
+    } catch (err) {
+      if (token === historyActionTokenRef.current) {
+        setHistoryError(errText(err, '加载历史任务详情失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === historyActionTokenRef.current) setHistoryViewingId(null);
+    }
+  };
+
+  const handleReuseHistory = async (item: InterviewPlanHistoryItem) => {
+    if (historyActionBusy || generatingPlan || generatingJd) return;
+    const token = historyActionTokenRef.current + 1;
+    historyActionTokenRef.current = token;
+    setHistoryError('');
+    setHistoryReusingId(item.id);
+    try {
+      const job = await fetchInterviewPlanJob(item.id);
+      if (token !== historyActionTokenRef.current) return;
+      const payload = job.payload ?? {};
+      setCompany(payload.company ?? item.company ?? '');
+      setRole(payload.role ?? item.role ?? '');
+      setSalary(payload.salary ?? item.salary ?? '');
+      if (typeof payload.extra === 'string') setExtra(payload.extra);
+      if (item.kind === 'plan') {
+        if (typeof payload.jd === 'string' && payload.jd.trim()) setJd(payload.jd);
+        if (typeof payload.resume === 'string' && payload.resume.trim()) setResume(payload.resume);
+        const nextDuration = payload.duration_minutes ?? item.durationMinutes;
+        if (typeof nextDuration === 'number' && Number.isFinite(nextDuration)) {
+          setDurationMinutes(Math.max(20, Math.min(180, Math.round(nextDuration))));
+        }
+        if (Array.isArray(payload.styles) && payload.styles.length > 0) {
+          setStyles(normalizePlanStyles(payload.styles as InterviewPlanStyle[]));
+        }
+        setJdMeta(null);
+      }
+      setError('');
+      setNotice('已载入这条历史任务的参数，可直接修改后重新生成。');
+      document.querySelector('.ip-builder')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      if (token === historyActionTokenRef.current) {
+        setHistoryError(errText(err, '读取历史参数失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === historyActionTokenRef.current) setHistoryReusingId(null);
+    }
+  };
+
+  const handleConfirmDelete = async (item: InterviewPlanHistoryItem) => {
+    if (historyActionBusy || isInterviewPlanJobActive(item)) return;
+    const token = historyActionTokenRef.current + 1;
+    historyActionTokenRef.current = token;
+    setHistoryError('');
+    setHistoryDeletingId(item.id);
+    try {
+      await deleteInterviewPlanJob(item.id);
+      if (token !== historyActionTokenRef.current) return;
+      setHistoryItems((prev) => {
+        const next = prev.filter((row) => row.id !== item.id);
+        historyItemsRef.current = next;
+        return next;
+      });
+      setHistoryTotal((prev) => Math.max(0, prev - 1));
+      setConfirmDeleteId(null);
+      if (expandedLogId === item.id) setExpandedLogId(null);
+      if (item.kind === 'plan') {
+        if (planJob?.id === item.id || planJobId === item.id) setPlan(null);
+        setPlanJob((prev) => (prev?.id === item.id ? null : prev));
+        setPlanJobId((prev) => (prev === item.id ? null : prev));
+      } else {
+        if (jdJob?.id === item.id || jdJobId === item.id) setJdMeta(null);
+        setJdJob((prev) => (prev?.id === item.id ? null : prev));
+        setJdJobId((prev) => (prev === item.id ? null : prev));
+      }
+      setNotice('已删除这条历史记录，对应日志也已清理。');
+    } catch (err) {
+      if (token === historyActionTokenRef.current) {
+        setHistoryError(errText(err, '删除历史记录失败，请稍后重试。'));
+      }
+    } finally {
+      if (token === historyActionTokenRef.current) setHistoryDeletingId(null);
+    }
+  };
+
+  const toggleJobLogs = (jobId: string) => {
+    if (expandedLogId === jobId) {
+      setExpandedLogId(null);
+      return;
+    }
+    setExpandedLogId(jobId);
+    setLogsNonce((value) => value + 1);
   };
 
   const handleExportMd = () => {
@@ -867,6 +1196,254 @@ export const InterviewPlanTab: React.FC = () => {
             {generatingPlan ? '正在生成面试计划…' : `生成模拟面试计划（约 ${estimatedCount} 题）`}
           </button>
         </div>
+      </section>
+
+      <section className="ip-history" aria-label="生成历史记录">
+        <header className="ip-history-head">
+          <div>
+            <h3><History size={15} /> 生成历史</h3>
+            <p>
+              每次生成的面试计划与 JD 都会保留在这里，可查看结果、复用参数或删除；
+              生成日志会记录提交、阶段切换、重试、失败与完成。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ip-btn ip-btn-ghost ip-history-refresh"
+            onClick={() => { void loadHistoryRef.current('reset'); }}
+            disabled={historyLoading}
+          >
+            <RefreshCw size={13} className={historyLoading ? 'ip-spin' : ''} /> 刷新
+          </button>
+        </header>
+
+        <div className="ip-history-filters">
+          <div className="ip-history-tabs" role="group" aria-label="按类型筛选历史记录">
+            {(['all', 'plan', 'jd'] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={`ip-history-tab ${historyKind === key ? 'is-active' : ''}`}
+                aria-pressed={historyKind === key}
+                onClick={() => setHistoryKind(key)}
+              >
+                {HISTORY_KIND_LABELS[key]}
+              </button>
+            ))}
+          </div>
+          <select
+            className="ip-history-status-select"
+            aria-label="按状态筛选历史记录"
+            value={historyStatus}
+            onChange={(event) => setHistoryStatus(event.target.value as 'all' | InterviewPlanJobStatus)}
+          >
+            {HISTORY_STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </div>
+
+        {historyError && (
+          <div className="ip-history-error" role="alert">
+            <AlertTriangle size={14} />
+            <span>{historyError}</span>
+            <button type="button" aria-label="关闭历史记录错误提示" onClick={() => setHistoryError('')}>
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {historyLoading && historyItems.length === 0 && (
+          <p className="ip-history-empty">正在加载历史记录…</p>
+        )}
+        {!historyLoading && !historyError && historyItems.length === 0 && (
+          <p className="ip-history-empty">
+            还没有生成记录。提交一次面试计划或 JD 后，会出现在这里。
+          </p>
+        )}
+
+        {historyItems.length > 0 && (
+          <ul className="ip-history-list">
+            {historyItems.map((item) => {
+              const itemActive = isInterviewPlanJobActive(item);
+              const actionBusy = historyActionBusy || generatingPlan || generatingJd;
+              const logsOpen = expandedLogId === item.id;
+              const viewDisabled = itemActive || actionBusy || !item.hasResult;
+              const reuseDisabled = actionBusy;
+              const deleteDisabled = itemActive || historyActionBusy;
+              return (
+                <li
+                  key={item.id}
+                  className={`ip-history-item is-${item.status} ${logsOpen ? 'is-expanded' : ''}`}
+                >
+                  <div className="ip-history-row">
+                    <div className="ip-history-main">
+                      <div className="ip-history-tags">
+                        <span className={`ip-history-kind is-${item.kind}`}>
+                          {HISTORY_KIND_LABELS[item.kind]}
+                        </span>
+                        <span className={`ip-history-status is-${item.status}`}>
+                          {HISTORY_STATUS_LABELS[item.status] ?? item.status}
+                        </span>
+                        <span className="ip-history-time">{formatHistoryTime(item.createdAt)}</span>
+                        {item.attempts > 1 && (
+                          <span className="ip-history-attempts">尝试 {item.attempts} 次</span>
+                        )}
+                      </div>
+                      <strong className="ip-history-title">
+                        {item.title || `${item.company || '未指定公司'} · ${item.role || '未填写岗位'}`}
+                      </strong>
+                      <p className="ip-history-sub">
+                        {item.company || '未指定公司'} · {item.role || '未填写岗位'}
+                        {item.kind === 'plan' && item.durationMinutes
+                          ? ` · ${item.durationMinutes} 分钟`
+                          : ''}
+                        {item.kind === 'plan' && item.questionCount > 0
+                          ? ` · ${item.questionCount} 题`
+                          : ''}
+                        {item.salary ? ` · ${item.salary}` : ''}
+                      </p>
+                      {item.status === 'failed' && item.error && (
+                        <p className="ip-history-fail">{item.error}</p>
+                      )}
+                    </div>
+                    <div className="ip-history-actions">
+                      {item.hasResult && (
+                        <button
+                          type="button"
+                          className="ip-btn ip-btn-ghost ip-btn-sm"
+                          onClick={() => { void handleViewHistory(item); }}
+                          disabled={viewDisabled}
+                          title={itemActive ? '任务生成完成后才能查看' : undefined}
+                        >
+                          {historyViewingId === item.id
+                            ? <RefreshCw size={13} className="ip-spin" />
+                            : <Eye size={13} />}
+                          {historyViewingId === item.id ? '载入中…' : '查看'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm"
+                        onClick={() => { void handleReuseHistory(item); }}
+                        disabled={reuseDisabled}
+                      >
+                        {historyReusingId === item.id
+                          ? <RefreshCw size={13} className="ip-spin" />
+                          : <RotateCcw size={13} />}
+                        {historyReusingId === item.id ? '载入中…' : '复用参数'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm"
+                        aria-expanded={logsOpen}
+                        onClick={() => toggleJobLogs(item.id)}
+                      >
+                        {logsOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        {logsOpen ? '收起日志' : '日志'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm ip-history-delete-btn"
+                        onClick={() => setConfirmDeleteId(item.id)}
+                        disabled={deleteDisabled}
+                        title={itemActive ? '任务生成中，完成或失败后才能删除' : undefined}
+                      >
+                        {historyDeletingId === item.id
+                          ? <RefreshCw size={13} className="ip-spin" />
+                          : <Trash2 size={13} />}
+                        删除
+                      </button>
+                    </div>
+                  </div>
+
+                  {confirmDeleteId === item.id && (
+                    <div className="ip-history-confirm" role="group" aria-label="确认删除历史记录">
+                      <AlertTriangle size={14} />
+                      <span>删除后不可恢复，这条任务的生成日志也会一并清理。</span>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-danger ip-btn-sm"
+                        onClick={() => { void handleConfirmDelete(item); }}
+                        disabled={historyDeletingId === item.id}
+                      >
+                        {historyDeletingId === item.id ? '删除中…' : '确认删除'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ip-btn ip-btn-ghost ip-btn-sm"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={historyDeletingId === item.id}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  )}
+
+                  {logsOpen && (
+                    <div className="ip-history-logs" aria-live="polite">
+                      <div className="ip-history-logs-head">
+                        <span>生成日志 · {item.id.slice(0, 8)}</span>
+                        <button
+                          type="button"
+                          className="ip-btn ip-btn-ghost ip-btn-sm"
+                          onClick={() => setLogsNonce((value) => value + 1)}
+                          disabled={logsLoading}
+                        >
+                          <RefreshCw size={12} className={logsLoading ? 'ip-spin' : ''} /> 刷新日志
+                        </button>
+                      </div>
+                      {logsError && <p className="ip-history-error-inline">{logsError}</p>}
+                      {logsLoading && jobLogs.length === 0 && (
+                        <p className="ip-history-logs-empty">正在读取生成日志…</p>
+                      )}
+                      {!logsLoading && !logsError && jobLogs.length === 0 && (
+                        <p className="ip-history-logs-empty">这个任务暂时没有日志记录。</p>
+                      )}
+                      {jobLogs.length > 0 && (
+                        <ol className="ip-log-list">
+                          {jobLogs.map((log) => (
+                            <li key={log.id} className={`ip-log-item is-${log.level}`}>
+                              <span className="ip-log-dot" aria-hidden="true" />
+                              <time dateTime={log.createdAt ?? undefined}>{formatLogTime(log.createdAt)}</time>
+                              <span className="ip-log-level">
+                                {log.level === 'error' ? '错误' : log.level === 'warning' ? '警告' : '信息'}
+                              </span>
+                              <span className="ip-log-event">{log.eventLabel}</span>
+                              <p>{log.message}</p>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {(historyItems.length > 0 || historyTotal > 0) && (
+          <footer className="ip-history-foot">
+            <span>
+              共 {historyTotal} 条
+              {historyItems.length < historyTotal ? `，已显示 ${historyItems.length} 条` : ''}
+            </span>
+            {historyItems.length < historyTotal && (
+              <button
+                type="button"
+                className="ip-btn ip-btn-ghost ip-btn-sm"
+                onClick={() => { void loadHistoryRef.current('more'); }}
+                disabled={historyMoreLoading || historyLoading}
+              >
+                {historyMoreLoading
+                  ? <RefreshCw size={13} className="ip-spin" />
+                  : <ChevronDown size={13} />}
+                {historyMoreLoading ? '加载中…' : '加载更多'}
+              </button>
+            )}
+          </footer>
+        )}
       </section>
 
       {error && (

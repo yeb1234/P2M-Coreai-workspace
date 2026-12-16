@@ -35,6 +35,18 @@ export async function parseResumeFile(file: File): Promise<ParsedResumeUpload> {
 export type InterviewPlanJobKind = 'plan' | 'jd';
 export type InterviewPlanJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
+/** 提交任务时保存的参数快照，历史记录复用参数时回填表单。 */
+export interface InterviewPlanJobPayload {
+  company?: string;
+  role?: string;
+  salary?: string;
+  jd?: string;
+  resume?: string;
+  duration_minutes?: number;
+  styles?: InterviewPlanStyle[];
+  extra?: string;
+}
+
 /** 面试计划 / JD 生成后台任务：刷新页面后靠 id 或 latest 接口按用户恢复。 */
 export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD> {
   id: string;
@@ -50,8 +62,48 @@ export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD
   /** 本地模型流式生成中的累计原始输出（完成/失败/重试后清空）。 */
   progressText?: string;
   result: TResult | null;
+  /** 单任务详情接口返回的提交参数；历史「复用参数」靠它回填。 */
+  payload?: InterviewPlanJobPayload;
   /** 仅提交接口返回：命中了同用户同类型的活跃任务，没有重复扣额度。 */
   deduped?: boolean;
+}
+
+/** 历史列表项：不包含完整结果、JD 与简历正文，列表更轻。 */
+export interface InterviewPlanHistoryItem {
+  id: string;
+  kind: InterviewPlanJobKind;
+  status: InterviewPlanJobStatus;
+  stage: string;
+  error: string;
+  attempts: number;
+  createdAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  company: string;
+  role: string;
+  salary: string;
+  durationMinutes: number | null;
+  questionCount: number;
+  title: string;
+  hasResult: boolean;
+}
+
+export interface InterviewPlanJobLogItem {
+  id: number;
+  jobId: string;
+  level: 'info' | 'warning' | 'error';
+  event: string;
+  eventLabel: string;
+  message: string;
+  detail: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface InterviewPlanHistoryResponse {
+  items: InterviewPlanHistoryItem[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export function isInterviewPlanJobActive(
@@ -75,7 +127,7 @@ export async function submitInterviewJDJob(input: {
       salary: input.salary,
       extra: input.extra ?? '',
     }),
-    // 只负责入队（真正的生成最多 10 分钟在后台），60s 足够覆盖建任务与投递
+    // 只负责入队（真正的生成在后台 worker 跑，计划最多 15 分钟、JD 10 分钟），60s 足够覆盖建任务与投递
     timeoutMs: 60000,
   });
 }
@@ -122,6 +174,45 @@ export async function fetchLatestInterviewPlanJob<T = InterviewPlan | GeneratedI
   return apiFetch<{ job: InterviewPlanJob<T> | null }>(
     `/api/interview/plan/jobs/latest?kind=${encodeURIComponent(kind)}`,
     { cacheTtlMs: 0, timeoutMs: 30000 },
+  );
+}
+
+/** 当前用户的历史生成记录（按创建时间倒序分页）。 */
+export async function fetchInterviewPlanHistory(input?: {
+  kind?: InterviewPlanJobKind;
+  status?: InterviewPlanJobStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<InterviewPlanHistoryResponse> {
+  const params = new URLSearchParams();
+  if (input?.kind) params.set('kind', input.kind);
+  if (input?.status) params.set('status', input.status);
+  if (input?.limit != null) params.set('limit', String(input.limit));
+  if (input?.offset != null) params.set('offset', String(input.offset));
+  const query = params.toString();
+  return apiFetch<InterviewPlanHistoryResponse>(
+    `/api/interview/plan/jobs${query ? `?${query}` : ''}`,
+    { cacheTtlMs: 0, timeoutMs: 30000 },
+  );
+}
+
+/** 单个任务的生成事件日志（提交/阶段/重试/失败/完成）。 */
+export async function fetchInterviewPlanJobLogs(
+  jobId: string,
+): Promise<{ jobId: string; items: InterviewPlanJobLogItem[] }> {
+  return apiFetch<{ jobId: string; items: InterviewPlanJobLogItem[] }>(
+    `/api/interview/plan/jobs/${encodeURIComponent(jobId)}/logs`,
+    { cacheTtlMs: 0, timeoutMs: 30000 },
+  );
+}
+
+/** 删除已结束的历史任务（后端会一并清理日志；生成中的任务返回 409）。 */
+export async function deleteInterviewPlanJob(
+  jobId: string,
+): Promise<{ ok: boolean; deletedId: string }> {
+  return apiFetch<{ ok: boolean; deletedId: string }>(
+    `/api/interview/plan/jobs/${encodeURIComponent(jobId)}`,
+    { method: 'DELETE', timeoutMs: 30000 },
   );
 }
 

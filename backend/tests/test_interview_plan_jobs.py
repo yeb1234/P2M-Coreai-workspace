@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -21,7 +22,7 @@ from sqlalchemy.pool import StaticPool
 import app.routers.interview as interview_router
 from app.auth import get_current_user
 from app.database import Base, get_db
-from app.models import InterviewPlanJob, User
+from app.models import InterviewPlanJob, InterviewPlanJobLog, User
 from app.services import interview_plan_jobs as jobs
 
 
@@ -165,10 +166,26 @@ def test_worker_success_runs_progress_and_persists_result(job_env, monkeypatch):
     with Session() as db:
         row = db.query(InterviewPlanJob).filter_by(id=holder["id"]).one()
         data = jobs.job_to_dict(row)
+        logs = (
+            db.query(InterviewPlanJobLog)
+            .filter_by(job_id=holder["id"])
+            .order_by(InterviewPlanJobLog.id.asc())
+            .all()
+        )
+        events = [log.event for log in logs]
     assert row.status == "done" and row.stage == "done"
     assert row.attempts == 1 and row.started_at is not None and row.finished_at is not None
     assert row.error is None
     assert stages == ["web_search", "bank", "generating"]
+    assert events == [
+        "submitted",
+        "started",
+        "stage",
+        "stage",
+        "stage",
+        "first_output",
+        "done",
+    ]
     assert data["result"]["title"] == "120 分钟 Agent 面试计划"
     assert data["result"]["quota"] == {"used": 1, "limit": 50}
     assert data["stage"] == "done"
@@ -216,9 +233,21 @@ def test_worker_retries_then_fails_and_refunds_once(job_env, monkeypatch):
     assert data["result"] is None and "Request timed out" in data["error"]
     assert refunds == [1]
 
-    # 再调用一次失败收口，也不会重复退额度
+    # 再调用一次失败收口，也不会重复退额度，也不重复写 failed 日志
     jobs._fail_job_and_refund(job_id, "again")
     assert refunds == [1]
+    with Session() as db:
+        logs = (
+            db.query(InterviewPlanJobLog)
+            .filter_by(job_id=job_id)
+            .order_by(InterviewPlanJobLog.id.asc())
+            .all()
+        )
+    assert [log.event for log in logs] == ["submitted", "started", "retry", "started", "failed"]
+    assert logs[-1].level == "error"
+    assert "Request timed out" in logs[-1].message
+    assert logs[-1].detail["quotaRefunded"] is True
+    assert logs[2].level == "warning" and "已重新排队重试" in logs[2].message
 
 
 def test_requeue_stale_resets_running_and_fails_exhausted(job_env, monkeypatch):
@@ -333,3 +362,162 @@ def test_routes_scope_jobs_by_user_and_support_latest(job_env, monkeypatch):
 
     # 参数校验：kind 只接受 plan / jd
     assert client.get("/api/interview/plan/jobs/latest?kind=video").status_code == 422
+def test_history_logs_and_delete_routes_scoped_by_user(job_env):
+    Session = job_env.Session
+    current = {"user": _user(1)}
+    app = FastAPI()
+    app.include_router(interview_router.router)
+    app.dependency_overrides[get_current_user] = lambda: current["user"]
+
+    def _override_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _override_db
+    client = TestClient(app)
+
+    now = datetime.now()
+    with Session() as db:
+        db.add_all(
+            [
+                InterviewPlanJob(
+                    id="done-1",
+                    user_id=1,
+                    kind="plan",
+                    status="done",
+                    stage="done",
+                    payload={
+                        "company": "甲公司",
+                        "role": "AI Agent 工程师",
+                        "duration_minutes": 120,
+                        "jd": "私密 JD 正文",
+                    },
+                    result={
+                        "title": "计划 A",
+                        "questions": [{"question": "q1"}, {"question": "q2"}],
+                    },
+                    attempts=1,
+                    quota_used=1,
+                    quota_limit=50,
+                    created_at=now - timedelta(minutes=1),
+                ),
+                InterviewPlanJob(
+                    id="failed-1",
+                    user_id=1,
+                    kind="jd",
+                    status="failed",
+                    stage="failed",
+                    payload={"company": "乙公司", "role": "后端工程师"},
+                    error="local: timed out",
+                    attempts=2,
+                    created_at=now,
+                ),
+                InterviewPlanJob(
+                    id="active-1",
+                    user_id=1,
+                    kind="plan",
+                    status="queued",
+                    stage="queued",
+                    payload={"company": "丙公司", "role": "Agent"},
+                    attempts=0,
+                    created_at=now + timedelta(seconds=1),
+                ),
+                InterviewPlanJob(
+                    id="other-1",
+                    user_id=2,
+                    kind="plan",
+                    status="done",
+                    stage="done",
+                    payload={"company": "别家公司", "role": "别人"},
+                    result={"title": "别人的计划", "questions": []},
+                    attempts=1,
+                    created_at=now,
+                ),
+            ]
+        )
+        db.add_all(
+            [
+                InterviewPlanJobLog(
+                    job_id="done-1",
+                    user_id=1,
+                    level="info",
+                    event="submitted",
+                    message="已提交",
+                    created_at=now,
+                ),
+                InterviewPlanJobLog(
+                    job_id="done-1",
+                    user_id=1,
+                    level="info",
+                    event="done",
+                    message="生成完成",
+                    detail={"questionCount": 2},
+                    created_at=now + timedelta(seconds=1),
+                ),
+                InterviewPlanJobLog(
+                    job_id="other-1",
+                    user_id=2,
+                    level="info",
+                    event="done",
+                    message="别人完成",
+                    created_at=now,
+                ),
+            ]
+        )
+        db.commit()
+
+    resp = client.get("/api/interview/plan/jobs")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 3
+    assert [item["id"] for item in body["items"]] == ["active-1", "failed-1", "done-1"]
+    done_item = body["items"][-1]
+    assert done_item["company"] == "甲公司" and done_item["questionCount"] == 2
+    assert done_item["durationMinutes"] == 120 and done_item["hasResult"] is True
+    assert "result" not in done_item and "payload" not in done_item
+    assert body["items"][1]["error"] == "local: timed out"
+
+    # 过滤与参数校验
+    plan_only = client.get("/api/interview/plan/jobs?kind=plan").json()
+    assert [item["id"] for item in plan_only["items"]] == ["active-1", "done-1"]
+    failed_only = client.get("/api/interview/plan/jobs?status=failed").json()
+    assert [item["id"] for item in failed_only["items"]] == ["failed-1"]
+    paged = client.get("/api/interview/plan/jobs?limit=1&offset=1").json()
+    assert paged["total"] == 3 and [item["id"] for item in paged["items"]] == ["failed-1"]
+    assert client.get("/api/interview/plan/jobs?status=bad").status_code == 422
+    assert client.get("/api/interview/plan/jobs?kind=video").status_code == 422
+
+    # 单任务详情带提交参数（供历史复用），但不能看到别人的
+    detail = client.get("/api/interview/plan/jobs/done-1").json()
+    assert detail["payload"]["company"] == "甲公司"
+    assert detail["result"]["title"] == "计划 A"
+    assert client.get("/api/interview/plan/jobs/other-1").status_code == 404
+
+    # 任务日志按用户隔离，按时间正序
+    logs = client.get("/api/interview/plan/jobs/done-1/logs").json()
+    assert logs["jobId"] == "done-1"
+    assert [item["event"] for item in logs["items"]] == ["submitted", "done"]
+    assert logs["items"][1]["detail"]["questionCount"] == 2
+    assert client.get("/api/interview/plan/jobs/other-1/logs").status_code == 404
+
+    # 进行中的任务不能删；已结束的可删，日志一并清理
+    active_del = client.delete("/api/interview/plan/jobs/active-1")
+    assert active_del.status_code == 409 and "生成中" in active_del.json()["detail"]
+    assert client.delete("/api/interview/plan/jobs/other-1").status_code == 404
+    deleted = client.delete("/api/interview/plan/jobs/done-1")
+    assert deleted.status_code == 200 and deleted.json()["deletedId"] == "done-1"
+    assert client.get("/api/interview/plan/jobs/done-1").status_code == 404
+    assert client.get("/api/interview/plan/jobs/done-1/logs").status_code == 404
+    with Session() as db:
+        assert db.query(InterviewPlanJob).filter_by(id="done-1").first() is None
+        assert db.query(InterviewPlanJobLog).filter_by(job_id="done-1").count() == 0
+
+    # 切到用户 2：只能看到自己的任务
+    current["user"] = _user(2)
+    other_list = client.get("/api/interview/plan/jobs").json()
+    assert other_list["total"] == 1
+    assert [item["id"] for item in other_list["items"]] == ["other-1"]
+    assert client.delete("/api/interview/plan/jobs/failed-1").status_code == 404

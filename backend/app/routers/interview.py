@@ -29,10 +29,17 @@ from app.services import interview_library
 from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
 from app.services.interview_plan_jobs import (
+    InterviewJobActiveError,
+    InterviewJobNotFoundError,
     InterviewJobQuotaError,
+    delete_job_for_user,
     get_job_for_user,
+    job_history_item,
+    job_log_to_dict,
     job_to_dict,
     latest_job_for_user,
+    list_job_logs_for_user,
+    list_jobs_for_user,
     submit_interview_job,
 )
 from app.services.interview_schedules import (
@@ -467,6 +474,35 @@ def generate_interview_plan_endpoint(
     )
 
 
+@router.get("/plan/jobs")
+def list_interview_jobs(
+    kind: str | None = Query(default=None, pattern="^(plan|jd)$"),
+    status: str | None = Query(
+        default=None,
+        pattern="^(queued|running|done|failed|cancelled)$",
+    ),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0, le=10000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户的历史生成记录（分页，按创建时间倒序），可按 kind/status 过滤。"""
+    rows, total = list_jobs_for_user(
+        db,
+        user.id,
+        kind=kind,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+    return {
+        "items": [job_history_item(row) for row in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
 @router.get("/plan/jobs/latest")
 def latest_interview_job(
     kind: str = Query(default="plan", pattern="^(plan|jd)$"),
@@ -478,17 +514,48 @@ def latest_interview_job(
     return {"job": job_to_dict(job) if job is not None else None}
 
 
+@router.get("/plan/jobs/{job_id}/logs")
+def get_interview_job_logs(
+    job_id: str,
+    limit: int = Query(default=200, ge=1, le=500),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户某个任务的生成事件日志；别人的任务一律 404。"""
+    rows = list_job_logs_for_user(db, user.id, job_id, limit=limit)
+    if rows is None:
+        raise HTTPException(status_code=404, detail="任务不存在或无权查看")
+    return {"jobId": job_id, "items": [job_log_to_dict(row) for row in rows]}
+
+
 @router.get("/plan/jobs/{job_id}")
 def get_interview_job(
     job_id: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """轮询单个任务状态；任务必须属于当前登录用户，别人的 id 一律当作不存在。"""
+    """单个任务详情（含提交参数，供历史记录复用）；必须属于当前登录用户。"""
     job = get_job_for_user(db, user.id, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="任务不存在或无权查看")
-    return job_to_dict(job)
+    return job_to_dict(job, include_payload=True)
+
+
+@router.delete("/plan/jobs/{job_id}")
+def delete_interview_job(
+    job_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """删除当前用户已结束的历史任务及日志；排队/生成中的任务返回 409。"""
+    try:
+        delete_job_for_user(db, user.id, job_id)
+    except InterviewJobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InterviewJobActiveError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    logger.info("用户删除面试生成历史 user=%s job=%s", user.id, job_id)
+    return {"ok": True, "deletedId": job_id}
 
 
 @router.get("/kb-baseline")

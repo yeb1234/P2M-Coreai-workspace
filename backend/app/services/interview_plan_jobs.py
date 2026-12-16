@@ -39,7 +39,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import InterviewPlanJob
+from app.models import InterviewPlanJob, InterviewPlanJobLog
 from app.services.interview_plan import generate_jd, generate_plan
 from app.services.quota import (
     ai_daily_quota_for,
@@ -53,11 +53,11 @@ logger = logging.getLogger(__name__)
 INTERVIEW_JOB_KINDS = ("plan", "jd")
 INTERVIEW_JOB_KIND_LABELS = {"plan": "模拟面试计划", "jd": "面试 JD 生成"}
 
-# 单次尝试最多重试 2 次（含首次）。本地计划单次预算已到 930s，
-# 再多重试会让用户干等半小时，且每次失败都要重新检索、重新生成。
+# 单次尝试最多重试 2 次（含首次）。本地计划单次预算 930s，
+# 两次都超时最多约 31 分钟，不会让用户干等一小时。
 INTERVIEW_JOB_MAX_ATTEMPTS = 2
 # RQ 单次尝试超时：必须盖住本地计划 930s budget + 联网检索 + 入库余量。
-INTERVIEW_JOB_TIMEOUT_SECONDS = 40 * 60
+INTERVIEW_JOB_TIMEOUT_SECONDS = 20 * 60
 # 结果已经写进 DB，Redis 里的 RQ 记录只留几分钟供对账看状态即可。
 INTERVIEW_JOB_RESULT_TTL_SECONDS = 300
 INTERVIEW_JOB_FAILURE_TTL_SECONDS = 600
@@ -78,6 +78,36 @@ STAGE_RETRY_WAIT = "retry_wait"
 STAGE_DONE = "done"
 STAGE_FAILED = "failed"
 
+STAGE_LABELS = {
+    STAGE_QUEUED: "排队等待",
+    STAGE_STARTING: "开始执行",
+    STAGE_WEB_SEARCH: "联网检索岗位资料",
+    STAGE_BANK: "检索个人题库参考题",
+    STAGE_GENERATING: "模型生成内容",
+    STAGE_RETRY_WAIT: "等待重试",
+    STAGE_DONE: "生成完成",
+    STAGE_FAILED: "生成失败",
+}
+JOB_STATUS_LABELS = {
+    "queued": "排队中",
+    "running": "生成中",
+    "done": "已完成",
+    "failed": "失败",
+    "cancelled": "已取消",
+}
+JOB_LOG_EVENT_LABELS = {
+    "submitted": "提交任务",
+    "enqueued": "进入队列",
+    "enqueue_failed": "投递失败",
+    "started": "开始执行",
+    "stage": "阶段切换",
+    "first_output": "开始输出",
+    "retry": "失败重试",
+    "done": "生成完成",
+    "failed": "生成失败",
+    "recovered": "自动恢复",
+}
+
 _RECOVERY_LOCK_KEY = "ivplan:recovery:lock"
 _RECOVERY_LOCK_TTL_SECONDS = 120
 
@@ -86,11 +116,72 @@ class InterviewJobQuotaError(Exception):
     """每日 AI 额度已用完（路由层转成 HTTP 429）。"""
 
 
+class InterviewJobNotFoundError(Exception):
+    """任务不存在或不属于当前用户。"""
+
+
+class InterviewJobActiveError(Exception):
+    """任务仍在排队/生成中，不能直接删除。"""
+
+
+def _safe_message(value: Any, limit: int = 1000) -> str:
+    return (str(value or "") or "（无）")[:limit]
+
+
+def _append_job_log(
+    job_id: str,
+    user_id: int,
+    level: str,
+    event: str,
+    message: str,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """同时写标准 JSON 日志和任务事件表；日志失败绝不影响主流程。"""
+    safe_level = level if level in ("info", "warning", "error") else "info"
+    safe_message = _safe_message(message)
+    safe_detail = dict(detail) if isinstance(detail, dict) else None
+    log_method = {"info": logger.info, "warning": logger.warning, "error": logger.error}[safe_level]
+    log_method(
+        "[interview_job] job=%s user=%s event=%s %s",
+        job_id,
+        user_id,
+        event,
+        safe_message,
+        extra={
+            "extra_fields": {
+                "job_id": job_id,
+                "user_id": int(user_id),
+                "event": event,
+                "detail": safe_detail or {},
+            }
+        },
+    )
+    db = SessionLocal()
+    try:
+        db.add(
+            InterviewPlanJobLog(
+                job_id=str(job_id),
+                user_id=int(user_id),
+                level=safe_level,
+                event=str(event)[:32],
+                message=safe_message,
+                detail=safe_detail,
+                created_at=datetime.now(),
+            )
+        )
+        db.commit()
+    except Exception:  # noqa: BLE001 —— 迁移未跑/库抖动时降级为仅标准日志
+        db.rollback()
+        logger.warning("写入面试任务日志表失败 job=%s event=%s", job_id, event, exc_info=True)
+    finally:
+        db.close()
+
+
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def job_to_dict(job: InterviewPlanJob) -> dict[str, Any]:
+def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict[str, Any]:
     """把 ORM 任务转成前端轮询用的结构；result 里合并提交时扣的配额快照。"""
     result: dict[str, Any] | None = None
     if isinstance(job.result, dict):
@@ -100,7 +191,7 @@ def job_to_dict(job: InterviewPlanJob) -> dict[str, Any]:
                 "used": int(job.quota_used),
                 "limit": int(job.quota_limit or 0),
             }
-    return {
+    data: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
         "status": job.status,
@@ -113,6 +204,114 @@ def job_to_dict(job: InterviewPlanJob) -> dict[str, Any]:
         "progressText": job.progress_text or "",
         "result": result,
     }
+    if include_payload:
+        data["payload"] = dict(job.payload or {})
+    return data
+
+
+def job_history_item(job: InterviewPlanJob) -> dict[str, Any]:
+    """历史列表项：不返回完整 result / JD / 简历正文，避免列表接口过重。"""
+    payload = dict(job.payload or {})
+    result = job.result if isinstance(job.result, dict) else {}
+    questions = result.get("questions") if isinstance(result, dict) else None
+    question_count = len(questions) if isinstance(questions, list) else 0
+    return {
+        "id": job.id,
+        "kind": job.kind,
+        "status": job.status,
+        "stage": job.stage or STAGE_QUEUED,
+        "error": (job.error or "")[:500],
+        "attempts": int(job.attempts or 0),
+        "createdAt": _iso(job.created_at),
+        "startedAt": _iso(job.started_at),
+        "finishedAt": _iso(job.finished_at),
+        "company": str(payload.get("company") or "")[:120],
+        "role": str(payload.get("role") or "")[:120],
+        "salary": str(payload.get("salary") or "")[:60],
+        "durationMinutes": (
+            int(payload.get("duration_minutes") or 60) if job.kind == "plan" else None
+        ),
+        "questionCount": question_count,
+        "title": str(result.get("title") or "")[:200] if isinstance(result, dict) else "",
+        "hasResult": isinstance(job.result, dict) and bool(job.result),
+    }
+
+
+def job_log_to_dict(row: InterviewPlanJobLog) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "jobId": row.job_id,
+        "level": row.level,
+        "event": row.event,
+        "eventLabel": JOB_LOG_EVENT_LABELS.get(row.event or "", row.event or ""),
+        "message": row.message or "",
+        "detail": row.detail if isinstance(row.detail, dict) else None,
+        "createdAt": _iso(row.created_at),
+    }
+
+
+def list_jobs_for_user(
+    db: Session,
+    user_id: int,
+    *,
+    kind: str | None = None,
+    status: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[InterviewPlanJob], int]:
+    """当前用户的历史任务（按创建时间倒序分页），严格带 user_id 过滤。"""
+    query = db.query(InterviewPlanJob).filter(InterviewPlanJob.user_id == int(user_id))
+    if kind:
+        query = query.filter(InterviewPlanJob.kind == kind)
+    if status:
+        query = query.filter(InterviewPlanJob.status == status)
+    total = int(query.count())
+    rows = (
+        query.order_by(InterviewPlanJob.created_at.desc(), InterviewPlanJob.id.desc())
+        .offset(max(0, int(offset)))
+        .limit(max(1, min(int(limit), 100)))
+        .all()
+    )
+    return rows, total
+
+
+def list_job_logs_for_user(
+    db: Session,
+    user_id: int,
+    job_id: str,
+    *,
+    limit: int = 200,
+) -> list[InterviewPlanJobLog] | None:
+    """返回任务日志（按时间正序）；任务不存在/不属于该用户时返回 None。"""
+    job = get_job_for_user(db, user_id, job_id)
+    if job is None:
+        return None
+    rows = (
+        db.query(InterviewPlanJobLog)
+        .filter(
+            InterviewPlanJobLog.job_id == job.id,
+            InterviewPlanJobLog.user_id == int(user_id),
+        )
+        .order_by(InterviewPlanJobLog.created_at.asc(), InterviewPlanJobLog.id.asc())
+        .limit(max(1, min(int(limit), 500)))
+        .all()
+    )
+    return rows
+
+
+def delete_job_for_user(db: Session, user_id: int, job_id: str) -> None:
+    """删除已结束的历史任务及其日志；排队/生成中的任务不能删。"""
+    job = get_job_for_user(db, user_id, job_id)
+    if job is None:
+        raise InterviewJobNotFoundError("任务不存在或无权操作")
+    if job.status in ("queued", "running"):
+        raise InterviewJobActiveError("任务仍在排队或生成中，完成或失败后才能删除")
+    db.query(InterviewPlanJobLog).filter(
+        InterviewPlanJobLog.job_id == job.id,
+        InterviewPlanJobLog.user_id == int(user_id),
+    ).delete(synchronize_session=False)
+    db.delete(job)
+    db.commit()
 
 
 def active_job_for_user(db: Session, user_id: int, kind: str) -> InterviewPlanJob | None:
@@ -210,6 +409,22 @@ def submit_interview_job(
         raise
     db.refresh(job)
 
+    _append_job_log(
+        job.id,
+        user_id,
+        "info",
+        "submitted",
+        f"已提交{INTERVIEW_JOB_KIND_LABELS.get(kind, '面试 AI')}任务，等待进入后台队列",
+        {
+            "kind": kind,
+            "company": str(payload.get("company") or "")[:120],
+            "role": str(payload.get("role") or "")[:120],
+            "durationMinutes": payload.get("duration_minutes"),
+            "quotaUsed": int(used),
+            "quotaLimit": int(limit),
+        },
+    )
+
     # 投递失败不影响正确性：DB 里已经是 queued，对账线程 / 启动恢复会补投。
     _push_interview_job(job.id)
     return job, False
@@ -225,6 +440,7 @@ def _push_interview_job(job_id: str) -> bool:
         job = db.query(InterviewPlanJob).filter(InterviewPlanJob.id == job_id).first()
         if job is None or job.status != "queued":
             return False
+        job_user_id = int(job.user_id)
         rq_job_id = f"ivplan-{job.id}-{uuid.uuid4().hex[:10]}"
     finally:
         db.close()
@@ -240,6 +456,13 @@ def _push_interview_job(job_id: str) -> bool:
         )
     except Exception:  # noqa: BLE001
         logger.warning("投递面试任务到 RQ 失败，等待对账补投 job=%s", job_id, exc_info=True)
+        _append_job_log(
+            job_id,
+            job_user_id,
+            "warning",
+            "enqueue_failed",
+            "投递后台队列失败，系统会自动补投；若持续失败可重新提交",
+        )
         return False
 
     db = SessionLocal()
@@ -257,6 +480,14 @@ def _push_interview_job(job_id: str) -> bool:
         db.rollback()
     finally:
         db.close()
+    _append_job_log(
+        job_id,
+        job_user_id,
+        "info",
+        "enqueued",
+        "任务已进入后台队列，等待 worker 领取",
+        {"rqJobId": rq_job_id},
+    )
     return True
 
 
@@ -316,27 +547,62 @@ def run_interview_plan_job(job_id: str) -> None:
         if job is None:
             return
         kind = job.kind
+        user_id = int(job.user_id)
         payload = dict(job.payload or {})
         attempts = int(job.attempts or 0)
     finally:
         db.close()
 
+    attempt_started = time.monotonic()
+    _append_job_log(
+        job_id,
+        user_id,
+        "info",
+        "started",
+        f"第 {attempts}/{INTERVIEW_JOB_MAX_ATTEMPTS} 次尝试开始执行"
+        f"（{INTERVIEW_JOB_KIND_LABELS.get(kind, kind)}）",
+        {"kind": kind, "attempt": attempts, "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS},
+    )
+
     stream_parts: list[str] = []
     stream_chars = 0
     flushed_chars = 0
     last_flush = 0.0
+    last_stage: str | None = None
+    first_output_logged = False
 
     def progress(stage: str) -> None:
+        nonlocal last_stage
         fields: dict[str, Any] = {"stage": stage, "updated_at": datetime.now()}
         # 刚进入生成阶段先清空上一轮/上一步的预览，留空等首个 token 到达
         if stage in (STAGE_WEB_SEARCH, STAGE_BANK, STAGE_GENERATING):
             fields["progress_text"] = None
         _set_job_fields(job_id, **fields)
+        if stage != last_stage:
+            last_stage = stage
+            _append_job_log(
+                job_id,
+                user_id,
+                "info",
+                "stage",
+                f"进入阶段：{STAGE_LABELS.get(stage, stage)}",
+                {"stage": stage, "attempt": attempts},
+            )
 
     def on_delta(piece: str) -> None:
-        nonlocal stream_chars, flushed_chars, last_flush
+        nonlocal stream_chars, flushed_chars, last_flush, first_output_logged
         if not piece:
             return
+        if not first_output_logged:
+            first_output_logged = True
+            _append_job_log(
+                job_id,
+                user_id,
+                "info",
+                "first_output",
+                "模型已开始流式输出内容",
+                {"attempt": attempts},
+            )
         stream_parts.append(piece)
         stream_chars += len(piece)
         now_m = time.monotonic()
@@ -379,10 +645,11 @@ def run_interview_plan_job(job_id: str) -> None:
         else:
             raise RuntimeError(f"未知的面试任务类型 kind={kind}")
     except Exception as exc:  # noqa: BLE001 —— 失败要落库、重试或退额度
-        _handle_job_failure(job_id, attempts, exc)
+        _handle_job_failure(job_id, attempts, exc, user_id=user_id)
         return
 
     now = datetime.now()
+    elapsed = round(time.monotonic() - attempt_started, 1)
     _set_job_fields(
         job_id,
         status="done",
@@ -393,10 +660,38 @@ def run_interview_plan_job(job_id: str) -> None:
         finished_at=now,
         updated_at=now,
     )
+    result_dict = result if isinstance(result, dict) else {}
+    questions = result_dict.get("questions")
+    question_count = len(questions) if isinstance(questions, list) else 0
+    title = str(result_dict.get("title") or INTERVIEW_JOB_KIND_LABELS.get(kind, "任务"))
+    done_message = (
+        f"生成完成：{title}（共 {question_count} 题，用时 {elapsed:.0f} 秒）"
+        if kind == "plan"
+        else f"生成完成：{title}（用时 {elapsed:.0f} 秒）"
+    )
+    _append_job_log(
+        job_id,
+        user_id,
+        "info",
+        "done",
+        done_message,
+        {
+            "kind": kind,
+            "attempt": attempts,
+            "elapsedSeconds": elapsed,
+            "questionCount": question_count,
+        },
+    )
     logger.info("面试任务完成 job=%s kind=%s attempts=%s", job_id, kind, attempts)
 
 
-def _handle_job_failure(job_id: str, attempts: int, exc: Exception) -> None:
+def _handle_job_failure(
+    job_id: str,
+    attempts: int,
+    exc: Exception,
+    *,
+    user_id: int | None = None,
+) -> None:
     message = (str(exc) or exc.__class__.__name__)[:2000]
     if attempts < INTERVIEW_JOB_MAX_ATTEMPTS:
         logger.warning(
@@ -406,6 +701,19 @@ def _handle_job_failure(job_id: str, attempts: int, exc: Exception) -> None:
             job_id,
             message,
         )
+        if user_id is not None:
+            _append_job_log(
+                job_id,
+                user_id,
+                "warning",
+                "retry",
+                f"第 {attempts}/{INTERVIEW_JOB_MAX_ATTEMPTS} 次尝试失败，已重新排队重试：{message[:240]}",
+                {
+                    "attempt": attempts,
+                    "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS,
+                    "error": message[:1000],
+                },
+            )
         changed = _set_job_fields(
             job_id,
             status="queued",
@@ -430,9 +738,14 @@ def _handle_job_failure(job_id: str, attempts: int, exc: Exception) -> None:
 
 
 def _fail_job_and_refund(job_id: str, message: str) -> None:
-    """把任务置 failed，并保证配额最多退一次。"""
+    """把任务置 failed，并保证配额最多退一次，同时落一条失败日志。"""
     db = SessionLocal()
     refund_user_id: int | None = None
+    log_user_id: int | None = None
+    log_attempts = 0
+    was_already_failed = False
+    log_refunded = False
+    log_message = (str(message or "") or "未知错误")[:2000]
     try:
         job = (
             db.query(InterviewPlanJob)
@@ -442,6 +755,9 @@ def _fail_job_and_refund(job_id: str, message: str) -> None:
         )
         if job is None or job.status == "done":
             return
+        was_already_failed = job.status == "failed"
+        log_user_id = int(job.user_id)
+        log_attempts = int(job.attempts or 0)
         now = datetime.now()
         job.status = "failed"
         job.stage = STAGE_FAILED
@@ -452,11 +768,27 @@ def _fail_job_and_refund(job_id: str, message: str) -> None:
         if job.quota_used and not job.quota_refunded:
             job.quota_refunded = True
             refund_user_id = int(job.user_id)
+            log_refunded = True
         db.commit()
     finally:
         db.close()
     if refund_user_id is not None:
         refund_ai_daily_quota(refund_user_id)
+    if log_user_id is not None and not was_already_failed:
+        refund_note = "，本次 AI 额度已退还" if log_refunded else ""
+        _append_job_log(
+            job_id,
+            log_user_id,
+            "error",
+            "failed",
+            f"生成失败（共尝试 {log_attempts} 次）{refund_note}：{log_message[:300]}",
+            {
+                "attempt": log_attempts,
+                "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS,
+                "error": log_message[:1000],
+                "quotaRefunded": bool(log_refunded),
+            },
+        )
 
 
 # ── 启动恢复与运行期对账 ────────────────────────────────────────
@@ -496,6 +828,7 @@ def requeue_stale_interview_jobs() -> dict[str, int]:
 
     requeued_ids: list[str] = []
     refund_user_ids: list[int] = []
+    log_events: list[tuple[str, int, str, str, str, dict[str, Any]]] = []
     db = SessionLocal()
     try:
         jobs = (
@@ -506,22 +839,59 @@ def requeue_stale_interview_jobs() -> dict[str, int]:
         )
         now = datetime.now()
         for job in jobs:
-            if job.status == "running":
+            was_running = job.status == "running"
+            if was_running:
                 job.status = "queued"
                 job.stage = STAGE_QUEUED
                 job.started_at = None
                 job.rq_job_id = None
                 job.updated_at = now
-            if int(job.attempts or 0) >= INTERVIEW_JOB_MAX_ATTEMPTS:
+            attempts = int(job.attempts or 0)
+            if attempts >= INTERVIEW_JOB_MAX_ATTEMPTS:
                 job.status = "failed"
                 job.stage = STAGE_FAILED
                 job.error = job.error or "任务重试次数已用尽"
                 job.finished_at = now
+                refunded = False
                 if job.quota_used and not job.quota_refunded:
                     job.quota_refunded = True
+                    refunded = True
                     refund_user_ids.append(int(job.user_id))
+                log_events.append(
+                    (
+                        job.id,
+                        int(job.user_id),
+                        "error",
+                        "failed",
+                        "任务重试次数已用尽，已标记失败"
+                        + ("并退还本次 AI 额度" if refunded else ""),
+                        {"attempt": attempts, "quotaRefunded": refunded, "source": "startup_recovery"},
+                    )
+                )
             else:
                 requeued_ids.append(job.id)
+                if was_running:
+                    log_events.append(
+                        (
+                            job.id,
+                            int(job.user_id),
+                            "warning",
+                            "recovered",
+                            "检测到上次 worker 中断，任务已重置并重新排队",
+                            {"attempt": attempts, "source": "startup_recovery"},
+                        )
+                    )
+                else:
+                    log_events.append(
+                        (
+                            job.id,
+                            int(job.user_id),
+                            "info",
+                            "recovered",
+                            "启动恢复：重新投递仍在排队中的任务",
+                            {"attempt": attempts, "source": "startup_recovery"},
+                        )
+                    )
         db.commit()
     finally:
         db.close()
@@ -531,6 +901,8 @@ def requeue_stale_interview_jobs() -> dict[str, int]:
         refund_ai_daily_quota(user_id)
     for job_id in requeued_ids:
         _push_interview_job(job_id)
+    for job_id, user_id, level, event, message, detail in log_events:
+        _append_job_log(job_id, user_id, level, event, message, detail)
 
     if requeued_ids or refund_user_ids:
         logger.info(
@@ -559,6 +931,7 @@ def reconcile_interview_plan_jobs(limit: int = 50) -> dict[str, int]:
     alive = 0
     failed = 0
     refund_user_ids: list[int] = []
+    log_events: list[tuple[str, int, str, str, str, dict[str, Any]]] = []
     try:
         candidates = (
             db.query(InterviewPlanJob)
@@ -569,6 +942,9 @@ def reconcile_interview_plan_jobs(limit: int = 50) -> dict[str, int]:
         )
         for job in candidates:
             checked += 1
+            job_id = job.id
+            job_user_id = int(job.user_id)
+            attempts = int(job.attempts or 0)
             # 刚入队/刚重排的给正常投递流程一点时间，避免自己和自己抢。
             touched = job.updated_at or job.created_at
             if (
@@ -587,36 +963,63 @@ def reconcile_interview_plan_jobs(limit: int = 50) -> dict[str, int]:
                         continue
                 except Exception:  # noqa: BLE001 —— Redis 抖动时别误判成孤儿
                     alive += 1
-                    logger.warning("查询 RQ 面试任务状态失败 job=%s", job.id, exc_info=True)
+                    logger.warning("查询 RQ 面试任务状态失败 job=%s", job_id, exc_info=True)
                     continue
 
-            if int(job.attempts or 0) >= INTERVIEW_JOB_MAX_ATTEMPTS:
+            if attempts >= INTERVIEW_JOB_MAX_ATTEMPTS:
                 job.status = "failed"
                 job.stage = STAGE_FAILED
                 job.error = job.error or "任务重试次数已用尽"
                 job.finished_at = now
                 job.updated_at = now
+                refunded = False
                 if job.quota_used and not job.quota_refunded:
                     job.quota_refunded = True
-                    refund_user_ids.append(int(job.user_id))
+                    refunded = True
+                    refund_user_ids.append(job_user_id)
                 db.commit()
                 failed += 1
+                log_events.append(
+                    (
+                        job_id,
+                        job_user_id,
+                        "error",
+                        "failed",
+                        "运行期校对判定任务重试次数已用尽，已标记失败"
+                        + ("并退还本次 AI 额度" if refunded else ""),
+                        {"attempt": attempts, "quotaRefunded": refunded, "source": "reconcile"},
+                    )
+                )
                 continue
 
-            if job.status == "running":
+            was_running = job.status == "running"
+            if was_running:
                 job.status = "queued"
                 job.stage = STAGE_QUEUED
                 job.started_at = None
             job.rq_job_id = None
             job.updated_at = now
             db.commit()
-            _push_interview_job(job.id)
+            _push_interview_job(job_id)
             requeued += 1
+            log_events.append(
+                (
+                    job_id,
+                    job_user_id,
+                    "warning",
+                    "recovered",
+                    "运行期校对发现队列中没有活跃任务，已重新投递"
+                    + ("（上次运行中断）" if was_running else ""),
+                    {"attempt": attempts, "source": "reconcile"},
+                )
+            )
     finally:
         db.close()
 
     for user_id in refund_user_ids:
         refund_ai_daily_quota(user_id)
+    for job_id, user_id, level, event, message, detail in log_events:
+        _append_job_log(job_id, user_id, level, event, message, detail)
     if requeued or failed:
         logger.warning(
             "面试任务校对：检查 %d，补投 %d，仍在跑 %d，置失败 %d",

@@ -789,6 +789,35 @@ class InterviewPlanJob(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
+class InterviewPlanJobLog(Base):
+    """面试计划 / JD 后台任务的事件日志（提交、阶段切换、重试、失败、完成）。
+
+    和 interview_plan_jobs 一对多，按用户隔离；任务删除时日志一并清理。
+    日志只记录状态变化与错误摘要，不保存完整 prompt / JD / 简历正文。
+    """
+
+    __tablename__ = "interview_plan_job_logs"
+    __table_args__ = (
+        Index("ix_interview_plan_job_logs_job_created", "job_id", "created_at"),
+        Index("ix_interview_plan_job_logs_user_created", "user_id", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_id = Column(
+        String(64),
+        ForeignKey("interview_plan_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # info / warning / error
+    level = Column(String(16), nullable=False, default="info")
+    # submitted / enqueued / started / stage / first_output / retry / done / failed / recovered
+    event = Column(String(32), nullable=False)
+    message = Column(Text, nullable=False, default="")
+    detail = Column(JsonColumn, nullable=True)
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+
+
 class InterviewSchedule(Base):
     """面试安排：对应一份 JD 与一轮面试，并联动周历时间块。
 

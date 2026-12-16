@@ -102,13 +102,13 @@ _TYPE_ALIASES = {
 MAX_JD_CHARS = 6000
 MAX_RESUME_CHARS = 8000
 
-# 测试阶段：本地模型等待时间整体放宽。
-# 120 分钟模拟面试约 20 题，本机 35B 模型跑完常常要 5–10 分钟，
-# 旧的 230s 会在问题列表输出到一半时被 ReadTimeout 打断。
-LOCAL_PLAN_TIMEOUT_S = 1800
-LOCAL_PLAN_BUDGET_S = 1830
-LOCAL_JD_TIMEOUT_S = 1200
-LOCAL_JD_BUDGET_S = 1230
+# 本地模型等待时间：按实测收敛到合理上限，不再用 30 分钟兜底。
+# 120 分钟模拟面试约 20 题，本机 35B 模型实测约 5 分钟（304s）跑完；
+# 计划给 15 分钟（3 倍余量），JD 生成给 10 分钟，超时后交给队列重试/失败退额度。
+LOCAL_PLAN_TIMEOUT_S = 900
+LOCAL_PLAN_BUDGET_S = 930
+LOCAL_JD_TIMEOUT_S = 600
+LOCAL_JD_BUDGET_S = 630
 
 
 class InterviewPlanError(RuntimeError):
