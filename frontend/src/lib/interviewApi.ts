@@ -48,6 +48,7 @@ export interface InterviewPlanJobPayload {
   styles?: InterviewPlanStyle[];
   extra?: string;
   llm_provider?: InterviewPlanLLMProvider;
+  llm_model?: string;
 }
 
 /** 面试计划 / JD 生成后台任务：刷新页面后靠 id 或 latest 接口按用户恢复。 */
@@ -67,6 +68,8 @@ export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD
   result: TResult | null;
   /** 本次任务提交时选择的模型通道（auto / local / external）。 */
   llmProvider?: InterviewPlanLLMProvider;
+  /** 显式通道下指定的模型名；空字符串表示跟随该通道设置里的模型。 */
+  llmModel?: string;
   /** 单任务详情接口返回的提交参数；历史「复用参数」靠它回填。 */
   payload?: InterviewPlanJobPayload;
   /** 仅提交接口返回：命中了同用户同类型的活跃任务，没有重复扣额度。 */
@@ -97,6 +100,7 @@ export interface InterviewPlanHistoryItem {
   title: string;
   hasResult: boolean;
   llmProvider?: InterviewPlanLLMProvider;
+  llmModel?: string;
   /** 实际产出结果的模型通道与模型名（完成后才有值）。 */
   provider?: string;
   model?: string;
@@ -133,6 +137,7 @@ export async function submitInterviewJDJob(input: {
   salary: string;
   extra?: string;
   llmProvider?: InterviewPlanLLMProvider;
+  llmModel?: string;
 }): Promise<InterviewPlanJob<GeneratedInterviewJD>> {
   return apiFetch<InterviewPlanJob<GeneratedInterviewJD>>('/api/interview/plan/jd', {
     method: 'POST',
@@ -142,6 +147,7 @@ export async function submitInterviewJDJob(input: {
       salary: input.salary,
       extra: input.extra ?? '',
       llm_provider: input.llmProvider ?? 'auto',
+      llm_model: input.llmModel ?? '',
     }),
     // 只负责入队（真正的生成在后台 worker 跑，计划最多 15 分钟、JD 10 分钟），60s 足够覆盖建任务与投递
     timeoutMs: 60000,
@@ -158,6 +164,7 @@ export async function submitInterviewPlanJob(input: {
   durationMinutes: number;
   styles: InterviewPlanStyle[];
   llmProvider?: InterviewPlanLLMProvider;
+  llmModel?: string;
 }): Promise<InterviewPlanJob<InterviewPlan>> {
   return apiFetch<InterviewPlanJob<InterviewPlan>>('/api/interview/plan/generate', {
     method: 'POST',
@@ -170,6 +177,7 @@ export async function submitInterviewPlanJob(input: {
       duration_minutes: input.durationMinutes,
       styles: input.styles,
       llm_provider: input.llmProvider ?? 'auto',
+      llm_model: input.llmModel ?? '',
     }),
     timeoutMs: 60000,
   });

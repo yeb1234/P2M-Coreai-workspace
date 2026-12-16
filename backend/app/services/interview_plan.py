@@ -58,6 +58,11 @@ def normalize_llm_provider(value: str | None) -> str:
     return mode if mode in LLM_PROVIDER_MODES else "auto"
 
 
+def normalize_llm_model(value: str | None) -> str:
+    """模型名只做基础清洗，不限制只能是已知模型；空表示跟随该通道当前配置。"""
+    return str(value or "").replace("\x00", "").strip()[:120]
+
+
 def provider_order(llm_provider: str | None = None) -> list[str]:
     """返回实际尝试的 provider 列表；显式指定时严格单通道，不做跨通道兜底。"""
     mode = normalize_llm_provider(llm_provider)
@@ -823,9 +828,14 @@ def _invoke_jd(
     provider: str,
     prompt: str,
     *,
+    model_override: str | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> tuple[str, str]:
-    config = resolve_config(provider, 0.35)
+    config = (
+        resolve_config(provider, 0.35, model_override=model_override)
+        if model_override
+        else resolve_config(provider, 0.35)
+    )
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
     timeout_s = LOCAL_JD_TIMEOUT_S if provider == "local" else 60
@@ -837,6 +847,7 @@ def _invoke_jd(
         max_tokens=1800,
         timeout_s=timeout_s,
         streaming=provider == "local",
+        model=model_override,
     )
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
@@ -877,10 +888,13 @@ def generate_jd(
     salary: str = "",
     extra: str = "",
     llm_provider: str | None = None,
+    llm_model: str | None = None,
     progress: Callable[[str], None] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     provider_mode = normalize_llm_provider(llm_provider)
+    model_override = normalize_llm_model(llm_model)
+    effective_model = model_override if provider_mode in ("local", "external") else ""
     role = _clean_str(role, 80)
     salary = _clean_str(salary, 40)
     if len(role) < 2:
@@ -899,8 +913,11 @@ def generate_jd(
     errors: list[str] = []
     for provider in provider_order(provider_mode):
         try:
+            jd_kwargs: dict[str, Any] = {"on_delta": on_delta}
+            if effective_model:
+                jd_kwargs["model_override"] = effective_model
             jd, model_name = call_with_retry(
-                lambda: _invoke_jd(provider, prompt, on_delta=on_delta),
+                lambda: _invoke_jd(provider, prompt, **jd_kwargs),
                 provider=provider,
                 model=f"interview-plan-jd:{provider}",
                 max_attempts=1 if provider == "local" else None,
@@ -948,10 +965,15 @@ def _invoke_plan(
     provider: str,
     prompt: str,
     *,
+    model_override: str | None = None,
     target_question_count: int = 0,
     on_delta: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, Any], str]:
-    config = resolve_config(provider, 0.4)
+    config = (
+        resolve_config(provider, 0.4, model_override=model_override)
+        if model_override
+        else resolve_config(provider, 0.4)
+    )
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
     timeout_s = LOCAL_PLAN_TIMEOUT_S if provider == "local" else 120
@@ -964,6 +986,7 @@ def _invoke_plan(
         max_tokens=max_tokens,
         timeout_s=timeout_s,
         streaming=provider == "local",
+        model=model_override,
     )
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
@@ -990,10 +1013,13 @@ def generate_plan(
     duration_minutes: int = 60,
     styles: list[str] | None = None,
     llm_provider: str | None = None,
+    llm_model: str | None = None,
     progress: Callable[[str], None] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     provider_mode = normalize_llm_provider(llm_provider)
+    model_override = normalize_llm_model(llm_model)
+    effective_model = model_override if provider_mode in ("local", "external") else ""
     role = _clean_str(role, 80)
     jd = _clean_str(jd, MAX_JD_CHARS)
     resume = _clean_str(resume, MAX_RESUME_CHARS)
@@ -1045,13 +1071,14 @@ def generate_plan(
             compact=compact,
         )
         try:
+            plan_kwargs: dict[str, Any] = {
+                "target_question_count": target_question_count,
+                "on_delta": on_delta,
+            }
+            if effective_model:
+                plan_kwargs["model_override"] = effective_model
             raw_plan, model_name = call_with_retry(
-                lambda: _invoke_plan(
-                    provider,
-                    prompt,
-                    target_question_count=target_question_count,
-                    on_delta=on_delta,
-                ),
+                lambda: _invoke_plan(provider, prompt, **plan_kwargs),
                 provider=provider,
                 model=f"interview-plan:{provider}",
                 max_attempts=1 if provider == "local" else None,

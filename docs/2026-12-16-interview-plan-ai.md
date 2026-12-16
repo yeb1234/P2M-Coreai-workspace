@@ -416,3 +416,42 @@
 | 浏览器验收（Playwright，路由拦截 Mock 不触发真实模型） | 面试 Agent 顶部出现「本地 LLM 出题 / 外部 LLM 出题」；点击外部快捷按钮后自动切到计划页、通道选中外部、POST body `llm_provider=external`；Mock 结果页显示 `外部 LLM · deepseek-v4.1-flash`、题目正常渲染；历史记录列表显示 `外部 LLM · deepseek-v4.1-flash`；1440px 与 390px 移动端无横向溢出、无 pageerror；截图 `.ui-audit/plan-provider-loading.png`、`plan-provider-result.png`、`plan-provider-mobile.png` |
 
 > 说明：浏览器验收仅对前端真实产物做交互验证，出题接口由 Playwright 路由拦截返回 Mock 结果，未产生真实外部模型费用；真实通道路由与严格不跨通道兜底由后端单测覆盖。
+
+## 十九、聊天与出题模型快捷选型：本地 Qwen4 / DeepSeek V4.1 / Qwen3.8 27B（2026-12-16 晚）
+
+背景：聊天助手和面试出题都希望能在界面里快捷选择具体模型，而不是只切「本地/外部」通道。外部平台（书生·端砚 `https://discovery-api.intern-ai.org.cn/v1`）实测可用模型 10 个：`Agents-A1`、`Atria-Dawn`、`Sage-A1.5`、`Sage-A1.5-Taiyi`、`Sage-S2.1-Flash`、`deepseek-v4.1-flash-1017`、`glm-5.3`、`intern-s2`、`kimi-k3.1-pro`、`qwen3.8-27b`。出题场景实测结论：`deepseek-v4.1-flash-1017` 约 1.7s 响应快；`qwen3.8-27b` 关闭思考后约 2.0s 返回合法 JSON，作为端砚备选；`Sage-S2.1-Flash` 对 thinking-disabled 参数会 400 且容易输出长 reasoning，不作为默认；`kimi-*` 只接受 `temperature=1`；`Sage-A1.5-Taiyi` 不接受 `reasoning_effort`。
+
+### 19.1 模型能力适配与单次覆盖
+
+- `app/services/llm.py`：
+  - `resolve_config(provider, temperature, model_override)` 与 `build_chat_model(..., model=...)` 支持单次模型名覆盖；只覆盖模型名，地址、密钥、超时、重试仍跟随该通道设置。
+  - 端砚网关按模型能力下发参数：`kimi-*` 强制 `temperature=1.0`；仅 `deepseek-v4.1*`、`qwen3.8*`、`agents-a1*`、`atria-dawn*`、`sage-a1.5*`（排除 taiyi）附加 `thinking={"type":"disabled"}` 与 `reasoning_effort="none"`；其他模型不传额外参数，避免 400。
+  - 外部默认主力模型在运行时设置数据库里由 `Sage-S2.1-Flash` 切到 `deepseek-v4.1-flash-1017`（`.env` 同步为同一值）。
+- 聊天选型透传：`AssistantChatCreate` 新增 `llm_provider: auto|local|external`、`llm_model`；`chat_agent.AgentContext` 与 `/chat`、`/chat/stream` 透传；`_chat_provider_order` 显式通道严格单通道、`auto` 才双通道兜底；`_chat_model_override` 只对显式通道生效；done 事件与 `AgentRun.model` 记录实际使用模型。
+- `GET /api/assistant/llm-options`：登录用户可读的只读模型目录，不返回密钥；外部模型列表动态拉取 `/models` 并做 5 分钟进程内缓存，失败回退内置目录 + 当前设置模型；返回本地/外部当前模型、目录、`interview_recommended` 三项推荐（本地 Qwen4 / DeepSeek V4.1 Flash / Qwen3.8 27B）与 `chat_defaults`。
+
+### 19.2 面试出题 `llm_model` 全链路
+
+- `GenerateJDIn` / `GeneratePlanIn` 新增 `llm_model`（最长 120 字），任务 payload 持久化；`job_to_dict` / `job_history_item` 返回 `llmModel`；worker 调 `generate_jd` / `generate_plan` 透传 `llm_model`。
+- `interview_plan.py`：新增 `normalize_llm_model`；仅显式 `local`/`external` 时把请求模型应用到 `resolve_config` 与 `build_chat_model`，`auto` 忽略请求模型；返回结果 `model` 为实际模型名；兼容旧测试 monkeypatch（无覆盖时不传额外关键字参数）。
+- 出题缓存：规范化 payload 增加 `llmModel`，`_model_route(runtime, llm_provider, llm_model)` 同时按通道与请求模型隔离，避免同通道不同模型串缓存；不同模型出题会各自命中自己的缓存。
+
+### 19.3 前端交互
+
+- 聊天助手面板（`AIChatPanel`）：标题下方新增快捷模型选型条，包含「自动 / 本地 / 外部」三态切换与模型下拉；选择持久化到 `localStorage`（`p2.assistant.llmPref.v1`）；目录加载后自动校正失效模型（外部默认 `deepseek-v4.1-flash-1017`，本地跟随配置 `qwen4-35b-a3b-compact`）；发送与 HITL 续跑都会透传 `llm_provider` / `llm_model`；聊天头部显示当前通道与模型（如 `外部 · DeepSeek V4.1 Flash`）。
+- 面试计划页（`InterviewPlanTab`）：保留通道三选一，新增「出题模型」推荐 chips（本地 Qwen4 / DeepSeek V4.1 Flash / Qwen3.8 27B）与「更多外部/本地模型」下拉；选择持久化到 `SavedPlanState.llmModel`；提交、刷新恢复活跃任务、dedupe 恢复、历史复用参数均同步模型；顶部「外部 LLM 出题」快捷按钮默认带 `deepseek-v4.1-flash-1017`；生成中阶段文案显示通道与模型。
+- 设置页（`AISettingsSection`）：外部模型选择框下方新增常用外部模型快捷 chips（DeepSeek V4.1 Flash、Qwen3.8 27B、Sage-S2.1 Flash、GLM-5.3、Kimi K3.1 Pro），点击即更新待保存的外部模型，继续走现有 PUT 保存与密钥掩码逻辑。
+- `frontend/src/lib/videoApi.ts` / `interviewApi.ts` 同步新增 DTO 与 `llmModel` 字段。
+
+### 19.4 测试、部署与验收
+
+| 项 | 结果 |
+| --- | --- |
+| 后端定向回归 | `pytest tests/test_interview_plan.py tests/test_interview_plan_jobs.py tests/test_interview_generation_cache.py tests/test_interview_archives.py tests/test_llm_cache_usage.py -q` → **49 passed** |
+| 前端类型检查 | `npx tsc --noEmit -p tsconfig.app.json` 通过 |
+| 前端 Vitest | `interviewPlanQueue.test.tsx` + `interviewPlan.test.tsx` → **22 passed**（外部提交断言新增 `llmModel=deepseek-v4.1-flash-1017`） |
+| 接口实测 | 登录后 `GET /api/assistant/llm-options` 返回 10 个外部模型、本地 `qwen4-35b-a3b-compact`、三项出题推荐；数据库 `external_model` 已由 `Sage-S2.1-Flash` 切为 `deepseek-v4.1-flash-1017` |
+| 构建与部署 | 前端 `npm run build` 通过；后端镜像 `docker compose build backend` 重建并启动 `backend / worker / interview-worker / frontend` |
+| 浏览器验收（Playwright，路由拦截 Mock） | 聊天助手模型条可见，切外部默认 `deepseek-v4.1-flash-1017`，头部显示「外部 · DeepSeek V4.1 Flash」，改选 `qwen3.8-27b` 后发消息请求体为 `llm_provider=external`、`llm_model=qwen3.8-27b`；面试计划三枚推荐 chips 可见，点 Qwen3.8 27B 后下拉值为 `qwen3.8-27b`，快捷外部出题提交 `llm_provider=external`、`llm_model=deepseek-v4.1-flash-1017`；设置页 5 个常用外部模型 chips 可见；390px 无横向溢出、无 pageerror；截图 `.ui-audit/chat-model-picker.png`、`settings-external-chips.png`、`plan-model-presets.png` |
+
+> 说明：浏览器验收采用 Playwright 路由拦截 Mock，不产生真实外部模型费用。

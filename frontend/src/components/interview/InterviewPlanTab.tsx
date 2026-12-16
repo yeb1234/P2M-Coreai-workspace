@@ -66,6 +66,10 @@ import {
   type InterviewPlanLLMProvider,
 } from '../../lib/interviewApi';
 import {
+  fetchAssistantLlmOptions,
+  type AssistantLlmOptionsDto,
+} from '../../lib/videoApi';
+import {
   DEFAULT_PLAN_STYLES,
   PLAN_STYLE_OPTIONS,
   buildInterviewPlanHtml,
@@ -99,6 +103,12 @@ const LLM_PROVIDER_OPTIONS: Array<{
   { value: 'auto', label: '自动策略', hint: '跟随系统双通道设置' },
   { value: 'local', label: '本地 LLM', hint: '本机显卡 · 隐私且免费' },
   { value: 'external', label: '外部 LLM', hint: '更强 · 优先排题质量' },
+];
+
+const FALLBACK_INTERVIEW_MODEL_PRESETS = [
+  { id: 'local-qwen4', provider: 'local' as const, model: '', label: '本地 Qwen4', note: '本地免费 · 主力' },
+  { id: 'deepseek-v4.1', provider: 'external' as const, model: 'deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash', note: '外部主力 · 排题稳定' },
+  { id: 'qwen3.8-27b', provider: 'external' as const, model: 'qwen3.8-27b', label: 'Qwen3.8 27B', note: '端砚备选 · 出题快' },
 ];
 
 function normalizeLLMProvider(value: unknown): InterviewPlanLLMProvider {
@@ -218,6 +228,8 @@ interface SavedPlanState {
   durationMinutes: number;
   styles: InterviewPlanStyle[];
   llmProvider: InterviewPlanLLMProvider;
+  /** 显式通道下指定的出题模型；空表示跟随该通道设置里的模型。 */
+  llmModel: string;
   plan: InterviewPlan | null;
   jdMeta: GeneratedInterviewJD | null;
   /** 最近一次提交/恢复的后台任务 id（按用户隔离存 localStorage，用于刷新后判断是否已应用过） */
@@ -236,6 +248,7 @@ function defaultState(): SavedPlanState {
     durationMinutes: 60,
     styles: [...DEFAULT_PLAN_STYLES],
     llmProvider: 'auto',
+    llmModel: '',
     plan: null,
     jdMeta: null,
     planJobId: null,
@@ -267,6 +280,7 @@ function readSavedState(): SavedPlanState {
         ? normalizePlanStyles(parsed.styles as InterviewPlanStyle[])
         : fallback.styles,
       llmProvider: normalizeLLMProvider(parsed.llmProvider),
+      llmModel: typeof parsed.llmModel === 'string' ? parsed.llmModel.trim().slice(0, 120) : '',
       plan:
         parsed.plan && Array.isArray(parsed.plan.questions) && parsed.plan.questions.length
           ? parsed.plan
@@ -311,6 +325,8 @@ export const InterviewPlanTab: React.FC<{
   const [durationMinutes, setDurationMinutes] = useState(initial.durationMinutes);
   const [styles, setStyles] = useState<InterviewPlanStyle[]>(initial.styles);
   const [llmProvider, setLlmProvider] = useState<InterviewPlanLLMProvider>(initial.llmProvider);
+  const [llmModel, setLlmModel] = useState(initial.llmModel);
+  const [llmOptions, setLlmOptions] = useState<AssistantLlmOptionsDto | null>(null);
   const [plan, setPlan] = useState<InterviewPlan | null>(initial.plan);
   const [jdMeta, setJdMeta] = useState<GeneratedInterviewJD | null>(initial.jdMeta);
 
@@ -455,6 +471,7 @@ export const InterviewPlanTab: React.FC<{
           durationMinutes,
           styles,
           llmProvider,
+          llmModel,
           plan,
           jdMeta,
           planJobId,
@@ -464,7 +481,54 @@ export const InterviewPlanTab: React.FC<{
     } catch {
       // 存储配额满或隐私模式下忽略：不影响本次生成与导出。
     }
-  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, llmProvider, plan, jdMeta, planJobId, jdJobId]);
+  }, [company, role, salary, extra, jd, resume, durationMinutes, styles, llmProvider, llmModel, plan, jdMeta, planJobId, jdJobId]);
+
+  // 出题模型目录：本地跟随通道配置，外部列出端砚可用模型（含 DeepSeek V4.1 与 Qwen3.8 27B 备选）
+  useEffect(() => {
+    let cancelled = false;
+    fetchAssistantLlmOptions()
+      .then((options) => {
+        if (!cancelled) setLlmOptions(options);
+      })
+      .catch(() => {
+        // 目录接口失败时仍可用内置推荐按钮与默认模型
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const resolvePlanModel = (provider: InterviewPlanLLMProvider, model: string): string => {
+    if (provider === 'auto') return '';
+    if (provider === 'local') {
+      const localModels = llmOptions?.local.models ?? [];
+      if (model && (!llmOptions || localModels.includes(model))) return model;
+      return llmOptions?.local.configured_model || localModels[0] || '';
+    }
+    const externalModels = llmOptions?.external.models ?? [];
+    if (model && (!llmOptions || externalModels.includes(model))) return model;
+    return llmOptions?.chat_defaults.external || 'deepseek-v4.1-flash-1017';
+  };
+
+  const chooseLlmProvider = (provider: InterviewPlanLLMProvider) => {
+    setLlmProvider(provider);
+    if (provider === 'auto') {
+      setLlmModel('');
+    } else if (provider === 'local') {
+      setLlmModel(llmOptions?.local.configured_model || llmOptions?.local.models[0] || '');
+    } else {
+      setLlmModel(llmOptions?.chat_defaults.external || 'deepseek-v4.1-flash-1017');
+    }
+  };
+
+  const chooseInterviewModelPreset = (preset: { provider: 'local' | 'external'; model: string }) => {
+    setLlmProvider(preset.provider);
+    if (preset.provider === 'local') {
+      setLlmModel(llmOptions?.local.configured_model || preset.model || '');
+    } else {
+      setLlmModel(preset.model);
+    }
+  };
 
   const loadHistory = useCallback(async (mode: 'reset' | 'more' = 'reset') => {
     const isMore = mode === 'more';
@@ -721,6 +785,7 @@ export const InterviewPlanTab: React.FC<{
           setPlanJob(job);
           setPlanJobId(job.id);
           if (job.llmProvider) setLlmProvider(normalizeLLMProvider(job.llmProvider));
+          if (job.llmModel !== undefined) setLlmModel(job.llmModel);
           setError('');
           setNotice('');
           return;
@@ -747,6 +812,7 @@ export const InterviewPlanTab: React.FC<{
           setJdJob(job);
           setJdJobId(job.id);
           if (job.llmProvider) setLlmProvider(normalizeLLMProvider(job.llmProvider));
+          if (job.llmModel !== undefined) setLlmModel(job.llmModel);
           setError('');
           setNotice('');
           return;
@@ -848,12 +914,15 @@ export const InterviewPlanTab: React.FC<{
     });
   };
 
-  const handleGenerateJd = async (providerOverride?: InterviewPlanLLMProvider) => {
+  const handleGenerateJd = async (providerOverride?: InterviewPlanLLMProvider, modelOverride?: string) => {
     if (role.trim().length < 2) {
       setError('请先填写目标岗位名称（至少 2 个字）。');
       return;
     }
     const providerToUse = normalizeLLMProvider(providerOverride ?? llmProvider);
+    const modelToUse = providerToUse === 'auto'
+      ? ''
+      : resolvePlanModel(providerToUse, modelOverride !== undefined ? modelOverride : llmModel);
     setError('');
     setNotice('');
     try {
@@ -863,6 +932,7 @@ export const InterviewPlanTab: React.FC<{
         salary: salary.trim(),
         extra: extra.trim(),
         llmProvider: providerToUse,
+        llmModel: modelToUse,
       });
       setJdJobId(job.id);
       if (job.status === 'done') {
@@ -872,6 +942,7 @@ export const InterviewPlanTab: React.FC<{
         if (job.deduped && isInterviewPlanJobActive(job)) {
           const activeProvider = normalizeLLMProvider(job.llmProvider);
           setLlmProvider(activeProvider);
+          if (job.llmModel !== undefined) setLlmModel(job.llmModel);
           setNotice(`检测到你有正在生成的 JD 任务（通道：${llmProviderLabel(activeProvider)}），已直接恢复该任务进度（不会重复扣额度）；如需换通道，等它结束后再提交即可。`);
         }
       }
@@ -881,7 +952,7 @@ export const InterviewPlanTab: React.FC<{
     }
   };
 
-  const handleGeneratePlan = async (providerOverride?: InterviewPlanLLMProvider) => {
+  const handleGeneratePlan = async (providerOverride?: InterviewPlanLLMProvider, modelOverride?: string) => {
     if (role.trim().length < 2) {
       setError('请先填写目标岗位名称（至少 2 个字）。');
       return;
@@ -895,6 +966,9 @@ export const InterviewPlanTab: React.FC<{
       return;
     }
     const providerToUse = normalizeLLMProvider(providerOverride ?? llmProvider);
+    const modelToUse = providerToUse === 'auto'
+      ? ''
+      : resolvePlanModel(providerToUse, modelOverride !== undefined ? modelOverride : llmModel);
     setError('');
     setNotice('');
     try {
@@ -907,6 +981,7 @@ export const InterviewPlanTab: React.FC<{
         durationMinutes,
         styles: normalizePlanStyles(styles),
         llmProvider: providerToUse,
+        llmModel: modelToUse,
       });
       setPlanJobId(job.id);
       if (job.status === 'done') {
@@ -916,6 +991,7 @@ export const InterviewPlanTab: React.FC<{
         if (job.deduped && isInterviewPlanJobActive(job)) {
           const activeProvider = normalizeLLMProvider(job.llmProvider);
           setLlmProvider(activeProvider);
+          if (job.llmModel !== undefined) setLlmModel(job.llmModel);
           setNotice(`检测到你有正在生成的面试计划任务（通道：${llmProviderLabel(activeProvider)}），已直接恢复该任务进度（不会重复扣额度）；如需换通道，等它结束后再提交即可。`);
         }
       }
@@ -932,8 +1008,12 @@ export const InterviewPlanTab: React.FC<{
     if (quickHandledNonceRef.current === quickRequest.nonce) return;
     quickHandledNonceRef.current = quickRequest.nonce;
     const provider = normalizeLLMProvider(quickRequest.provider);
+    const quickModel = provider === 'external'
+      ? (llmOptions?.chat_defaults.external || 'deepseek-v4.1-flash-1017')
+      : resolvePlanModel(provider, llmModel);
     setLlmProvider(provider);
-    void handleGeneratePlan(provider);
+    setLlmModel(quickModel);
+    void handleGeneratePlan(provider, quickModel);
     onQuickRequestHandled?.(quickRequest.nonce);
     // 只响应一次新的快捷请求；表单状态从本次渲染闭包读取最新值。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -988,6 +1068,7 @@ export const InterviewPlanTab: React.FC<{
       setRole(payload.role ?? item.role ?? '');
       setSalary(payload.salary ?? item.salary ?? '');
       setLlmProvider(normalizeLLMProvider(payload.llm_provider ?? item.llmProvider));
+      setLlmModel(payload.llm_model ?? item.llmModel ?? '');
       if (typeof payload.extra === 'string') setExtra(payload.extra);
       if (item.kind === 'plan') {
         if (typeof payload.jd === 'string' && payload.jd.trim()) setJd(payload.jd);
@@ -1311,7 +1392,31 @@ export const InterviewPlanTab: React.FC<{
   const activeProviderMode = normalizeLLMProvider(
     generatingPlan ? (planJob?.llmProvider ?? llmProvider) : (jdJob?.llmProvider ?? llmProvider),
   );
-  const activeProviderLabel = llmProviderLabel(activeProviderMode);
+  const activeModelName = generatingPlan
+    ? (planJob?.llmModel ?? llmModel)
+    : (jdJob?.llmModel ?? llmModel);
+  const activeProviderLabel = `${llmProviderLabel(activeProviderMode)}${
+    activeProviderMode !== 'auto' && activeModelName ? ` · ${activeModelName}` : ''
+  }`;
+  const interviewModelPresets = llmOptions?.interview_recommended?.length
+    ? llmOptions.interview_recommended
+    : FALLBACK_INTERVIEW_MODEL_PRESETS;
+  const externalCatalog = llmOptions?.external.catalog ?? [];
+  const externalModelLabel = (id: string) =>
+    externalCatalog.find((item) => item.id === id)?.label ?? id;
+  const selectedModelValue = llmProvider === 'auto'
+    ? ''
+    : llmProvider === 'local'
+      ? (llmModel || llmOptions?.local.configured_model || llmOptions?.local.models[0] || '')
+      : (llmModel || llmOptions?.chat_defaults.external || 'deepseek-v4.1-flash-1017');
+  const rawModelChoices = llmProvider === 'local'
+    ? (llmOptions?.local.models ?? [])
+    : llmProvider === 'external'
+      ? (llmOptions?.external.models ?? [])
+      : [];
+  const modelChoices = selectedModelValue && !rawModelChoices.includes(selectedModelValue)
+    ? [selectedModelValue, ...rawModelChoices]
+    : rawModelChoices;
   const loadingSteps = generatingPlan
     ? [
         '① 调用联网搜索 MCP（阿里云百炼 WebSearch）检索岗位资料',
@@ -1631,7 +1736,7 @@ export const InterviewPlanTab: React.FC<{
                       aria-checked={active}
                       aria-label={option.label}
                       className={`ip-provider-btn is-${option.value} ${active ? 'is-active' : ''}`}
-                      onClick={() => setLlmProvider(option.value)}
+                      onClick={() => chooseLlmProvider(option.value)}
                       disabled={generatingPlan || generatingJd}
                       title={option.hint}
                     >
@@ -1648,6 +1753,50 @@ export const InterviewPlanTab: React.FC<{
                   );
                 })}
               </div>
+            </div>
+            <div className="ip-model-picker">
+              <span className="ip-provider-title"><Sparkles size={14} /> 出题模型</span>
+              <div className="ip-model-presets" role="group" aria-label="推荐出题模型">
+                {interviewModelPresets.map((preset) => {
+                  const presetModel = preset.provider === 'local'
+                    ? (llmOptions?.local.configured_model || '')
+                    : preset.model;
+                  const active = llmProvider === preset.provider
+                    && (preset.provider === 'local' || selectedModelValue === presetModel);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      className={`ip-model-chip ${active ? 'is-active' : ''}`}
+                      onClick={() => chooseInterviewModelPreset(preset)}
+                      disabled={generatingPlan || generatingJd}
+                      title={preset.note}
+                    >
+                      <strong>{preset.label}</strong>
+                      <em>{preset.note}</em>
+                    </button>
+                  );
+                })}
+              </div>
+              {llmProvider !== 'auto' && (
+                <label className="ip-model-select-wrap">
+                  <span>更多{llmProvider === 'external' ? '外部' : '本地'}模型</span>
+                  <select
+                    className="ip-model-select"
+                    aria-label="选择出题模型"
+                    value={selectedModelValue}
+                    onChange={(event) => setLlmModel(event.target.value)}
+                    disabled={generatingPlan || generatingJd || modelChoices.length <= 1}
+                  >
+                    {modelChoices.map((id) => (
+                      <option key={id} value={id}>
+                        {llmProvider === 'external' ? externalModelLabel(id) : id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="ip-flow-hint">
               <Globe size={14} />
@@ -1666,7 +1815,7 @@ export const InterviewPlanTab: React.FC<{
             {generatingPlan ? <RefreshCw size={15} className="ip-spin" /> : <Sparkles size={15} />}
             {generatingPlan
               ? '正在生成面试计划…'
-              : `生成模拟面试计划（${llmProviderLabel(llmProvider)} · 约 ${estimatedCount} 题）`}
+              : `生成模拟面试计划（${llmProviderLabel(llmProvider)}${llmProvider !== 'auto' && selectedModelValue ? ` · ${llmProvider === 'external' ? externalModelLabel(selectedModelValue) : selectedModelValue}` : ''} · 约 ${estimatedCount} 题）`}
           </button>
         </div>
       </section>

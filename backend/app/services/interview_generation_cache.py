@@ -70,9 +70,16 @@ def _normalize_llm_provider(value: Any) -> str:
     return mode if mode in ("auto", "local", "external") else "auto"
 
 
+def _normalize_llm_model(value: Any) -> str:
+    return str(value or "").replace("\x00", "").strip()[:120]
+
+
 def _normalize_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
     llm_provider = _normalize_llm_provider(
         payload.get("llm_provider", payload.get("llmProvider"))
+    )
+    llm_model = _normalize_llm_model(
+        payload.get("llm_model", payload.get("llmModel"))
     )
     if kind == "jd":
         return {
@@ -81,6 +88,7 @@ def _normalize_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
             "salary": _clean(payload.get("salary"), 40),
             "extra": _clean(payload.get("extra"), 500),
             "llmProvider": llm_provider,
+            "llmModel": llm_model,
         }
     from app.services.interview_plan import (  # 延迟导入，避免服务初始化时拉起重依赖
         MAX_JD_CHARS,
@@ -103,6 +111,7 @@ def _normalize_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         # 风格顺序不影响出题语义，排序后做指纹，避免仅顺序不同就判为未命中
         "styles": sorted(normalize_styles(payload.get("styles") or [])),
         "llmProvider": llm_provider,
+        "llmModel": llm_model,
     }
 
 
@@ -135,6 +144,7 @@ def load_runtime_settings_snapshot(db: Any = None) -> dict[str, Any]:
 def _model_route(
     runtime: dict[str, Any] | None = None,
     llm_provider: str | None = None,
+    llm_model: str | None = None,
 ) -> str:
     """当前模型路由指纹：请求通道 + provider 顺序 + 每个通道的 model/base_url（不含密钥）。
 
@@ -167,10 +177,17 @@ def _model_route(
         "external": ("external_model", "external_llm_model", "external_base_url", "external_llm_base_url"),
         "local": ("local_model", "openai_model", "local_base_url", "openai_base_url"),
     }
-    parts: list[list[str]] = [["policy", policy], ["requested", requested]]
+    override = _normalize_llm_model(llm_model)
+    parts: list[list[str]] = [
+        ["policy", policy],
+        ["requested", requested],
+        ["requestedModel", override],
+    ]
     for provider in order:
         model_key, model_attr, base_key, base_attr = model_attrs[provider]
         model = runtime.get(model_key) or getattr(settings, model_attr, "") or ""
+        if override and requested in ("local", "external") and provider == requested:
+            model = override
         base_url = runtime.get(base_key) or getattr(settings, base_attr, "") or ""
         parts.append([provider, str(model), str(base_url)])
     raw = json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
@@ -217,7 +234,9 @@ def build_fingerprint(
     normalized = _normalize_payload(kind, payload if isinstance(payload, dict) else {})
     prompt_ver = _prompt_version(kind)
     bank_ver = _bank_version(kind)
-    model_route = _model_route(runtime, normalized.get("llmProvider"))
+    model_route = _model_route(
+        runtime, normalized.get("llmProvider"), normalized.get("llmModel")
+    )
     signed = {
         "kind": kind,
         "userId": int(user_id),

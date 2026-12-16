@@ -421,6 +421,9 @@ class AssistantChatCreate(BaseModel):
     use_deep_research: bool = False
     limit: int = Field(default=6, ge=1, le=20)
     resume: AssistantResume | None = None
+    # 聊天助手里的快捷选型：auto 跟随系统策略；local/external 为显式单通道（不跨通道兜底）。
+    llm_provider: Literal["auto", "local", "external"] = "auto"
+    llm_model: str = Field(default="", max_length=120)
 
 
 class AssistantReference(BaseModel):

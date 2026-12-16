@@ -644,6 +644,8 @@ export type ChatStreamEvent =
       }>;
       /** 实际用的 LLM 通道（local / external） */
       provider?: string;
+      /** 实际使用的模型名 */
+      model?: string;
       /** 主通道失败、切到备用时，这里是失败的那家。空/缺省表示没降级。 */
       degraded_from?: string;
       /** 设置页给目标通道写的降级提示；为空时前端用默认文案。 */
@@ -661,6 +663,9 @@ export async function streamAssistantChat(
   options: {
     sessionId?: string;
     pageContext?: string;
+    /** 聊天快捷选型：auto 跟随系统策略；local / external 严格单通道 */
+    llmProvider?: 'auto' | 'local' | 'external';
+    llmModel?: string;
     /** 当前笔记完整正文，供聊天工具保存；不放进提示词 */
     pageNote?: { title: string; markdown: string; surface?: 'sticky' | 'md' };
     systemPrompt?: string;
@@ -684,6 +689,8 @@ export async function streamAssistantChat(
       session_id: options.sessionId || undefined,
       video_id: options.videoId ?? undefined,
       intent: options.intent ?? undefined,
+      llm_provider: options.llmProvider ?? 'auto',
+      llm_model: options.llmModel ?? '',
       resume: options.resume
         ? {
             run_id: options.resume.runId,
@@ -788,6 +795,46 @@ export interface AssistantLlmHealth {
   policy: LlmUsagePolicy;
   external: AssistantLlmHealthItem;
   local: AssistantLlmHealthItem;
+}
+
+export interface AssistantModelCatalogItem {
+  id: string;
+  label: string;
+  note: string;
+}
+
+export interface AssistantInterviewModelPreset {
+  id: string;
+  provider: 'local' | 'external';
+  model: string;
+  label: string;
+  note: string;
+}
+
+/** 聊天/出题快捷选型的模型目录（只读，无密钥）。 */
+export interface AssistantLlmOptionsDto {
+  policy: LlmUsagePolicy;
+  local: {
+    configured_model: string;
+    models: string[];
+  };
+  external: {
+    configured_model: string;
+    models: string[];
+    catalog: AssistantModelCatalogItem[];
+  };
+  interview_recommended: AssistantInterviewModelPreset[];
+  chat_defaults: {
+    local: string;
+    external: string;
+  };
+}
+
+export async function fetchAssistantLlmOptions(): Promise<AssistantLlmOptionsDto> {
+  return apiFetch<AssistantLlmOptionsDto>('/api/assistant/llm-options', {
+    cacheTtlMs: 60_000,
+    timeoutMs: 15000,
+  });
 }
 
 export async function fetchAssistantLlmHealth(): Promise<AssistantLlmHealth> {

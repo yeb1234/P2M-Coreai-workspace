@@ -710,10 +710,13 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     fireEvent.click(screen.getByRole('button', { name: /生成模拟面试计划/ }));
     await flush();
     expect(mockedSubmitPlan).toHaveBeenCalledWith(
-      expect.objectContaining({ llmProvider: 'external' }),
+      expect.objectContaining({
+        llmProvider: 'external',
+        llmModel: 'deepseek-v4.1-flash-1017',
+      }),
     );
     await flush();
-    expect(screen.getByText(/外部 LLM 正在生成结构化题目/)).toBeTruthy();
+    expect(screen.getByText(/外部 LLM · deepseek-v4\.1-flash-1017 正在生成结构化题目/)).toBeTruthy();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);

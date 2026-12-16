@@ -844,22 +844,28 @@ def current_policy() -> str:
     return policy if policy in {"local_first", "external_first", "local_only", "external_only"} else "external_first"
 
 
-def resolve_config(provider: Provider | None = None, temperature: float = 0.2) -> LLMConfig:
+def resolve_config(
+    provider: Provider | None = None,
+    temperature: float = 0.2,
+    model_override: str | None = None,
+) -> LLMConfig:
     """解析某个 provider 的配置。数据库优先，环境变量兜底。
 
     超时 / 重试 / 是否关思考也来自同一份运行时设置，保证设置页看到的值
-    就是实际调用时用的值。
+    就是实际调用时用的值。model_override 只覆盖模型名（聊天/出题页的
+    单次选型），地址、密钥与重试策略仍跟随该通道设置。
     """
     runtime = runtime_settings()
     policy = current_policy()
     if provider is None:
         provider = "external" if policy in ("external_first", "external_only") else "local"
 
+    override = str(model_override or "").replace("\x00", "").strip()[:120]
     options = provider_runtime(provider)
     if provider == "external":
         return LLMConfig(
             provider="external",
-            model=runtime.get("external_model") or settings.external_llm_model,
+            model=override or runtime.get("external_model") or settings.external_llm_model,
             base_url=runtime.get("external_base_url") or settings.external_llm_base_url,
             api_key=runtime.get("external_api_key") or settings.external_llm_api_key,
             temperature=temperature,
@@ -874,7 +880,7 @@ def resolve_config(provider: Provider | None = None, temperature: float = 0.2) -
         )
     return LLMConfig(
         provider="local",
-        model=runtime.get("local_model") or settings.openai_model,
+        model=override or runtime.get("local_model") or settings.openai_model,
         base_url=runtime.get("local_base_url") or settings.openai_base_url,
         api_key=runtime.get("local_api_key") or settings.openai_api_key,
         temperature=temperature,
@@ -908,9 +914,10 @@ def build_chat_model(
     max_tokens: int | None = None,
     streaming: bool = False,
     timeout_s: int | None = None,
+    model: str | None = None,
 ) -> ChatOpenAI:
-    """构造 ChatOpenAI。external 通道强制关闭思考链以换取响应速度。"""
-    config = resolve_config(provider, temperature)
+    """构造 ChatOpenAI。外部通道按模型能力决定是否关闭思考链。"""
+    config = resolve_config(provider, temperature, model_override=model)
     if not config.base_url.strip() or not config.model.strip():
         raise ValueError(
             f"{config.provider} LLM 未配置：缺少接口地址或模型名。请先在设置页补齐。"
@@ -944,14 +951,33 @@ def build_chat_model(
 
     if config.provider == "external" and not config.thinking:
         base = config.base_url.lower()
-        if (
+        model_lower = config.model.lower()
+        # 端砚/Inspire 平台上不同模型对参数很挑：Kimi 只接受 temperature=1；
+        # Sage-S2.1-Flash / intern-s2 / Taiyi 等不支持 reasoning_effort，传了会 400。
+        # 所以只对实测接受「关思考」的模型附加参数，其它模型保持默认兼容模式。
+        if "discovery-api.intern-ai.org.cn" in base:
+            if model_lower.startswith("kimi-"):
+                kwargs["temperature"] = 1.0
+            supports_disable_thinking = (
+                model_lower.startswith("deepseek-v4.1")
+                or model_lower.startswith("qwen3.8")
+                or model_lower.startswith("agents-a1")
+                or model_lower.startswith("atria-dawn")
+                or (
+                    model_lower.startswith("sage-a1.5")
+                    and "taiyi" not in model_lower
+                )
+            )
+            if supports_disable_thinking:
+                kwargs["extra_body"] = {
+                    "thinking": {"type": "disabled"},
+                    "reasoning_effort": "none",
+                }
+        elif (
             "api.deepseek.com" in base
             or "sensenova.cn" in base
-            or "discovery-api.intern-ai.org.cn" in base
         ):
-            # 官方 DeepSeek / 商汤 / intern-ai discovery 网关都认 thinking 开关；
-            # discovery 实测 `thinking={"type":"disabled"}` + reasoning_effort=none
-            # 才会稳定返回 content（只发 chat_template_kwargs 会继续吐 reasoning）。
+            # 官方 DeepSeek / 商汤网关认 thinking 开关。
             kwargs["extra_body"] = {
                 "thinking": {"type": "disabled"},
                 "reasoning_effort": "none",

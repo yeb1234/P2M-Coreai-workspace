@@ -23,8 +23,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import urlparse
@@ -79,6 +81,50 @@ router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 # 和 admin.py 里的掩码占位保持一致：GET 设置接口返回它代替真实密钥，
 # 前端原样回传时表示「这一项没改」，这里也要认。
 MASKED_SECRET = "__MASKED__"
+
+# 端砚平台常见模型目录（顺序即快捷选择顺序）：只做展示与兜底，
+# 实际可用列表会在 /llm-options 里动态拉取 /models 后合并。
+EXTERNAL_MODEL_CATALOG = [
+    {"id": "deepseek-v4.1-flash-1017", "label": "DeepSeek V4.1 Flash", "note": "外部主力 · 结构化稳定"},
+    {"id": "qwen3.8-27b", "label": "Qwen3.8 27B", "note": "端砚备选 · 出题快"},
+    {"id": "Sage-S2.1-Flash", "label": "Sage-S2.1 Flash", "note": "端砚自研 · 推理型"},
+    {"id": "glm-5.3", "label": "GLM-5.3", "note": "通用对话"},
+    {"id": "kimi-k3.1-pro", "label": "Kimi K3.1 Pro", "note": "长文本"},
+    {"id": "Sage-A1.5", "label": "Sage A1.5", "note": "端砚自研"},
+    {"id": "Sage-A1.5-Taiyi", "label": "Sage A1.5 Taiyi", "note": "端砚自研"},
+    {"id": "Atria-Dawn", "label": "Atria Dawn", "note": "平台模型"},
+    {"id": "Agents-A1", "label": "Agents A1", "note": "平台模型"},
+    {"id": "intern-s2", "label": "Intern S2", "note": "平台模型"},
+]
+
+# 面试出题推荐组合：本地 Qwen4（免费）、DeepSeek V4.1 Flash（外部主力）、
+# Qwen3.8 27B（端砚备选，实测思考关闭时约 2 秒返回稳定 JSON）。
+INTERVIEW_MODEL_PRESETS = [
+    {
+        "id": "local-qwen4",
+        "provider": "local",
+        "model": "",
+        "label": "本地 Qwen4",
+        "note": "本地免费 · 日常出题主力",
+    },
+    {
+        "id": "deepseek-v4.1",
+        "provider": "external",
+        "model": "deepseek-v4.1-flash-1017",
+        "label": "DeepSeek V4.1 Flash",
+        "note": "外部主力 · 排题稳定",
+    },
+    {
+        "id": "qwen3.8-27b",
+        "provider": "external",
+        "model": "qwen3.8-27b",
+        "label": "Qwen3.8 27B",
+        "note": "端砚备选 · 约 2 秒响应，JSON 稳定",
+    },
+]
+
+_EXTERNAL_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_EXTERNAL_MODELS_TTL_S = 300
 
 
 @router.get("/capabilities")
@@ -230,6 +276,8 @@ def assistant_chat(payload: AssistantChatCreate, user: User = Depends(get_curren
         system_prompt_extra=payload.system_prompt,
         intent=payload.intent,
         user_message_id=user_message_id,
+        llm_provider=payload.llm_provider,
+        llm_model=(payload.llm_model or "").strip(),
     )
 
     try:
@@ -315,6 +363,8 @@ async def assistant_chat_stream(payload: AssistantChatCreate, user: User = Depen
         system_prompt_extra=payload.system_prompt,
         intent=payload.intent,
         user_message_id=user_message_id,
+        llm_provider=payload.llm_provider,
+        llm_model=(payload.llm_model or "").strip(),
     )
 
     async def event_stream():
@@ -560,6 +610,73 @@ def assistant_llm_health(_admin: User = Depends(require_admin)):
         "policy": runtime.get("llm_usage_policy"),
         "external": llm_health("external"),
         "local": llm_health("local"),
+    }
+
+
+@router.get("/llm-options")
+def assistant_llm_options(user: User = Depends(get_current_user)):
+    """聊天/出题快捷选型用的模型目录（只读，不含密钥）。
+
+    外部平台（书生·端砚）的模型列表从 /models 动态拉取并缓存 5 分钟；
+    拉取失败时回退到内置目录 + 当前设置里的模型。任何登录用户都能调用，
+    这样普通考生/员工在聊天面板里也能自己切本地/外部模型。
+    """
+    runtime = load_assistant_runtime_settings()
+    local_model = str(runtime.get("local_model") or "").strip()
+    external_model = str(runtime.get("external_model") or "").strip()
+    external_base = str(runtime.get("external_base_url") or "").strip()
+    external_key = str(runtime.get("external_api_key") or "").strip()
+
+    discovered: list[str] = []
+    if external_base and external_key:
+        cache_key = hashlib.sha1(
+            f"{external_base}|{external_key}".encode("utf-8")
+        ).hexdigest()
+        now = time.time()
+        cached = _EXTERNAL_MODELS_CACHE.get(cache_key)
+        if cached and now - cached[0] < _EXTERNAL_MODELS_TTL_S:
+            discovered = list(cached[1])
+        else:
+            try:
+                client = OpenAICompatibleClient(
+                    base_url=external_base, api_key=external_key, timeout_s=4
+                )
+                discovered = [
+                    str(item).strip()
+                    for item in client.list_models()
+                    if str(item).strip()
+                ]
+                _EXTERNAL_MODELS_CACHE[cache_key] = (now, list(discovered))
+            except Exception as exc:  # noqa: BLE001 —— 目录失败不能挡住聊天
+                logger.info("拉取外部模型目录失败，使用内置候选: %s", exc)
+                discovered = []
+
+    known_ids = [item["id"] for item in EXTERNAL_MODEL_CATALOG]
+    external_models: list[str] = []
+    for model_id in [*known_ids, *sorted(discovered), external_model]:
+        if model_id and model_id not in external_models:
+            external_models.append(model_id)
+
+    return {
+        "policy": runtime.get("llm_usage_policy"),
+        "local": {
+            "configured_model": local_model,
+            "models": [local_model] if local_model else [],
+        },
+        "external": {
+            "configured_model": external_model,
+            "models": external_models,
+            "catalog": EXTERNAL_MODEL_CATALOG,
+        },
+        "interview_recommended": INTERVIEW_MODEL_PRESETS,
+        "chat_defaults": {
+            "local": local_model,
+            "external": (
+                "deepseek-v4.1-flash-1017"
+                if "deepseek-v4.1-flash-1017" in external_models
+                else external_model
+            ),
+        },
     }
 
 

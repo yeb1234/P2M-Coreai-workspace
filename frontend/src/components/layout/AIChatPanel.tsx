@@ -6,11 +6,29 @@ import { authFetch } from '../../lib/authApi';
 import { openVideoAt } from '../../lib/videoNavigation';
 import {
   fetchAgentActions,
+  fetchAssistantLlmOptions,
   fetchAssistantRuntimeSettings,
   streamAssistantChat,
   undoAgentAction,
+  type AssistantLlmOptionsDto,
   type AssistantRuntimeSettingsDto,
 } from '../../lib/videoApi';
+
+type ChatLlmProvider = 'auto' | 'local' | 'external';
+const CHAT_LLM_PREF_KEY = 'p2.assistant.llmPref.v1';
+
+function readChatLlmPref(): { provider: ChatLlmProvider; model: string } {
+  try {
+    const raw = window.localStorage.getItem(CHAT_LLM_PREF_KEY);
+    if (!raw) return { provider: 'auto', model: '' };
+    const parsed = JSON.parse(raw) as { provider?: string; model?: string };
+    const provider: ChatLlmProvider =
+      parsed.provider === 'local' || parsed.provider === 'external' ? parsed.provider : 'auto';
+    return { provider, model: provider === 'auto' ? '' : String(parsed.model || '') };
+  } catch {
+    return { provider: 'auto', model: '' };
+  }
+}
 import { useDragResize } from '../../hooks/useDragResize';
 import { getAssistantPageContext } from '../../lib/assistantPageContext';
 import { syncAssistantActions, syncAssistantActionUndo } from '../../lib/assistantActionSync';
@@ -656,6 +674,10 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
   };
   const [pageContext, setPageContext] = useAssistantPageContext(chatOpen);
   const [runtimeModelLabel, setRuntimeModelLabel] = useState('');
+  const [llmOptions, setLlmOptions] = useState<AssistantLlmOptionsDto | null>(null);
+  const [chatLlmPref] = useState(readChatLlmPref);
+  const [chatLlmProvider, setChatLlmProvider] = useState<ChatLlmProvider>(chatLlmPref.provider);
+  const [chatLlmModel, setChatLlmModel] = useState(chatLlmPref.model);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const handleMessagesScroll = () => {
@@ -777,7 +799,16 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
         if (!cancelled) setRuntimeModelLabel('');
       }
     };
+    const refreshLlmOptions = async () => {
+      try {
+        const options = await fetchAssistantLlmOptions();
+        if (!cancelled) setLlmOptions(options);
+      } catch {
+        // 目录接口失败时保留现有选型，不阻断聊天
+      }
+    };
     void refreshRuntimeSettings();
+    void refreshLlmOptions();
     window.addEventListener('focus', refreshRuntimeSettings);
     window.addEventListener(ASSISTANT_SETTINGS_CHANGED_EVENT, refreshRuntimeSettings);
     return () => {
@@ -786,6 +817,55 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
       window.removeEventListener(ASSISTANT_SETTINGS_CHANGED_EVENT, refreshRuntimeSettings);
     };
   }, [chatOpen]);
+
+  // 目录加载后校正已保存的模型：失效或为空时回退到该通道推荐默认模型
+  useEffect(() => {
+    if (!llmOptions || chatLlmProvider === 'auto') return;
+    if (chatLlmProvider === 'local') {
+      const models = llmOptions.local.models;
+      if (!models.includes(chatLlmModel)) {
+        setChatLlmModel(models[0] || llmOptions.local.configured_model || '');
+      }
+      return;
+    }
+    const models = llmOptions.external.models;
+    if (!models.includes(chatLlmModel)) {
+      setChatLlmModel(
+        llmOptions.chat_defaults.external || models[0] || llmOptions.external.configured_model || ''
+      );
+    }
+  }, [llmOptions, chatLlmProvider]); // 仅在目录或通道变化时校正，避免干扰用户选择
+
+  useEffect(() => {
+    if (!chatOpen) return;
+    try {
+      window.localStorage.setItem(
+        CHAT_LLM_PREF_KEY,
+        JSON.stringify({ provider: chatLlmProvider, model: chatLlmModel })
+      );
+    } catch {
+      // 隐私模式写不进 localStorage 时忽略
+    }
+  }, [chatLlmProvider, chatLlmModel, chatOpen]);
+
+  const chatModelChoices =
+    chatLlmProvider === 'local'
+      ? llmOptions?.local.models ?? []
+      : chatLlmProvider === 'external'
+        ? llmOptions?.external.models ?? []
+        : [];
+  const externalCatalog = llmOptions?.external.catalog ?? [];
+  const externalModelLabel = (id: string) =>
+    externalCatalog.find((item) => item.id === id)?.label ?? id;
+  const activeModelName =
+    chatLlmProvider === 'auto'
+      ? runtimeModelLabel || model
+      : chatLlmProvider === 'local'
+        ? chatLlmModel || llmOptions?.local.configured_model || '跟随本地配置'
+        : externalModelLabel(chatLlmModel || llmOptions?.external.configured_model || '跟随外部配置');
+  const activeChannelLabel =
+    chatLlmProvider === 'auto' ? '自动' : chatLlmProvider === 'local' ? '本地' : '外部';
+  const chatLlmLabel = `${activeChannelLabel} · ${activeModelName}`;
 
   if (!chatOpen) return null;
 
@@ -886,6 +966,8 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
         systemPrompt: requestSystemPrompt,
         // 把识别出的意图一起存库，历史会话加载后才能还原「当时用的策略」
         intent: detected,
+        llmProvider: chatLlmProvider,
+        llmModel: chatLlmProvider === 'auto' ? '' : chatLlmModel,
         onEvent: (event) => {
           rearmWatchdog();
           switch (event.type) {
@@ -1075,6 +1157,9 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
         pageContext: context.promptContext,
         pageNote: context.notePayload,
         intent: hitl.intent ?? undefined,
+        // HITL 续跑沿用发起时选中的通道/模型，避免确认后又退回系统默认策略
+        llmProvider: chatLlmProvider,
+        llmModel: chatLlmProvider === 'auto' ? '' : chatLlmModel,
         resume: {
           runId: hitl.runId,
           interruptId: hitl.interruptId,
@@ -1223,8 +1308,8 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
         <Bot size={17} className="text-[var(--accent)]" />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-[var(--text-primary)]">灵境小助手</p>
-          <p className="truncate text-xs text-[var(--text-muted)]" title={runtimeModelLabel || model}>
-            {runtimeModelLabel || model}
+          <p className="truncate text-xs text-[var(--text-muted)]" title={chatLlmLabel}>
+            {chatLlmLabel}
           </p>
         </div>
         {/* 原来这里是「续聊中」状态标签：只能看不能用。
@@ -1274,9 +1359,71 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
         </button>
       </div>
 
+      {/* 快捷模型选型：自动跟随系统策略，或显式指定本地/外部通道与具体模型 */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-light)] px-3 py-2">
+        <span className="shrink-0 text-[11px] text-[var(--text-muted)]">模型</span>
+        <div
+          className="inline-flex shrink-0 rounded-lg border border-[var(--border-light)] bg-[var(--bg-elevated)] p-0.5"
+          role="group"
+          aria-label="对话模型通道"
+        >
+          {([
+            { id: 'auto', label: '自动' },
+            { id: 'local', label: '本地' },
+            { id: 'external', label: '外部' },
+          ] as { id: ChatLlmProvider; label: string }[]).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={loading}
+              aria-pressed={chatLlmProvider === item.id}
+              onClick={() => {
+                setChatLlmProvider(item.id);
+                if (item.id === 'auto') {
+                  setChatLlmModel('');
+                } else if (item.id === 'local') {
+                  setChatLlmModel(llmOptions?.local.models[0] || llmOptions?.local.configured_model || '');
+                } else {
+                  setChatLlmModel(
+                    llmOptions?.chat_defaults.external ||
+                      llmOptions?.external.models[0] ||
+                      llmOptions?.external.configured_model ||
+                      ''
+                  );
+                }
+              }}
+              className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                chatLlmProvider === item.id
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="选择对话模型"
+          value={chatLlmProvider === 'auto' ? '' : chatLlmModel}
+          disabled={loading || chatLlmProvider === 'auto' || chatModelChoices.length === 0}
+          onChange={(event) => setChatLlmModel(event.target.value)}
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+        >
+          {chatLlmProvider === 'auto' ? (
+            <option value="">跟随系统策略</option>
+          ) : (
+            chatModelChoices.map((id) => (
+              <option key={id} value={id}>
+                {chatLlmProvider === 'external' ? externalModelLabel(id) : id}
+              </option>
+            ))
+          )}
+        </select>
+      </div>
+
       {/* 聊天历史弹层：贴在 header 下方，不挤压消息区 */}
       {historyOpen && (
-        <div className="absolute left-2 right-2 top-14 z-40 overflow-hidden rounded-[var(--r-2)] border border-[var(--border-medium)] bg-[var(--bg-card)] shadow-[var(--shadow-2)]">
+        <div className="absolute left-2 right-2 top-[5.75rem] z-40 overflow-hidden rounded-[var(--r-2)] border border-[var(--border-medium)] bg-[var(--bg-card)] shadow-[var(--shadow-2)]">
           <div className="flex items-center justify-between border-b border-[var(--border-light)] px-3 py-2">
             <span className="text-xs font-semibold text-[var(--text-primary)]">聊天历史</span>
             <button

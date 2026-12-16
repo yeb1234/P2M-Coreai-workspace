@@ -189,6 +189,9 @@ class AgentContext:
     # 前端 detectIntent() 识别的意图 id。用来决定要不要生成「相关片段」卡片 ——
     # 不是每个意图都该推荐视频（见 _needs_video_references）。
     intent: str | None = None
+    # 聊天快捷选型：auto 走系统策略（双通道兜底）；local/external 严格单通道。
+    llm_provider: str = "auto"
+    llm_model: str = ""
 
 
 # 什么时候才该给「相关片段」卡片。
@@ -1030,12 +1033,29 @@ def _log_channel_failure(provider: str, exc: Exception, *, channel: str) -> None
     )
 
 
+def _chat_provider_order(ctx: AgentContext) -> list[str]:
+    """按快捷选型决定尝试顺序：显式本地/外部只走该通道，auto 才走双通道兜底。"""
+    mode = str(ctx.llm_provider or "auto").strip().lower()
+    if mode in ("local", "external"):
+        return [mode]
+    return fallback_order()
+
+
+def _chat_model_override(ctx: AgentContext, provider: str) -> str | None:
+    mode = str(ctx.llm_provider or "auto").strip().lower()
+    if mode not in ("local", "external") or mode != provider:
+        return None
+    model = str(ctx.llm_model or "").replace("\x00", "").strip()[:120]
+    return model or None
+
+
 def _invoke_with_fallback(
     order: list[str],
     system_prompt: str,
     messages: list[dict],
     *,
     tools: list | None = None,
+    model_override: str | None = None,
 ):
     """按兜底方案依次尝试 provider，返回 (结果, 实际用的 provider, 降级来源)。
 
@@ -1054,7 +1074,11 @@ def _invoke_with_fallback(
         )
 
         def run_provider() -> object:
-            model = build_chat_model(provider, temperature=0.3)
+            model = build_chat_model(
+                provider,
+                temperature=0.3,
+                model=model_override if len(order) == 1 else None,
+            )
             agent = create_react_agent(model, active_tools, prompt=prompt_for_provider)
             return agent.invoke(
                 {"messages": messages},
@@ -1151,9 +1175,10 @@ def _run_chat_impl(ctx: AgentContext, message: str) -> AgentResult:
     # 先按兜底方案决定第一顺位，AgentRun 里记的就是这个。
     # 这里只用于记录模型名；某条通道没配好（例如外部缺 Key）不能拦住整轮兜底，
     # 真正的失败与切换交给 _invoke_with_fallback。
-    order = fallback_order()
+    order = _chat_provider_order(ctx)
+    first_override = _chat_model_override(ctx, order[0])
     try:
-        model = build_chat_model(order[0], temperature=0.3)
+        model = build_chat_model(order[0], temperature=0.3, model=first_override)
     except Exception:  # noqa: BLE001
         model = None
 
@@ -1180,6 +1205,7 @@ def _run_chat_impl(ctx: AgentContext, message: str) -> AgentResult:
             system_prompt,
             messages,
             tools=toolset.tools,
+            model_override=first_override,
         )
         out_messages = result.get("messages", [])
         answer = ""
@@ -1474,8 +1500,9 @@ async def _stream_chat_impl(
         },
     )
 
-    # 按兜底方案决定第一顺位（原来写死 external，设置页的「兜底方案」形同虚设）
-    order = fallback_order()
+    # 按快捷选型/系统策略决定尝试顺序（显式通道严格单通道，auto 才双通道兜底）
+    order = _chat_provider_order(ctx)
+    requested_model = _chat_model_override(ctx, order[0])
 
     # 确认卡跨进程失效：MemorySaver 只在当前进程里有暂停点。Lite 重建/重启后，
     # 旧卡片再点「确认执行」会拿不到 checkpoint，直接 resume 只会断开 SSE。
@@ -1502,7 +1529,10 @@ async def _stream_chat_impl(
     for candidate in order:
         try:
             provider_models[candidate] = build_chat_model(
-                candidate, temperature=0.3, streaming=True
+                candidate,
+                temperature=0.3,
+                streaming=True,
+                model=requested_model if len(order) == 1 else None,
             )
         except Exception as exc:  # noqa: BLE001
             last_model_exc = exc
@@ -1520,6 +1550,7 @@ async def _stream_chat_impl(
     steps: list[dict] = []
     cache_hit_tokens = cache_miss_tokens = 0
     used_provider = order[0]
+    used_model = str(getattr(model, "model_name", "") or "")
     degraded_from: str | None = None
 
     db = SessionLocal()
@@ -1807,6 +1838,7 @@ async def _stream_chat_impl(
                         logger.debug("读取 HITL 最终状态失败", exc_info=True)
 
                 used_provider = provider
+                used_model = str(getattr(model, "model_name", "") or "")
                 degraded_from = order[0] if index > 0 else None
                 break
             except Exception as exc:  # noqa: BLE001
@@ -2015,6 +2047,7 @@ async def _stream_chat_impl(
                 run.output_text = answer[:4000]
                 run.steps = steps
                 run.latency_ms = latency_ms
+                run.model = used_model or run.model
                 db.commit()
             action_records = actions_for_run(db, user_id=ctx.user_id, run_id=run_id)
         finally:
@@ -2034,6 +2067,7 @@ async def _stream_chat_impl(
             "mentioned_videos": mentioned_videos,
             # 前端据此提示「已降级到本地 LLM」：变慢/变差时用户能知道原因
             "provider": used_provider,
+            "model": used_model,
             "degraded_from": degraded_from,
             "degraded_notice": (
                 provider_degraded_notice(used_provider) if degraded_from else ""

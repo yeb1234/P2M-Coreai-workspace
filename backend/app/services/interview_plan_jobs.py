@@ -213,6 +213,7 @@ def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict
         "promptVersion": getattr(job, "prompt_version", None),
         "resultVersion": getattr(job, "result_version", None),
         "llmProvider": llm_provider,
+        "llmModel": str(payload.get("llm_model") or "").strip()[:120],
         "result": result,
     }
     if include_payload:
@@ -246,6 +247,7 @@ def job_history_item(job: InterviewPlanJob) -> dict[str, Any]:
         "title": str(result.get("title") or "")[:200] if isinstance(result, dict) else "",
         "hasResult": isinstance(job.result, dict) and bool(job.result),
         "llmProvider": normalize_llm_provider(payload.get("llm_provider")),
+        "llmModel": str(payload.get("llm_model") or "").strip()[:120],
         "provider": str(result.get("provider") or "")[:20] if isinstance(result, dict) else "",
         "model": str(result.get("model") or "")[:120] if isinstance(result, dict) else "",
         "cacheHit": bool(getattr(job, "cache_hit", False)),
@@ -557,6 +559,7 @@ def submit_interview_job(
             "role": str(payload.get("role") or "")[:120],
             "durationMinutes": payload.get("duration_minutes"),
             "llmProvider": submitted_provider,
+            "llmModel": str(payload.get("llm_model") or "").strip()[:120],
             "quotaUsed": int(used),
             "quotaLimit": int(limit),
             "promptVersion": fingerprint.promptVersion if fingerprint else None,
@@ -829,7 +832,8 @@ def run_interview_plan_job(job_id: str) -> None:
         f"第 {attempts}/{INTERVIEW_JOB_MAX_ATTEMPTS} 次尝试开始执行"
         f"（{INTERVIEW_JOB_KIND_LABELS.get(kind, kind)}）",
         {"kind": kind, "attempt": attempts, "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS,
-         "llmProvider": normalize_llm_provider(payload.get("llm_provider"))},
+         "llmProvider": normalize_llm_provider(payload.get("llm_provider")),
+         "llmModel": str(payload.get("llm_model") or "").strip()[:120]},
     )
 
     fingerprint = _safe_generation_fingerprint(
@@ -925,6 +929,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 salary=str(payload.get("salary") or ""),
                 extra=str(payload.get("extra") or ""),
                 llm_provider=requested_provider,
+                llm_model=str(payload.get("llm_model") or ""),
                 progress=progress,
                 on_delta=on_delta,
             )
@@ -938,6 +943,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 duration_minutes=int(payload.get("duration_minutes") or 60),
                 styles=list(payload.get("styles") or []),
                 llm_provider=requested_provider,
+                llm_model=str(payload.get("llm_model") or ""),
                 progress=progress,
                 on_delta=on_delta,
             )

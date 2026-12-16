@@ -63,6 +63,14 @@ function presetSummary(preset: AssistantPresetDto): string {
   return parts.join(' · ');
 }
 
+const EXTERNAL_QUICK_MODELS = [
+  { id: 'deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash' },
+  { id: 'qwen3.8-27b', label: 'Qwen3.8 27B' },
+  { id: 'Sage-S2.1-Flash', label: 'Sage-S2.1 Flash' },
+  { id: 'glm-5.3', label: 'GLM-5.3' },
+  { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro' },
+];
+
 function formatPresetTime(value: string): string {
   return (value || '').replace('T', ' ').slice(0, 16);
 }
@@ -564,6 +572,28 @@ export function AISettings() {
               {!form[modelKey] && <option value="">请选择模型</option>}
               {options.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
+            {!isLocal && (
+              <div className="mt-2 flex flex-wrap gap-1.5" aria-label="常用外部模型快捷选择">
+                {EXTERNAL_QUICK_MODELS.map((item) => {
+                  const active = form.external_model === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => updateForm({ external_model: item.id })}
+                      aria-pressed={active}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]'
+                          : 'border-[var(--border-light)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {modelListUrl(form[baseKey]) && <p className="mt-1 text-xs text-[var(--text-muted)]">模型列表：<code>{modelListUrl(form[baseKey])}</code></p>}
             {options.length > 0 && form[modelKey] && !options.includes(form[modelKey]) && (
               <p className="mt-1 text-xs leading-5 text-[var(--warn)]">
