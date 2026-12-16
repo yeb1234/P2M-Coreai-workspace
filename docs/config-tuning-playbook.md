@@ -28,7 +28,8 @@
 | 外部通道设置默认 | `external_timeout_s = 120s` | 设置页可调；外部网关 429 时靠重试退避 |
 | 面试计划（本地） | 单次 LLM `900s`，总预算 `930s` | `interview_plan.py` 的 `LOCAL_PLAN_TIMEOUT_S/BUDGET_S`；实测 120 分钟 20 题耗时 304.1s，900s 约 3 倍余量 |
 | 面试 JD（本地） | 单次 LLM `600s`，总预算 `630s` | `interview_plan.py` 的 `LOCAL_JD_TIMEOUT_S/BUDGET_S` |
-| 面试计划输出上限 | 本地 `max(4600, min(12000, 1800 + 题数×420))`；20 题 = 10200；外部 6400 | `interview_plan.py` 的 `_plan_max_tokens()`；按题量线性放宽，避免 20 题 JSON 中途截断 |
+| 面试计划输出上限 | 本地 `max(4600, min(12000, 1800 + 题数×420))`；20 题 = 10200。外部 `max(8000, min(16000, 2200 + 题数×540))`；20 题约 13k，且 >10 题自动分段，每段 ≤9000/约 7600 | `interview_plan.py` 的 `_plan_max_tokens()` / `_external_chunk_max_tokens()`；外部实测 20 题约 11.7k output tokens，旧 6400 会截断 JSON |
+| 面试计划外部超时 | 单次调用 `180s`（每段独立计时） | `EXTERNAL_PLAN_TIMEOUT_S`；旧 120s 对 20 题分两段的余量太窄 |
 | 本地流式与进度落库 | `streaming=True`；进度每 `1.5s` 或 `240` 字符写库、保留尾部 `24000` 字符；前端预览尾部 `5000` 字符 | `interview_plan.py` 本地通道显式开流式；`interview_plan_jobs.py` 的 `INTERVIEW_JOB_PROGRESS_*`；LangChain 构造时显式 `streaming=False` 会让 `.stream()` 退化回 `invoke()` |
 | 后台任务 timeout | `20 分钟`（`1200s`） | `interview_plan_jobs.py` 的 `INTERVIEW_JOB_TIMEOUT_SECONDS`；覆盖单次计划 930s 预算 + 检索/入库余量。每次尝试各投递一个 RQ job、各自享有 20min timeout，而不是一个 job 包两次尝试 |
 | 任务最大尝试 | `2 次` | `INTERVIEW_JOB_MAX_ATTEMPTS`；失败后立即重新入队，退额度只退一次 |

@@ -149,6 +149,11 @@ LOCAL_PLAN_BUDGET_S = 930
 LOCAL_JD_TIMEOUT_S = 600
 LOCAL_JD_BUDGET_S = 630
 
+# 外部模型不是“换 API”就完事：输出风格更啰嗦、单次 JSON 很长，需要独立预算与分段策略。
+# 实测 deepseek-v4.1-flash 120 分钟 20 题约 11.7k output tokens；旧的 6400 会把 JSON 截断。
+EXTERNAL_PLAN_TIMEOUT_S = 180
+EXTERNAL_SEGMENT_THRESHOLD = 10
+
 
 class InterviewPlanError(RuntimeError):
     pass
@@ -196,22 +201,56 @@ def _strip_fence(text: str) -> str:
 
 
 def parse_json_object(text: str) -> dict[str, Any]:
-    cleaned = _strip_fence(text)
+    """宽松解析模型返回的 JSON 对象。
+
+    不同通道的输出习惯不同：
+    - 本地小模型偶尔带代码围栏或前后解释；
+    - 外部模型可能带 BOM、尾随逗号、字符串内未转义换行（strict=False 可修）；
+    - 有的模型会在 JSON 后继续补一句说明，用 raw_decode 只取第一个对象。
+    真正截断（finish_reason=length）不在这里硬修，由调用方给出明确错误。
+    """
+    cleaned = _strip_fence(str(text or "")).lstrip("\ufeff").strip()
+    if not cleaned:
+        raise InterviewPlanError("模型没有返回 JSON 对象")
+
+    def _try_loads(candidate: str) -> dict[str, Any] | None:
+        for strict in (True, False):
+            try:
+                value = json.loads(candidate, strict=strict)
+                if isinstance(value, dict):
+                    return value
+            except json.JSONDecodeError:
+                continue
+        return None
+
+    direct = _try_loads(cleaned)
+    if direct is not None:
+        return direct
+
+    start = cleaned.find("{")
+    if start < 0:
+        raise InterviewPlanError("模型没有返回 JSON 对象")
+
+    # 只解析从第一个 { 开始的完整对象，忽略后面的“以上是结果”等补充文字。
     try:
-        value = json.loads(cleaned)
+        value, _ = json.JSONDecoder(strict=False).raw_decode(cleaned, start)
         if isinstance(value, dict):
             return value
     except json.JSONDecodeError:
         pass
-    start = cleaned.find("{")
+
     end = cleaned.rfind("}")
-    if start >= 0 and end > start:
+    candidate = cleaned[start : end + 1] if end > start else cleaned[start:]
+    last_error: json.JSONDecodeError | None = None
+    for attempt in (candidate, re.sub(r",(\s*[}\]])", r"\1", candidate)):
         try:
-            value = json.loads(cleaned[start : end + 1])
+            value = json.loads(attempt, strict=False)
             if isinstance(value, dict):
                 return value
         except json.JSONDecodeError as exc:
-            raise InterviewPlanError(f"模型返回的 JSON 不合法：{exc}") from exc
+            last_error = exc
+    if last_error is not None:
+        raise InterviewPlanError(f"模型返回的 JSON 不合法：{last_error}") from last_error
     raise InterviewPlanError("模型没有返回 JSON 对象")
 
 
@@ -952,13 +991,159 @@ def generate_jd(
 def _plan_max_tokens(provider: str, target_question_count: int) -> int:
     """按目标题量估算面试计划的输出 token 上限。
 
-    紧凑模式每题约 300–400 token；固定 4600 对 120 分钟（约 20 题）会在
-    题目列表中途截断 JSON，所以本地通道按题量线性放宽，上限 12000。
-    外部通道仍沿用 6400。
+    - 本地紧凑模式每题约 300–400 token，上限 12000；
+    - 外部模型输出更啰嗦（实测 20 题约 11.7k tokens），固定 6400 会截断 JSON。
+      外部单次预算按题量放宽到 16000；长计划另走分段生成，避免单次输出超模型上限。
     """
-    if provider != "local":
-        return 6400
-    return max(4600, min(12000, 1800 + max(0, int(target_question_count)) * 420))
+    count = max(0, int(target_question_count or 0))
+    if provider == "local":
+        return max(4600, min(12000, 1800 + count * 420))
+    return max(8000, min(16000, 2200 + count * 540))
+
+
+def _external_chunk_max_tokens(chunk_question_count: int) -> int:
+    """外部模型分段生成时，每一段的输出预算（约 10 题 ≤ 7600 tokens）。"""
+    count = max(0, int(chunk_question_count or 0))
+    return max(5500, min(9000, 2000 + count * 560))
+
+
+def _external_chunk_prompt(
+    base_prompt: str,
+    *,
+    chunk_index: int,
+    total_chunks: int,
+    start: int,
+    end: int,
+    total_questions: int,
+    prior_questions: list[str],
+) -> str:
+    """给外部模型的分段提示：第一段出计划框架 + 前半题，后续段只续写题目。"""
+    if total_chunks <= 1:
+        return base_prompt
+    count = max(0, end - start + 1)
+    if chunk_index == 0:
+        return f"""{base_prompt}
+
+## 分段生成要求（第 1/{total_chunks} 段，优先于上文“题目数量”要求）
+- 本次先输出完整计划框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 {start}–{end} 题，共 {count} 道题。
+- questions 数组只放这 {count} 道题，不要一次写满 {total_questions} 道；剩余题目下一轮续写。
+- timeline 仍按整场 {total_questions} 道题规划；只输出一个合法 JSON 对象，不要代码围栏。"""
+    prior = "\n".join(f"- 第{i + 1}题：{text[:100]}" for i, text in enumerate(prior_questions))
+    return f"""{base_prompt}
+
+## 分段生成要求（第 {chunk_index + 1}/{total_chunks} 段，优先于上文“题目数量”要求）
+- 只输出一个 JSON 对象：{{"questions": [...]}}，包含整场面试的第 {start}–{end} 题，共 {count} 道题；不要再输出 title、timeline 等其它字段。
+- 不要重复前面已经生成的题目，题型、难度和考察方向要互补。已生成题目：
+{prior or '（无）'}
+- 每道题字段完整，只输出合法 JSON，不要代码围栏和解释。"""
+
+
+def _message_finish_reason(message: Any) -> str:
+    meta = getattr(message, "response_metadata", {}) or {}
+    return str(meta.get("finish_reason") or meta.get("finishReason") or "").strip().lower()
+
+
+def _message_output_tokens(message: Any) -> int:
+    usage = getattr(message, "usage_metadata", {}) or {}
+    try:
+        return int(usage.get("output_tokens") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _external_invoke_json(model: Any, prompt: str, *, label: str) -> dict[str, Any]:
+    """调用外部模型并解析 JSON；明确区分“截断”和普通格式错误，方便日志排查。"""
+    message = model.invoke(prompt)
+    text = _content_to_text(getattr(message, "content", ""))
+    finish = _message_finish_reason(message)
+    if not text.strip():
+        raise InterviewPlanError(f"external 通道返回空内容（{label}）")
+    try:
+        parsed = parse_json_object(text)
+    except InterviewPlanError as exc:
+        output_tokens = _message_output_tokens(message)
+        if finish == "length":
+            raise InterviewPlanError(
+                f"external 模型输出达到 token 上限被截断（{label}，finish_reason=length，"
+                f"字符数 {len(text)}，output_tokens={output_tokens}）"
+            ) from exc
+        raise InterviewPlanError(
+            f"{exc}（{label}，finish_reason={finish or 'unknown'}，字符数 {len(text)}，output_tokens={output_tokens}）"
+        ) from exc
+    logger.info(
+        "外部模型面试计划 %s 解析成功: finish=%s chars=%d output_tokens=%d",
+        label,
+        finish or "unknown",
+        len(text),
+        _message_output_tokens(message),
+    )
+    return parsed
+
+
+def _split_external_ranges(target_question_count: int) -> list[tuple[int, int]]:
+    total = max(1, int(target_question_count or 1))
+    first = (total + 1) // 2
+    return [(1, first), (first + 1, total)]
+
+
+def _invoke_external_plan_chunked(
+    *,
+    base_prompt: str,
+    final_prompt_suffix: str,
+    ranges: list[tuple[int, int]],
+    total_questions: int,
+    model_override: str | None,
+) -> tuple[dict[str, Any], str]:
+    config = (
+        resolve_config("external", 0.4, model_override=model_override)
+        if model_override
+        else resolve_config("external", 0.4)
+    )
+    if not config.base_url or not config.api_key:
+        raise InterviewPlanError("external 通道没有配置")
+    merged: dict[str, Any] = {}
+    collected: list[Any] = []
+    prior_questions: list[str] = []
+    total_chunks = len(ranges)
+    for index, (start, end) in enumerate(ranges):
+        chunk_count = end - start + 1
+        chunk_prompt = _external_chunk_prompt(
+            base_prompt,
+            chunk_index=index,
+            total_chunks=total_chunks,
+            start=start,
+            end=end,
+            total_questions=total_questions,
+            prior_questions=prior_questions,
+        )
+        if final_prompt_suffix:
+            chunk_prompt = f"{chunk_prompt}\n\n## 当前通道补充要求\n{final_prompt_suffix}"
+        chunk_model = build_chat_model(  # type: ignore[arg-type]
+            "external",
+            temperature=0.4,
+            max_tokens=_external_chunk_max_tokens(chunk_count),
+            timeout_s=EXTERNAL_PLAN_TIMEOUT_S,
+            streaming=False,
+            model=model_override,
+        )
+        parsed = _external_invoke_json(chunk_model, chunk_prompt, label=f"分段 {index + 1}/{total_chunks}")
+        raw_questions = parsed.get("questions")
+        if isinstance(raw_questions, dict):
+            raw_questions = [raw_questions]
+        if not isinstance(raw_questions, list) or not raw_questions:
+            raise InterviewPlanError(f"外部模型第 {index + 1}/{total_chunks} 段没有生成面试题")
+        if index == 0:
+            merged = {key: value for key, value in parsed.items() if key != "questions"}
+        collected.extend(raw_questions)
+        for item in raw_questions:
+            if isinstance(item, dict):
+                title = str(item.get("question") or item.get("title") or item.get("prompt") or "").strip()
+            else:
+                title = str(item or "").strip()
+            if title:
+                prior_questions.append(title)
+    merged["questions"] = collected
+    return merged, config.model
 
 
 def _invoke_plan(
@@ -976,31 +1161,66 @@ def _invoke_plan(
     )
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
-    timeout_s = LOCAL_PLAN_TIMEOUT_S if provider == "local" else 120
-    max_tokens = _plan_max_tokens(provider, target_question_count)
-    # streaming=True 必须显式传：否则 ChatOpenAI 构造时带着 streaming=False，
-    # BaseChatModel.stream() 会走 invoke 回退，282s 后照样被 Strata 502 掐断。
-    model = build_chat_model(  # type: ignore[arg-type]
-        provider,
-        temperature=0.4,
-        max_tokens=max_tokens,
-        timeout_s=timeout_s,
-        streaming=provider == "local",
-        model=model_override,
-    )
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
     if suffix:
         final_prompt = f"{prompt}\n\n## 当前通道补充要求\n{suffix}"
+
     if provider == "local":
+        max_tokens = _plan_max_tokens("local", target_question_count)
+        # streaming=True 必须显式传：否则 ChatOpenAI 构造时带着 streaming=False，
+        # BaseChatModel.stream() 会走 invoke 回退，282s 后照样被 Strata 502 掐断。
+        model = build_chat_model(  # type: ignore[arg-type]
+            "local",
+            temperature=0.4,
+            max_tokens=max_tokens,
+            timeout_s=LOCAL_PLAN_TIMEOUT_S,
+            streaming=True,
+            model=model_override,
+        )
         # 120 分钟约 20 题输出很长，非流式会卡在上游约 300s 的断流阈值；流式既保活又能回传预览。
         text = _local_stream_text(model, final_prompt, on_delta)
-    else:
-        message = model.invoke(final_prompt)
-        text = _content_to_text(getattr(message, "content", ""))
-    if not text.strip():
-        raise InterviewPlanError(f"{provider} 通道返回空内容")
-    return parse_json_object(text), config.model
+        if not text.strip():
+            raise InterviewPlanError("local 通道返回空内容")
+        return parse_json_object(text), config.model
+
+    target = max(0, int(target_question_count or 0))
+    # 外部模型：题目多时一次生成整份 JSON 很容易超输出上限，分两段生成并在代码层合并。
+    if target > EXTERNAL_SEGMENT_THRESHOLD:
+        ranges = _split_external_ranges(target)
+        return _invoke_external_plan_chunked(
+            base_prompt=prompt,
+            final_prompt_suffix=suffix,
+            ranges=ranges,
+            total_questions=target,
+            model_override=model_override,
+        )
+
+    max_tokens = _plan_max_tokens("external", target)
+    model = build_chat_model(  # type: ignore[arg-type]
+        "external",
+        temperature=0.4,
+        max_tokens=max_tokens,
+        timeout_s=EXTERNAL_PLAN_TIMEOUT_S,
+        streaming=False,
+        model=model_override,
+    )
+    try:
+        parsed = _external_invoke_json(model, final_prompt, label="单次")
+        return parsed, config.model
+    except InterviewPlanError as exc:
+        # 题量估算偏少或模型格外啰嗦导致截断时，不直接判死：自动改走分段再试一次。
+        if "截断" in str(exc) and target > 4:
+            logger.warning("外部模型单次输出被截断，自动改走分段生成: %s", exc)
+            ranges = _split_external_ranges(target)
+            return _invoke_external_plan_chunked(
+                base_prompt=prompt,
+                final_prompt_suffix=suffix,
+                ranges=ranges,
+                total_questions=target,
+                model_override=model_override,
+            )
+        raise
 
 
 def generate_plan(

@@ -131,6 +131,7 @@
 - `frontend/src/data/interview/projectProfiles.ts`：项目档案同步到 147 线上口径，补齐 P12、P01，更新 P1/P2/P3/P4/P5/P6/P7/P8/P9/P10/P12M/P02/P03；旧题里的 P1 SimTrack / P7 HarnessAuto / P8 全栈抽卡迁到 `*_LEGACY` 独立档案，避免旧题误用新项目背景。
 - `frontend/src/components/interview/InterviewPlanTab.tsx` 的迁移逻辑扩展为同时识别最早简版与 2026-12-16 首次 P12 版两个旧默认模板，旧缓存自动迁移到新模板；用户手动编辑或上传的简历保持原样。
 - 验证：前端定向测试与全量测试通过，`npm run build` 通过；内置浏览器刷新并进入「AI 面试计划」后，简历框显示新模板且包含「P12 企业 Harness 研发中台 / DeepSeek Harness / P12M」。
+- **2026-12-17 更正（P2 口径）**：上面这条里 P2 的「五种路由、FTS5 + 向量双索引」是 2026-12-16 沿用 147 看板的旧描述，与当前代码不符。已同步更正 `frontend/src/data/interview/projectProfiles.json`（及后端镜像 `backend/app/data/interview_projects.json`）与 `frontend/src/data/interview/planDefaults.ts` 默认简历：P2 技术栈改为 PostgreSQL 17 + pgvector / Redis + RQ / Docker Compose / LangGraph / Faster-Whisper；检索改为「三路召回（pg_trgm 词法 + 视频级路径元数据 + pgvector HNSW 向量）+ 加权 RRF（k=60，0.8/1.2/1.5）+ bge-reranker-v2-m3 cross-encoder 重排」，查询改写为规则式不调 LLM；对话改为 LangGraph ReAct + 受治理工具集 + interrupt 写前确认，不再是五种意图路由。旧默认简历（含上述旧口径）保留为 `V3_DEFAULT_CANDIDATE_RESUME` 迁移哨兵，已保存旧默认值的浏览器会自动迁到新模板；更正记录见 `docs/docs-refresh-2026-12-17.md` 第 7 节。
 - 口径说明：以 147 线上 2026-12-15 版本作为项目事实源；P12 标注为本地开发版本、未部署公网，P12M 按交互原型与集成边界讲，不写成已上线产线。
 
 ## 十、本地模型超时放宽（2026-12-16 下午，提交 `dda9ec7`）
@@ -140,7 +141,7 @@
 改动：
 
 - `services/llm.py`：新增测试阶段下限 `LOCAL_TEST_TIMEOUT_FLOOR_S = 300`；`build_chat_model` 对本地通道取 `max(显式 timeout, 设置页 local_timeout_s, 300)`，业务里写死的短超时不再把本地长输出中途掐断；业务显式更大的值（如计划 900s）继续按大的来。
-- `services/interview_plan.py`：本地计划单次 LLM `900s`、总预算 `930s`；本地 JD 单次 `600s`、总预算 `630s`；`_plan_max_tokens()` 改为按题量动态计算——本地 `max(4600, min(12000, 1800 + 题数×420))`（20 题 = 10200，上限 12000），外部通道仍 6400。
+- `services/interview_plan.py`：本地计划单次 LLM `900s`、总预算 `930s`；本地 JD 单次 `600s`、总预算 `630s`；`_plan_max_tokens()` 改为按题量动态计算——本地 `max(4600, min(12000, 1800 + 题数×420))`（20 题 = 10200，上限 12000）；外部通道当时仍 6400（12-17 实测会截断，已改为动态预算 + 分段生成，见第二十一节）。
 - 默认配置：`local_timeout_s` 默认从 180s 调到 600s（`database.py`、`schemas.py`、`admin_settings.py`、前端 `AISettingsSection.tsx`）；生产库 `assistant_runtime_settings` 已写入 `local_timeout_s=600`。
 - 前端 / 网关：`learningApi.ts`、`noteAiApi.ts`、`videoApi.ts`、`NotesPage.tsx` 等长请求超时同步放宽；`artifacts/demo-hub/nginx-p2-demo.conf` 与主 nginx 代理超时对齐。
 - 测试：新增 `backend/tests/test_local_timeout_floor.py`；实测 120 分钟计划在本地模型下约 264 秒生成 20 题。
@@ -463,3 +464,25 @@
 - **缓存指纹已包含选型**：`interview_generation_cache` 的 `modelRoute` 会纳入快捷选型的 `llmProvider` / `llmModel` 覆盖；换模型或换通道不会误用旧缓存结果。完整字段见 `docs/2026-12-16-cache-version-logging.md` 第 2.1 节。
 - **检索侧环境影响**：出题过程中的联网/题库检索仍会用到 SiliconFlow embedding / rerank；遇到 429 时由客户端 RPM/TPM 限流与退避保护，失败分别降级纯词法或 LLM listwise，不会让出题任务直接报错。
 - **统一说明**：模型错误分类、节流、退避、跨通道规则与各业务调用矩阵统一见 [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md)。
+
+## 二十一、2026-12-17 补记：外部模型出题不能只换 API
+
+背景：本地 Qwen4 生成 120 分钟（20 题）计划正常，但显式选择外部 `deepseek-v4.1-flash-1017` 时连续两次报 `模型返回的 JSON 不合法：Expecting ',' delimiter: line 158 column 6 (char 12839)`。排查确认不是 API 地址或密钥问题，而是外部出题链路沿用本地假设：
+
+- 旧 `_plan_max_tokens("external", 20) = 6400`，但 DeepSeek 非紧凑提示词输出实测 `finish_reason=length`、`output_tokens=6400`、约 12.7k 字符，JSON 在题目中途被截断；同一提示词把预算放到 12000 可完整返回 20 题（`output_tokens=11695`，约 27s）。
+- 外部模型还会输出 BOM、尾随逗号、字符串内换行、JSON 后附加解释等本地提示词里很少见的噪声。
+- 外部单次调用超时旧值 120s，长输出边界太紧。
+
+改动（`services/interview_plan.py`）：
+
+- **外部独立输出预算**：`_plan_max_tokens("external", 题数) = max(8000, min(16000, 2200 + 题数×540))`；外部计划单次超时 `EXTERNAL_PLAN_TIMEOUT_S = 180s`，不再复用 120s。
+- **长计划分段生成**：目标题数 > 10 时拆两段——第 1 段生成计划框架 + 前半题，第 2 段只续写剩余题目 JSON 数组，代码层按顺序合并 `questions`；每段预算 `max(5500, min(9000, 2000 + 题数×560))`，并在第二段提示中带上前半题标题防止重复。单次生成若仍因 `finish_reason=length` 截断，题数 > 4 会自动改走分段再试一次。
+- **解析更宽容**：`parse_json_object` 支持 BOM、代码围栏、前后解释文字、`strict=False`（字符串内换行）、尾随逗号，以及 `raw_decode` 只取第一个 JSON 对象；截断不硬修，明确抛出含 `finish_reason=length`、字符数、`output_tokens` 的错误。
+- **日志可排查**：外部每段解析成功记录 `finish_reason / chars / output_tokens`；失败错误带段号与 token 数。
+- **版本与缓存**：`INTERVIEW_PLAN_PROMPT_VERSION` 递增为 `ip-plan-2026.12.17.1`，使旧的截断失败口径与旧缓存 key 自然隔离。
+
+验证：
+
+- 单测：`tests/test_interview_plan.py` 25 passed（新增外部动态预算、JSON 噪声修复、20 题两段合并、截断错误信息）；相关 5 文件 52 passed。
+- 真实外部模型复现（同一份失败任务输入，20 题）：单次 12000 预算返回 20 题、`finish_reason=stop`；分段方案约 24.2s 返回合并 20 题，`normalize_plan` 后题数 20、timeline 合计 120 分钟。
+- 已重建并重启 `backend / worker / interview-worker`。

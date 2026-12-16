@@ -23,8 +23,8 @@ OBJECT_CACHE_SCHEMA_VERSION = "v1"
 EVENT_LOG_SCHEMA_VERSION = "v1"
 JOB_LOG_SCHEMA_VERSION = "v1"
 
-# 出题提示词版本：改 _plan_prompt / _jd_prompt 后必须递增。
-INTERVIEW_PLAN_PROMPT_VERSION = "ip-plan-2026.12.16.2"
+# 出题提示词版本：改 _plan_prompt / _jd_prompt / 外部分段提示后必须递增。
+INTERVIEW_PLAN_PROMPT_VERSION = "ip-plan-2026.12.17.1"
 INTERVIEW_JD_PROMPT_VERSION = "ip-jd-2026.12.16.2"
 # 生成结果 JSON 结构版本：改结果字段契约后递增。
 INTERVIEW_RESULT_SCHEMA_VERSION = "1"

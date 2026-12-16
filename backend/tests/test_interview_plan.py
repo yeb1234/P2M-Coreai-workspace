@@ -292,12 +292,93 @@ def test_local_plan_timeouts_and_tokens_cover_120_minutes():
     assert plan._plan_max_tokens("local", 20) >= 9000
     assert plan._plan_max_tokens("local", 9) >= 4600
     assert plan._plan_max_tokens("local", 60) == 12000
-    assert plan._plan_max_tokens("external", 20) == 6400
+    # 外部模型输出更啰嗦：20 题实测约 11.7k output tokens，不能再固定 6400
+    assert plan._plan_max_tokens("external", 20) >= 12000
+    assert plan._plan_max_tokens("external", 9) >= 6400
+    assert plan._plan_max_tokens("external", 60) == 16000
+    assert plan._external_chunk_max_tokens(10) <= 9000
     # 测试阶段本地等待被大幅放宽（旧值 230s / 90s）
     assert plan.LOCAL_PLAN_TIMEOUT_S >= 900
     assert plan.LOCAL_PLAN_BUDGET_S > plan.LOCAL_PLAN_TIMEOUT_S
     assert plan.LOCAL_JD_TIMEOUT_S >= 600
     assert plan.LOCAL_JD_BUDGET_S > plan.LOCAL_JD_TIMEOUT_S
+
+
+def test_parse_json_object_repairs_common_external_model_noise():
+    assert plan.parse_json_object('\ufeff{"ok": true,}') == {"ok": True}
+    assert plan.parse_json_object('{"jd": "第一行\n第二行"}')["jd"] == "第一行\n第二行"
+    assert plan.parse_json_object('{"ok": true}\n以上是完整结果') == {"ok": True}
+    assert plan.parse_json_object('结果如下：{"ok": true, "items": [1, 2,],} 完毕') == {"ok": True, "items": [1, 2]}
+
+
+def test_external_plan_segments_long_interview_and_merges_questions(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_build(provider, **kwargs):
+        assert provider == "external"
+        calls.append({"kwargs": kwargs})
+
+        def invoke(prompt):
+            calls[-1]["prompt"] = prompt
+            if len(calls) == 1:
+                questions = [
+                    {"question": f"前段题 {i}", "type": "scenario", "difficulty": "中档", "minutes": 6}
+                    for i in range(1, 11)
+                ]
+                payload = {"title": "外部模型分段计划", "questions": questions}
+            else:
+                questions = [
+                    {"question": f"后段题 {i}", "type": "project", "difficulty": "高级", "minutes": 6}
+                    for i in range(11, 21)
+                ]
+                payload = {"questions": questions}
+            return SimpleNamespace(
+                content=json.dumps(payload, ensure_ascii=False),
+                response_metadata={"finish_reason": "stop"},
+                usage_metadata={"output_tokens": 4000},
+            )
+
+        return SimpleNamespace(invoke=invoke)
+
+    monkeypatch.setattr(plan, "build_chat_model", fake_build)
+    monkeypatch.setattr(
+        plan,
+        "resolve_config",
+        lambda provider, temperature=0, model_override=None: SimpleNamespace(
+            base_url="https://example.com/v1", api_key="test-key", model=model_override or "deepseek"
+        ),
+    )
+    monkeypatch.setattr(plan, "provider_prompt_suffix", lambda provider: "")
+
+    payload, model_name = plan._invoke_plan(
+        "external", "基础提示词", model_override="deepseek-test", target_question_count=20
+    )
+
+    assert model_name == "deepseek-test"
+    assert len(calls) == 2
+    assert "第 1/2 段" in calls[0]["prompt"] and "第 1–10 题" in calls[0]["prompt"]
+    assert "第 2/2 段" in calls[1]["prompt"] and "第 11–20 题" in calls[1]["prompt"]
+    assert "前段题 1" in calls[1]["prompt"]
+    assert all(call["kwargs"]["timeout_s"] == plan.EXTERNAL_PLAN_TIMEOUT_S for call in calls)
+    assert all(call["kwargs"]["max_tokens"] <= 9000 for call in calls)
+    assert payload["title"] == "外部模型分段计划"
+    assert len(payload["questions"]) == 20
+    assert payload["questions"][0]["question"] == "前段题 1"
+    assert payload["questions"][-1]["question"] == "后段题 20"
+
+
+def test_external_invoke_reports_length_truncation_clearly():
+    message = SimpleNamespace(
+        content='{"title": "被截断", "questions": [{"question": "题目"]}',
+        response_metadata={"finish_reason": "length"},
+        usage_metadata={"output_tokens": 6400},
+    )
+    model = SimpleNamespace(invoke=lambda prompt: message)
+    try:
+        plan._external_invoke_json(model, "prompt", label="单次")
+        assert False, "截断的 JSON 应当抛 InterviewPlanError"
+    except plan.InterviewPlanError as exc:
+        assert "截断" in str(exc) and "finish_reason=length" in str(exc) and "6400" in str(exc)
 
 
 def test_generate_plan_reports_progress_stages_for_background_job(monkeypatch):
