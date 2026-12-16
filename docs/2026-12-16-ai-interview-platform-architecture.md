@@ -2,7 +2,8 @@
 
 > 版本：v0.1（方案评审稿） · 日期：2026-12-16  
 > 配套交互 Mock：`artifacts/ai-interview-mock/ai-interview-mock.html`（纯前端 Mock，题库取自 P2 站内真实题库）  
-> 面向场景：中小企业 / 制造业 / 出海团队的「简历投递 → 飞书排期 → 双机位自动面试 → 动态题库 → 证据评分 → 人工复核」初面流程。
+> 面向场景：中小企业 / 制造业 / 出海团队的「简历投递 → 飞书排期 → 双机位自动面试 → 动态题库 → 证据评分 → 人工复核」初面流程。  
+> 与现有 P2 的衔接（2026-12-16 更新）：P2 已落地出题结果缓存（`services/interview_generation_cache.py`）、统一对象缓存（`services/cache_store.py`）、统一版本口径（`core/versions.py`）与事件日志（`core/event_log.py` + `system_event_logs`），本方案中的出题缓存、评分 / 解析任务日志、版本追踪可直接复用这些底座，详见 `docs/2026-12-16-cache-version-logging.md`。
 
 ## 0. 结论先行
 
@@ -55,7 +56,7 @@ P2 已有技术栈和资产可以直接复用：
 - 题库：`frontend/src/data/interview/questions.json` 共 **428 题**：
   - 按 track：general 294、project 56、handwrite 78；
   - 按 group：agent 147、backend 197、llm 58、delivery 25、bonus 1；
-- 现有 `/api/interview/plan/jobs`、`/api/interview/plan/jobs/{id}/logs`、`/api/interview/archives` 的任务、日志、档案模式可以平移到自动面试的 job / session / report 存档中。
+- 现有 `/api/interview/plan/jobs`、`/api/interview/plan/jobs/{id}/logs`、`/api/interview/archives` 的任务、日志、档案模式可以平移到自动面试的 job / session / report 存档中；出题结果缓存（按用户 + 规范化输入 + 提示词 / 题库 / 模型路由版本）与统一对象缓存 / 事件日志 / 版本口径已落地，见 `docs/2026-12-16-cache-version-logging.md`。
 
 **建议新增模块**：`auto_interview`（自动面试编排 + 评分报告），仍然部署在同一个 FastAPI 应用内，worker 独立进程消费任务。等并发面试量真实上来后再拆服务。
 
@@ -388,11 +389,11 @@ flowchart TB
 | API | FastAPI（模块化单体） | 已有栈；SSE / WebSocket 支持好；同步代码简单 |
 | 实时媒体 | LiveKit（自建或云）或同等级 SFU + TURN | 不自研 SFU；WebRTC 需要 SFU 处理多路录制与转发；WebSocket 只做信令与状态同步 |
 | 数据库 | PostgreSQL + pgvector | 业务关系、审计、题库版本与向量检索一体；MVP 不需要独立向量库 |
-| 缓存 / 队列 | Redis + RQ（沿用现有）或 Celery | 会话状态、幂等、重试、锁；单机小规模够用 |
+| 缓存 / 队列 | Redis + RQ（沿用现有）+ P2 `cache_store` 对象缓存层 | 会话状态、幂等、重试、锁；对象缓存 L1 进程内 + Redis L2、失败熔断降级；出题 / 题库结果按版本化 key 复用，模型路由变化自动失效 |
 | 对象存储 | MinIO / S3 | 简历、视频、音频、转写、截图；业务库只存对象 key 与元数据 |
 | LLM | LLM Gateway 统一接入，默认成本优先模型（如 DeepSeek-V4.1-Flash），可配置 | 结构化 JSON、低温度、超时重试、模型版本可追踪；评分/追问与模型解耦 |
 | ASR | 可插拔：云端实时 ASR 或本地 Whisper / FunASR | 先用托管服务验证体验，量大或数据敏感再切自建 |
-| 可观测 | Langfuse + 结构化日志 + Prometheus 指标 | P2 已有 Langfuse 埋点经验；记录 LLM trace、延迟、失败率 |
+| 可观测 | Langfuse + 结构化日志 + `system_event_logs` 事件表 + `core/versions.py` 版本口径 | P2 已有 Langfuse / JSONL 经验；`core/event_log.py` 提供脱敏事件写库与管理端查询，任务 / 会话 / 评分版本可追溯 |
 
 ### 5.3 实时面试时序
 
@@ -439,7 +440,7 @@ sequenceDiagram
 | `rubric_score` | id, answer_id, dimension, score, rubric_results_json, confidence, model, rubric_version | 逐题评分结果与证据引用 |
 | `integrity_event` | id, session_id, ts, type, severity, payload_json | 双机位、切屏、人脸等事件 |
 | `report` | id, session_id, overall, verdict, status, review_action, reviewed_by, generated_at | 报告与人工复核状态 |
-| `audit_log` | id, actor, action, resource, ts, meta_json | 查看、导出、改判、删除等操作审计 |
+| `audit_log` | id, actor, action, resource, ts, meta_json | 查看、导出、改判、删除等操作审计；P2 现行统一事件表为 `system_event_logs`（category / level / event / user_id / entity_type / entity_id / detail JSONB / request_id / schema_version / created_at），新模块的事件应复用同一张表或保持相同字段约定 |
 | `llm_trace` | id, session_id, stage, model, prompt_tokens, completion_tokens, latency_ms, status | LLM 调用可观测；可与 Langfuse 关联 |
 
 **索引与约束**：`interview_session(token_hash)` 唯一；`session_question(session_id, order_no)` 唯一；`resume_asset(sha256)` 用于重复投递检测；`answer_evidence` 大文本可放 JSONB 或对象存储，DB 只留摘要与引用。
@@ -462,6 +463,8 @@ sequenceDiagram
 | `POST /api/auto-interview/reports/{id}/review` | 人工复核动作（推进 / 加面 / 人才库），写审计 |
 | `GET /api/auto-interview/jobs/{id}/logs` | 复用任务日志模式查询解析/评分/通知日志 |
 | `GET /api/auto-interview/archives` | 历史报告、题库、简历存档分页与删除（复用既有 archives 模式） |
+
+> 现行 P2 已有的配套管理接口：`GET /api/admin/cache/stats`（API 缓存 + `object_cache` 统计）、`POST /api/admin/cache/clear`（清 API 与对象缓存并写 `cache.cleared`）、`GET /api/admin/versions`（产品 / 缓存 / 日志 / 提示词 / 结果结构版本）、`GET /api/admin/event-logs`（按分类 / 事件名查询统一事件日志）。自动面试新增的解析 / 评分 / 通知任务应复用 `core/event_log.py` 与同一套版本字段。
 
 ### 5.6 数据一致性与失败模式
 

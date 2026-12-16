@@ -124,6 +124,7 @@
 | E-36 | 视频任务用 `job_id` 关联 trace 与业务 | `AiJob.id`、`job_scope(job_id=...)`、`AiJob.video_id` | 代码 + worker 验证 | 已验证（边界见 §4） |
 | E-37 | 面试计划/JD 持久化任务队列与刷新恢复 | `services/interview_plan_jobs.py`、`routers/interview.py`、`worker.py`（`interview_plan` 队列、20s 对账） | `tests/test_interview_plan_jobs.py`、`interviewPlanQueue.test.tsx` + 浏览器实测 296s/19 题 | 已验证 |
 | E-38 | 本地模型测试期超时下限与动态输出预算 | `services/llm.py`（`LOCAL_TEST_TIMEOUT_FLOOR_S=300`）、`services/interview_plan.py`（计划 900/930、JD 600/630、`_plan_max_tokens`） | 实测 + `docs/2026-12-16-interview-plan-ai.md`、`docs/config-tuning-playbook.md` | 已验证 |
+| E-39 | 出题结果缓存、统一对象缓存、版本口径与事件日志 | `services/interview_generation_cache.py`、`services/cache_store.py`、`core/versions.py`、`core/event_log.py`、迁移 `f6a7b8c9d0e1`（`system_event_logs` + 任务表缓存列 + 索引清理） | `tests/test_interview_generation_cache.py` 9 例 + 定向回归 85 项通过；线上 `alembic_version=f6a7b8c9d0e1`、`/health` 返回 `7.6.1`、`ix_*` 索引 114→98；`docs/2026-12-16-cache-version-logging.md` | 已验证 |
 
 ## 4. 缺口与不能吹的部分
 
@@ -143,9 +144,10 @@
 
 ## 5. 2026-12-16 增补
 
-- **规模更新**：37 个 ORM 模型、70 个 service 模块、19 个路由组（含 `/api/interview` 的简历解析、计划任务与面试安排/复盘接口）、18 个受治理 Agent 工具不变；Alembic 10 个 revision，head `b2c3d4e5f6a7`（面试安排与复盘表）。
+- **规模更新**：40 个 ORM 模型、74 个 service 模块、19 个路由组（含 `/api/interview` 的简历解析、计划任务、资料档案与面试安排/复盘接口）、18 个受治理 Agent 工具不变；Alembic 14 个 revision，head `f6a7b8c9d0e1`（出题缓存列、`system_event_logs` 与冗余索引清理）。
 - **回归更新**：后端 31 个测试文件、184 passed / 2 skipped；前端 60 文件 / 454 用例；在 `test_interview_plan_jobs.py` 与 `interviewPlanQueue.test.tsx` 基础上新增 `test_interview_schedules.py` 4 例与 `interviewScheduleTab.test.tsx` 3 例。
 - **面试安排与复盘**：`interview_schedules` / `interview_reviews` 两张表，安排可关联 JD 快照、轮次、高层/老板出席，保存即向 `schedule_items` upsert 周历事件（取消/删除软删、恢复复用同一条）；复盘保存推进为 completed 并支持一键预填下一轮；复盘助手为规则提示，不调 LLM、不扣额度。
 - **新能力**：AI 模拟面试计划与 JD 生成（联网搜索 MCP `web_search` + 本题库参考 + 简历解析 + 按题量动态 `max_tokens`）；任务走 `interview_plan_jobs` 表 + RQ `interview_plan` 队列 + 独立 `interview-worker`，按 `user_id` 隔离，刷新自动恢复；本地模型测试期超时放宽（单次 floor 300s / 默认 600s，计划 900/930、JD 600/630）。
 - **实测**：120 分钟约 20 题 296s 完成 19 题（`attempts=1`），20 分钟 3 题 66s；此前会报 `local: Request timed out`。
 - **面试表述要点**：会讲“为什么同步 HTTP 改队列、超时预算怎么对齐、幂等退额度怎么做”，不把 12-13 旧数字（134 passed / 55 文件 / 428 用例）当现行；调优方法论见 `docs/config-tuning-playbook.md`，队列细节见 `docs/background-tasks.md`。
+- **2026-12-16 晚 `d5de91f` 增补（缓存 / 版本 / 日志）**：出题结果缓存按「用户 + 规范化输入 + 提示词 / 结果 / 题库数据 / 模型路由版本」命中，提交命中不扣额度不入队、worker 命中退额度；对象缓存收敛为 `cache_store`（L1 256 条 / 16MB / 上限 60s + Redis L2、2MB 单条上限、20s 熔断降级）；`system_event_logs` 统一事件表记录归档 / 面试安排 / 缓存清理，任务日志新增 `cache_hit`；`core/versions.py` 统一产品 / 缓存 / 日志 / 提示词 / 结果结构版本，管理端新增 `/api/admin/versions`、`/api/admin/event-logs`、扩展 `/api/admin/cache/*`；生产库迁移到 `f6a7b8c9d0e1`，`ix_*` 索引 114→98。测试新增 `test_interview_generation_cache.py` 9 例，本轮定向回归 85 项通过，全量未重跑。

@@ -1,6 +1,6 @@
 # 日志：够用就好
 
-> 状态：事实已核实（核对基线 2026-11-16）
+> 状态：事实已核实（核对基线 2026-11-16；2026-12-16 新增统一事件日志 `core/event_log.py` 与 `system_event_logs` 表）
 
 ## 一、为什么写两处
 
@@ -100,3 +100,28 @@ Alembic 在**应用进程内部**跑迁移（`database.py` 的 `ensure_runtime_s
 - 整站异常先跑 `bash scripts/diagnose.sh`：第 2 段是健康探针最后输出（容器 unhealthy 时唯一还活着的诊断信息），第 8 段列应用日志文件与轮转口径（`scripts/diagnose.sh:37-52,102-109`）。
 - 接口 500 但日志没细节：先 `logq.sh errors` 拿异常类型和 `request_id`，再 `logq.sh req <id>` 拉全量。
 - 日志口径与服务清单的对应关系见 `docs/docker.md`。
+
+## 七、统一事件日志（2026-12-16 起）
+
+在原有 stdout / JSONL 双通道之上，新增业务事件日志模块 `backend/app/core/event_log.py` 和持久化表 `system_event_logs`（迁移 `f6a7b8c9d0e1`），统一「结构化日志 + 可查询审计事件」的写法。
+
+| 入口 | 作用 |
+|---|---|
+| `write_log(category, event, level, message, user_id, entity_type, entity_id, detail, span)` | 写标准 JSON 日志（logger `p2.event`），自动带 `category/event/...` 与 `observability.request_id`；返回结构化 record |
+| `record_event(..., db=None)` | 先调 `write_log`，再把同一事件写入 `system_event_logs`；传已有 `db` 时在调用方事务内写，不传用独立 `SessionLocal`；写库失败只记 debug，不影响业务 |
+| `event_to_dict(row)` | 把 ORM 行转成 API 结构 |
+
+脱敏与截断：`detail` 中键名含 `password / token / secret / api_key / apikey / authorization / cookie` 的值（含嵌套字典）统一替换为 `<redacted>`；列表/标量字符串截断到 500 字符；`message` 最长 2000 字符；敏感键不会被写进库。
+
+`system_event_logs` 字段：`category`、`level`、`event`、`message`、`user_id`（外键 `ON DELETE SET NULL`）、`entity_type`、`entity_id`、`detail(JSONB)`、`request_id`、`schema_version`（`EVENT_LOG_SCHEMA_VERSION=v1`）、`created_at`；索引 `(category, created_at)`、`(entity_type, entity_id, created_at)`、`(user_id, created_at)`。
+
+已接入的事件分类：
+
+- `interview_plan_job`：`interview_plan_job_logs` 的 `submitted / enqueued / enqueue_failed / started / stage / first_output / retry / cache_hit / done / failed / recovered` 通过 `_append_job_log` 同步走 `write_log(persist=False)` + 原任务日志表；纯 JSON 日志 logger 为 `p2.event`。
+- `interview_archive`：`archive.created`（非去重的新建档案）、`archive.deleted`。
+- `interview_schedule`：`schedule.created / updated / review_saved / deleted`。
+- `cache`：`cache.cleared`（管理端清缓存）。
+
+管理端查询（管理员权限）：`GET /api/admin/event-logs?category=&event=&limit=` 按时间倒序返回事件，默认最多 50 条、上限 200 条；`GET /api/admin/versions` 返回所有版本口径。历史数据不要直接改表，排查仍可先用 `logq.sh req <request_id>` 关联 JSONL 日志与事件表里的 `request_id`。
+
+事件日志只存元数据、状态和错误摘要，不存 JD / 简历 / 用户回答正文。

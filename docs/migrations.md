@@ -1,6 +1,6 @@
 # 数据库迁移机制
 
-> 状态：事实已核实（2026-12-16 晚复核：版本链 13 个 revision，当前 head `e5f6a7b8c9d0`；ORM 模型 39 个）
+> 状态：事实已核实（2026-12-16 晚复核：版本链 14 个 revision，当前 head `f6a7b8c9d0e1`；ORM 模型 40 个）
 
 ## 一、两套机制并存（2026-11-16 现状，不是「已全部迁完」）
 
@@ -29,13 +29,15 @@ PostgreSQL 上同时存在两套结构管理机制，启动时按顺序都跑：
 | `b2c3d4e5f6a7` | `versions/2026_12_16_1500-b2c3d4e5f6a7_interview_schedules.py` | 面试安排 `interview_schedules`、复盘 `interview_reviews` 与索引/唯一约束（`a1b2c3d4e5f7`）；DDL 全部 `IF NOT EXISTS`，可兼容启动时 `create_all` 先建表 |
 | `c3d4e5f6a7b8` | `versions/2026_12_16_1630-c3d4e5f6a7b8_interview_job_progress.py` | 面试计划/JD 任务表增加 `progress_text` 列，保存本地流式生成的实时输出进度（`b2c3d4e5f6a7`）；`ADD COLUMN IF NOT EXISTS`，可重复执行 |
 | `d4e5f6a7b8c9` | `versions/2026_12_16_1710-d4e5f6a7b8c9_interview_job_logs.py` | 新增面试计划/JD 任务事件日志表 `interview_plan_job_logs`（`job_id` / `user_id` 双索引，外键随任务/用户级联删除），支撑生成日志与历史排障（`c3d4e5f6a7b8`）；`CREATE TABLE IF NOT EXISTS` |
-| `e5f6a7b8c9d0` | `versions/2026_12_16_1830-e5f6a7b8c9d0_interview_archives.py` | **当前 head**：新增面试资料档案表 `interview_archives`（`user_id`、`kind=jd/bank/resume`、`content JSONB`、`content_hash`、`source_job_id`，唯一索引 `(user_id, source_job_id)` 与 `(user_id, content_hash)` 普通索引，外键随用户级联删除），支撑 JD / 生成题库 / 简历存档（`d4e5f6a7b8c9`）；`CREATE TABLE IF NOT EXISTS` |
+| `e5f6a7b8c9d0` | `versions/2026_12_16_1830-e5f6a7b8c9d0_interview_archives.py` | 新增面试资料档案表 `interview_archives`（`user_id`、`kind=jd/bank/resume`、`content JSONB`、`content_hash`、`source_job_id`，唯一索引 `(user_id, source_job_id)` 与 `(user_id, content_hash)` 普通索引，外键随用户级联删除），支撑 JD / 生成题库 / 简历存档（`d4e5f6a7b8c9`）；`CREATE TABLE IF NOT EXISTS` |
+| `f6a7b8c9d0e1` | `versions/2026_12_16_2210-f6a7b8c9d0e1_generation_cache_logs_indexes.py` | **当前 head**：`interview_plan_jobs` 增加 `input_hash / prompt_version / result_version / cache_hit / reused_from_job_id`；新增统一事件日志表 `system_event_logs` 与三个索引；`DROP INDEX IF EXISTS` 清理 19 个历史冗余 / 重复索引（`e5f6a7b8c9d0`） |
 
-baseline revision 写死在 `database.py` 的 `BASELINE_REVISION`，发布后凝固。此前 2026-12-16 核对生产库 `alembic_version = a1b2c3d4e5f7`；面试安排交付后推进到 `b2c3d4e5f6a7`；本地流式修复重建后推进到 `c3d4e5f6a7b8`，`interview_plan_jobs.progress_text` 列存在；v7.4.0 推进到 `d4e5f6a7b8c9`，`interview_plan_job_logs` 表存在；v7.5.0 资料档案推进到 `e5f6a7b8c9d0`，`interview_archives` 表存在。
+baseline revision 写死在 `database.py` 的 `BASELINE_REVISION`，发布后凝固。此前 2026-12-16 核对生产库 `alembic_version = a1b2c3d4e5f7`；面试安排交付后推进到 `b2c3d4e5f6a7`；本地流式修复重建后推进到 `c3d4e5f6a7b8`，`interview_plan_jobs.progress_text` 列存在；v7.4.0 推进到 `d4e5f6a7b8c9`，`interview_plan_job_logs` 表存在；v7.5.0 资料档案推进到 `e5f6a7b8c9d0`，`interview_archives` 表存在；2026-12-16 缓存 / 版本 / 日志优化推进到 `f6a7b8c9d0e1`，`system_event_logs` 表存在、`interview_plan_jobs` 新列存在，生产库 `ix_*` 索引从 114 降到 98。
 
 ### 运行时补齐（migrations.py）
 
 - `upgrade_postgres`：先 `CREATE EXTENSION IF NOT EXISTS vector / pg_trgm`，再 `Base.metadata.create_all`，然后逐条 `CREATE INDEX IF NOT EXISTS` 与幂等补列，最后建 `content_chunks`（`migrations.py:89-92,110-202`）。
+- 2026-12-16 新增 `_ensure_interview_generation_cache(conn)`：幂等给 `interview_plan_jobs` 补 5 个缓存 / 版本列并确保 `system_event_logs` 索引存在；已接入 `upgrade_postgres_lite` 与 `upgrade_postgres`，供不走 Alembic 的 Lite / 运行时启动路径兜底。
 - `upgrade_sqlite_legacy`：SQLite 路径的最小结构，不跑 Alembic（`migrations.py:212`；`database.py:461-463`）。
 
 ## 二、启动链路
@@ -94,7 +96,8 @@ alembic upgrade head     # 升到 head
 
 ## 六、模型对齐口径
 
-- `models.py` 共 39 个 ORM 模型，挂在 `Base.metadata`（`backend/app/models.py`，`__tablename__` 计数 39；2026-12-16 新增 `interview_plan_jobs`、`interview_plan_job_logs`、`interview_archives`、`interview_schedules`、`interview_reviews`）。
+- `models.py` 共 40 个 ORM 模型，挂在 `Base.metadata`（`backend/app/models.py`，`__tablename__` 计数 40；2026-12-16 新增 `interview_plan_jobs`、`interview_plan_job_logs`、`interview_archives`、`interview_schedules`、`interview_reviews`、`system_event_logs`）。
+- 2026-12-16 清理模型冗余索引：主键去掉多余的 `index=True`；`AssetRepository.slug`、`InterviewPlanJob.user_id`、`InterviewArchive.user_id`、`InterviewAttempt.user_id/created_at`、`InterviewCardState.user_id`、`InterviewQuestionReport.user_id/question_id` 的单列索引移除，由主键、唯一约束或 `user_id` 前缀复合索引覆盖。
 - `content_chunks` 不在此映射内，见第三节。
 - 旧文档里「49 个索引」「262 列、82 个索引完全一致」等列/索引计数，是 2026-11-16 首次引入 baseline 时的实测数字，本次未对当前库复核；需要精确数字时在库内 `information_schema` 现查。
 

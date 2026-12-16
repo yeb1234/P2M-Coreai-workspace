@@ -65,3 +65,19 @@ npx vitest run
 ```
 
 本次结果：后端 180 passed / 2 skipped；前端 59 文件 / 451 用例通过；文档改动以 `git diff` 为准，提交时只包含本轮 docs 与 README/CHANGELOG 文件。
+
+## 五、2026-12-16 晚补充校对（出题缓存 / 版本 / 日志优化 `d5de91f` 后）
+
+> 以下为同日晚工程优化落地后的增量同步；上文第一～四节保留当日上午校对时的原始记录，数字以本次及 `docs/README.md` 现行口径为准。
+
+- 新建 `docs/2026-12-16-cache-version-logging.md`：出题结果缓存指纹 / TTL / 命中路径、`cache_store` 接口与容量 / 降级、`system_event_logs` 与冗余索引清理、`versions.py` 口径、事件日志与管理接口、验证部署、后续扩展注意。
+- `docs/versioning.md`：补充后端 `core/versions.py` 统一版本口径（产品版本环境变量 / package.json / 回退 `7.6.1` + 缓存 / 日志 / 提示词 / 结果结构版本）、防漂移测试与发布时同步 `FALLBACK_APP_VERSION`。
+- `docs/logging.md`：新增第七节统一事件日志（`core/event_log.py`、`system_event_logs`、脱敏截断、任务日志 `p2.event`、归档 / 日程 / 缓存清理事件、`/api/admin/event-logs`）。
+- `docs/migrations.md`：revision 13 → 14，head 更新为 `f6a7b8c9d0e1`，补迁移行、生产库索引 114 → 98、运行时 `_ensure_interview_generation_cache` 幂等补列、ORM 模型 40 个与冗余索引清理说明。
+- `docs/background-tasks.md`：面试计划 / JD 提交与 worker 两条缓存命中路径、命中不扣 / 退额度、任务新列与 `cache_hit` 日志、管理端缓存 / 版本 / 事件接口、排查 SQL 加 `cache_hit/reused_from_job_id`。
+- `docs/config-tuning-playbook.md`：缓存与数据库旋钮、2.3 缓存与版本预算表、队列日志补充出题缓存与统一事件日志、硬经验 9 → 10 条（缓存 key 带版本、命中补退额度、指纹读取不反查库）。
+- `docs/PERFORMANCE.md`：顶部追加 `d5de91f` 出题缓存 / 统一对象缓存 / 冗余索引清理的结构性收益记录。
+- `docs/2026-12-16-interview-plan-ai.md`：追加第十六节（缓存指纹、两条命中路径、对象缓存迁移、迁移与索引、版本 / 事件日志、定向回归 85 项、部署结果）。
+- `docs/2026-12-16-ai-interview-platform-architecture.md`：更新与现有 P2 的衔接、技术选型缓存 / 可观测行、数据模型沿用 `system_event_logs`、管理接口（缓存 / 版本 / 事件日志）。
+- `docs/README.md`、`backend/README.md`、`docs/testing-workflow.md`、`docs/interview/01-project-evidence.md`（新增 E-39 与增补）、`docs/interview/04-test-and-evaluation.md`（8.3）：同步结构计数（40 ORM / 74 services / 14 revision / 34 测试文件）、head、缓存 / 版本 / 日志入口与测试口径。
+- 未重跑全量后端套件；本轮定向回归 85 项通过、前端构建与面试相关 22 项通过；生产库已迁移至 `f6a7b8c9d0e1` 并完成 backend / worker / interview-worker 重建。

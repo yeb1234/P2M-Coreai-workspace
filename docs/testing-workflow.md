@@ -12,7 +12,7 @@
 | 前端契约回归 | `frontend/tests/contracts/` | **1** 个 `.test.ts` | Vitest，`vitest.config.ts` 的 `include` 同时覆盖 `src/**/*.test.ts(x)` 与 `tests/contracts/**/*.test.ts` |
 | 前端合计 | `src/__tests__` + `tests/contracts` | **61 个文件 / 463 个用例** | 2026-12-16 `npx vitest run` 全通过（v7.6.1），含 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复/流式预览/历史/日志/删除/复用/资料档案保存载入删除）、`interviewScheduleTab.test.tsx`（面试安排/复盘 3 例）、`assistantPageContext.test.ts` / `chatIntent.test.ts` 的生成计划题号定位与「第N题」意图断言，以及新增 `appErrorBoundary.test.tsx`（4 例：错误边界兜底与预加载自动刷新冷却） |
 | 前端 E2E | `frontend/tests/e2e/` | **4 个 spec 文件**（`ai-job-batch-preview` / `layout` / `playlist-resize` / `real-backend-smoke`） | Playwright，3 个 Chromium 项目；2026-12-16 本轮未重跑，历史结果见 `docs/demo/evaluation.md` |
-| 后端单元/路由 | `backend/tests/` | **33** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）全量 **191 passed，2 skipped**（v7.6.1 后端无改动；新增 `test_interview_assistant_context.py` 3 例） |
+| 后端单元/路由 | `backend/tests/` | **34** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）基线 **191 passed，2 skipped**（v7.6.1 前 33 文件）；`d5de91f` 新增 `test_interview_generation_cache.py` 9 例（缓存 / 指纹 / 退额度 / 事件日志 / 版本 / 管理路由），本轮定向回归 85 项通过，全量未重跑 |
 | 后端在线校验脚本 | `backend/scripts/verify_fixes.py` | 1 个 | 起容器后用 `urllib` 打本机 API 的针对性校验脚本，**不是** pytest 套件 |
 | 手动多账号脚本 | `backend/scripts/test_multi_user.py` | 1 个 | 手动脚本，不在自动测试链路里 |
 
@@ -120,7 +120,7 @@ python -m pytest tests -q
 # Windows 本机：backend\.venv311\Scripts\python.exe -m pytest tests -q
 ```
 
-- **现状（2026-12-16）**：33 个 `test_*.py`，全量 **191 passed，2 skipped**（v7.6.0；新增 `test_interview_assistant_context.py` 覆盖面试页有效意图与 12000 字上下文、项目状态/题库真实状态注入、个人档案按用户隔离；`test_interview_archives.py` 覆盖资料档案手动保存/去重/筛选/详情/删除/用户隔离/校验/后台自动归档及删历史后档案保留）。推荐用隔离测试库与 Redis DB，避免碰生产库：
+- **现状（2026-12-16）**：34 个 `test_*.py`。v7.6.0 全量基线为 191 passed / 2 skipped（33 文件）；`d5de91f` 新增 `test_interview_generation_cache.py` 9 例，覆盖 `cache_store` 读写 / TTL / 统计 / 超限、出题指纹规范化与用户 / 路由 / 提示词版本隔离、提交缓存命中不扣额度不入队并自动归档、worker 缓存命中退额度且不调用模型、版本与 `package.json` 防漂移、事件日志脱敏与落库、管理端 `/api/admin/versions` 与 `/event-logs`、运行时设置快照读取。本轮定向回归 85 项通过（`test_interview_plan_jobs.py` / `test_interview_library.py` / `test_api_cache.py` 33 项 + 档案 / 安排 / 计划 / 助手上下文 / 管理健康 / ops / LLM 缓存 / 检索缓存 / 记忆缓存 43 项 + 新文件 9 项），全量套件本轮未重跑。其他覆盖：`test_interview_assistant_context.py` 覆盖面试页有效意图与 12000 字上下文、项目状态/题库真实状态注入、个人档案按用户隔离；`test_interview_archives.py` 覆盖资料档案手动保存/去重/筛选/详情/删除/用户隔离/校验/后台自动归档及删历史后档案保留。推荐用隔离测试库与 Redis DB，避免碰生产库：
   ```powershell
   # Windows PowerShell（仓库 backend 目录）
   $env:DATABASE_URL='postgresql+psycopg://p2user:p2user@127.0.0.1:12502/p2learning_test'

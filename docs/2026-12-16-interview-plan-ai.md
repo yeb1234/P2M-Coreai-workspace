@@ -306,3 +306,44 @@
 | 浏览器验收 1（Playwright，AI 计划页） | 登录 `uiqa`，进入 AI 面试计划 → 题库档案 → 查看题库（5 题归档计划），发送「第二题咋回事」：请求 `intent=interview-question`，`page_context` 含 `[当前生成计划题目清单` 与 `第2题`、不再含“当前没有打开具体题目”；助手回答“第2题｜项目追问｜中档｜约6分钟（原题库 X-MINE-09）”即 SlimTrack 多租户 FastAPI+Redis 缓存一致性题，并给出解释与追问。截图 `.ui-audit/v760-assistant-q2.png` |
 | 浏览器验收 2（Playwright，面试页） | 问「P12 项目现在做到什么程度了？简单说三点」：助手调用 1 次工具，回答 P12 真实状态（三类执行器、S1–S8 闸门/暂停恢复/人工审批、证据链回放、MinIO/S3 元数据分离、P12M 六视角原型）并明确边界“本地开发版本，未部署公网；P12M 别说已上线产线” |
 | 产品版本 | `frontend/package.json` / `package-lock.json` 升到 `7.6.0` |
+
+## 十六、出题结果缓存、统一对象缓存与版本 / 事件日志（2026-12-16 晚，提交 `d5de91f`）
+
+背景：同用户重复生成同一岗位 / 同一份简历的 JD 与计划会再次联网检索、查题库并调用 LLM，浪费等待时间与每日 AI 额度；题库、画像、联网搜索各自维护缓存客户端；数据库存在重复索引；产品版本、提示词版本与日志格式分散在各模块。
+
+### 16.1 出题结果缓存
+
+- 新增 `services/interview_generation_cache.py`：按「用户 + 规范化输入 + 提示词版本 + 结果结构版本 + 题库数据版本 + 模型路由指纹」生成指纹与缓存 key，kind 分 `plan / jd`，默认 TTL 7 天（`INTERVIEW_GENERATION_CACHE_TTL=604800`，开关 `INTERVIEW_GENERATION_CACHE_ENABLED=true`）。
+- 规范化：文本去首尾 / 压缩空白保留段落；`styles` 归一化后排序（顺序不影响 key）；模型路由指纹取策略与各通道 model/base_url（不含密钥），通过调用方已有 `db` 会话读取运行时设置快照，不额外建连查库。
+- 提交路径 `submit_interview_job`：活跃任务去重之后查缓存，命中则**不扣额度、不入队**，直接写入 `status=done / stage=done / cache_hit=true / reused_from_job_id=来源任务` 的任务并自动归档，写 `cache_hit` + `done` 日志；缓存任务落库失败回滚并继续正常路径。
+- worker 路径 `run_interview_plan_job`：抢单后再查一次缓存（覆盖排队期间其他任务已写入），命中则 `_finish_job_from_cache`，退回提交时已扣额度并置 `quota_refunded=true`，不再调用模型；正常生成成功后写入缓存。
+- 前端：`InterviewPlanJob` 新增 `cacheHit / reusedFromJobId / promptVersion / resultVersion`；提交返回 `done` 时立即 `applyPlanJob / applyJdJob` 并提示「已复用上次生成结果（共 N 道题），未重新调用模型、未消耗 AI 额度」。历史列表项同步返回版本与缓存字段；`quota_refunded=true` 时不再注入 quota 快照。
+
+### 16.2 统一对象缓存
+
+- 新增 `services/cache_store.py`：L1 进程内 256 条 / 16MB / 单条 TTL 上限 60s + L2 Redis（连接 0.15s、读 0.2s、失败熔断 20s）；单条 ≤ 2MB；统一 `cache_key / lookup / put / remember / forget / clear_local / clear_all / stats`；任何故障降级为 miss 不抛错。
+- `interview_library`（题库元信息 3600s、列表 600s、单题 / 知识 1800s、计划题库参考 3600s）、`profile`（300s，写入后 `invalidate_profile_cache`）、`web_search_mcp`（600s，空结果不缓存，命中返回 `fromCache: true`）全部迁移到 `cache_store`；`data_version()` 内容哈希作为题库缓存版本。
+- `api_cache` 仍负责 GET 路由响应缓存；档案列表 / 详情 GET 新增 `@cached_api("interview_archives", ttl=30)`，新建 / 删除后 `bump_api_cache("interview_archives", user_id=...)`。
+
+### 16.3 数据库结构
+
+- 迁移 `f6a7b8c9d0e1`（`down_revision=e5f6a7b8c9d0`）：`interview_plan_jobs` 增加 `input_hash / prompt_version / result_version / cache_hit / reused_from_job_id`；新增 `system_event_logs` 及三个查询索引；`DROP INDEX IF EXISTS` 清理 19 个候选冗余索引名（线上实际 `ix_*` 索引 114 → 98）。
+- 模型去掉 11 处 `primary_key=True, index=True` 的重复主键索引，并移除被复合 / 唯一索引覆盖的单列索引（`AssetRepository.slug`、`InterviewPlanJob.user_id`、`InterviewArchive.user_id`、`InterviewAttempt.user_id/created_at`、`InterviewCardState.user_id`、`InterviewQuestionReport.user_id/question_id`）。
+- `app/migrations.py` 新增 `_ensure_interview_generation_cache` 幂等补列 + 确保事件日志索引，接入 `upgrade_postgres` / `upgrade_postgres_lite`，兼容 Lite 启动路径。
+
+### 16.4 版本与日志
+
+- 新增 `app/core/versions.py`：`app_version()` 优先 `P2_APP_VERSION` / `APP_VERSION`，其次读 `frontend/package.json`，容器内回退 `FALLBACK_APP_VERSION=7.6.1`（测试校验与 `package.json` 一致）；统一 `API/OBJECT_CACHE_SCHEMA=v1`、`EVENT/JOB_LOG_SCHEMA=v1`、`INTERVIEW_PLAN_PROMPT_VERSION=ip-plan-2026.12.16.1`、`INTERVIEW_JD_PROMPT_VERSION=ip-jd-2026.12.16.1`、`INTERVIEW_RESULT_SCHEMA_VERSION=1`。FastAPI 版本、`/health`、`/api/ops/health` 改读 `app_version()`。
+- 新增 `app/core/event_log.py`：`write_log` 写 `p2.event` JSON 日志，`record_event` 可选持久化 `system_event_logs`（敏感键脱敏为 `<redacted>`，字符串截断 500）；任务日志 `_append_job_log` 改为 `write_log(persist=False)` + 原 `interview_plan_job_logs`，新增 `cache_hit` 事件；归档创建 / 删除、面试安排增改复盘删、清缓存分别写 `archive.*`、`schedule.*`、`cache.cleared`。
+- 管理端：`/api/admin/cache/stats` 返回 `object_cache`；`/api/admin/cache/clear` 清 API 缓存 + 对象缓存并写事件；新增 `/api/admin/versions`、`/api/admin/event-logs?category=&event=&limit=`。
+
+### 16.5 验证与部署
+
+| 项 | 结果 |
+| --- | --- |
+| 后端定向回归 | 85 项通过：`test_interview_plan_jobs.py` / `test_interview_library.py` / `test_api_cache.py` 33 项 + 档案 / 安排 / 计划 / 助手上下文 / 管理健康 / ops / LLM 缓存 / 检索缓存 / 记忆缓存 43 项 + 新增 `test_interview_generation_cache.py` 9 项 |
+| 前端 | `npm run build` 通过；面试相关 Vitest 22 项通过 |
+| 迁移与线上 | 生产库 `alembic_version=f6a7b8c9d0e1`；`system_event_logs` 与 `interview_plan_jobs` 新列存在；`ix_*` 114 → 98；后端镜像重建并重启 `backend / worker / interview-worker`；`/health` 返回 `version=7.6.1` |
+| 全量测试 | 全量后端套件本轮未跑完（约 35% 手动终止），涉及模块均已定向通过 |
+
+> 完整细节（缓存接口、命中路径、字段清单、管理接口、后续扩展注意）见 `docs/2026-12-16-cache-version-logging.md`；迁移链更新见 `docs/migrations.md`；版本 / 日志口径见 `docs/versioning.md`、`docs/logging.md`。

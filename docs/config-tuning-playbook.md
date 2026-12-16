@@ -1,6 +1,6 @@
 # 配置与阈值调优手册
 
-> 状态：现行（2026-12-16 v7.6.0 核对：超时收敛为计划 900s / JD 600s / 队列 20min；`interview_plan_job_logs` 生成事件日志与历史记录管理；`interview_archives` 独立资料档案表；面试页助手上下文上限 12000 字、其他页 2200 字）
+> 状态：现行（2026-12-16 核对：超时收敛为计划 900s / JD 600s / 队列 20min；`interview_plan_job_logs` 生成事件日志与历史记录管理；`interview_archives` 独立资料档案表；面试页助手上下文上限 12000 字、其他页 2200 字；新增出题结果缓存 7 天、统一对象缓存 `cache_store`、版本口径与 `system_event_logs` 事件日志）
 
 这份文档沉淀一个项目上线后**反复调整的不是业务逻辑，而是配置和阈值**的经验。重点不是背数字，而是知道有哪些旋钮、旋钮之间怎么互相约束、P2 现在实际设成了什么。
 
@@ -11,7 +11,7 @@
 | LLM 调用 | 单次超时、首 token 超时、总耗时预算、max_tokens、上下文裁剪、temperature、重试次数与退避、并发数、通道降级阈值 | `services/llm.py`；`services/interview_plan.py`；`assistant_runtime_settings`；`web_search_mcp.py`（单次 15s / 缓存 600s） | 超时率、p95 延迟、输出被截断、429/限流、本地模型长输出失败 |
 | 后台任务与队列 | 单任务 timeout、最大 attempts、重试退避、同用户去重、worker 数量、队列隔离、轮询间隔、流式进度刷新频率/保留长度、stale 判据、对账间隔、结果保留 TTL、历史保留/删除策略 | `interview_plan.py` 的 900s/930s、600s/630s；`interview_plan_jobs.py` 的 20min / 2 次、进度 1.5s/240 字符/24000 字符；前端轮询 2s；`worker.py` 对账 20s；历史列表分页 8 条 | 刷新丢任务、任务卡 running、长任务互相堵塞、重复扣额度、生成中看不到输出、失败无法追溯 |
 | 配额与限流 | 每日 AI 次数、按角色配额、单 IP/账号限流、失败退额度、上传大小、字段长度上限 | `quota.py` 的 `ai_daily`；`schemas.py` 简历 12000 字；简历上传 5MB；`interview_plan.py` 的 `_plan_max_tokens()` | 用户反馈额度、费用敏感、接口被刷、上传解析失败 |
-| 缓存与数据库 | GET 缓存 TTL、写后失效、Redis 过期/淘汰、连接池、SQL 超时、慢查询阈值、分页上限、HNSW 参数 | `apiFetch` 默认 GET 缓存 2.5s，轮询接口显式 `cacheTtlMs: 0`；检索配置在 `configs/`；`DB_POOL_*` | 轮询看到旧状态、缓存击穿、慢查询、邻居表膨胀 |
+| 缓存与数据库 | GET 缓存 TTL、写后失效、对象缓存 L1/L2 容量与 TTL、出题结果缓存 TTL 与失效口径、Redis 过期/淘汰、连接池、SQL 超时、慢查询阈值、分页上限、HNSW 参数 | `apiFetch` 默认 GET 缓存 2.5s，轮询接口显式 `cacheTtlMs: 0`；`api_cache` 档案 GET 30s；`cache_store` L1 256 条/16MB/上限 60s + Redis L2；出题缓存 `INTERVIEW_GENERATION_CACHE_TTL=604800`、联网搜索 600s、画像 300s、题库 600–3600s；检索配置在 `configs/`；`DB_POOL_*` | 轮询看到旧状态、同输入重复生成浪费额度、缓存放旧版本、缓存击穿、慢查询、邻居表膨胀 |
 | 检索 / RAG | top_k、候选数、chunk 大小与 overlap、rerank 阈值、RRF 权重、上下文预算、embedding batch/维度 | `docs/retrieval-tuning.md`、`configs/retrieval.yaml`、`docs/retrieval-metadata-design.md` | 答非所问、上下文超长、召回变差、延迟变高 |
 | 网关与前端 | 前端 fetch/上传超时、nginx `proxy_read_timeout`、请求体上限、轮询重试次数、防抖、自动保存频率 | `infra/nginx.conf`（`/api` 3600s、上传 300s / 50m）；`interviewApi.ts` 提交 60s；`InterviewPlanTab.tsx` 轮询 2s / 失败最多重试 5 次 | 前端先报超时但后台还在跑、大文件上传 413、移动网络抖动 |
 | 存储、转写与运维 | whisper 模型与分段、转写并发、缓存清理、缩略图批量、日志轮转、容器内存、备份保留、trace 采样率 | `audio-prep` 的并发/轮询；`thumbnail_worker.py`；`docker-compose.tencent.yml`；`ops/scripts/backup.sh` | 磁盘满、OOM、转写排队、日志噪音、成本 |
@@ -46,8 +46,25 @@
 - 历史与删除：`GET /api/interview/plan/jobs` 轻量分页列表（可按 `kind/status` 筛选，不含结果正文），`GET /api/interview/plan/jobs/{id}/logs` 读日志，`DELETE /api/interview/plan/jobs/{id}` 仅删已结束任务并同步删日志（进行中 409）；所有接口带 `user_id` 过滤，跨用户 404。
 - 资料档案：`interview_archives` 独立于任务表保存 JD / 生成题库 / 简历，按 `user_id` 隔离；单份内容序列化上限 800KB（JD ≤8000 字、简历 ≤12000 字、题库至少 1 题），同来源任务或同类型同内容哈希去重；列表不返回正文，详情按需加载；生成成功后先归档再落 done。
 - 轮询容错：前端轮询失败最多重试到 5 次后清空本地生成态并提示刷新/重新点击恢复，服务端任务仍在后台跑。
+- 出题缓存：`submit_interview_job` 在活跃任务去重后先按指纹查缓存，命中不扣额度、不入队，直接返回 `done` 任务并归档；worker 抢单后再查一次，命中则退回提交时扣的额度并置 `quota_refunded=true`，不再调用模型。命中状态写入任务 `cache_hit / reused_from_job_id / prompt_version / result_version`，并写 `cache_hit` 事件日志。
+- 统一事件日志：归档创建 / 删除、面试安排新增 / 更新 / 复盘 / 删除、缓存清理写 `system_event_logs`；管理端 `GET /api/admin/event-logs?category=&event=&limit=` 查询，`GET /api/admin/versions` 看所有版本口径。
 
-## 三、九条硬经验
+### 2.3 缓存与版本预算
+
+| 项 | 当前值 / 规则 | 用途 |
+| --- | --- | --- |
+| `apiFetch` GET 缓存 | 默认 2.5s；`cacheTtlMs: 0` 关闭 | 前端短去重；任务轮询 / 日志轮询显式关闭 |
+| `api_cache` | L1 + Redis；命名空间版本失效；档案 GET `ttl=30` | 路由响应缓存；归档写接口后 `bump_api_cache("interview_archives", user_id=...)` |
+| `cache_store` L1 | 256 条 / 16MB / 单条 TTL 上限 60s，LRU 淘汰 | 进程内热点；超限记 `evict` |
+| `cache_store` L2 | Redis；连接 0.15s / 读 0.2s；失败熔断 20s；单条 ≤ 2MB | 跨进程共享；故障退化为 miss，不抛错 |
+| 出题结果缓存 | 开关 `INTERVIEW_GENERATION_CACHE_ENABLED=true`；TTL `INTERVIEW_GENERATION_CACHE_TTL=604800`（7 天） | 同用户同输入复用 JD / 计划结果；key 含用户、规范化输入、提示词 / 结果 / 题库数据版本、模型路由 |
+| 联网搜索 MCP | TTL `BAILIAN_MCP_SEARCH_CACHE_TTL=600`；空结果不缓存 | 搜索结果跨进程共享；命中返回 `fromCache: true` |
+| 个人画像 | TTL 300s；写入后 `invalidate_profile_cache` 显式失效 | 画像读取降延迟 |
+| 题库 / 知识库 | 元信息 3600s、单题 1800s、列表与知识列表 600s、计划题库参考 3600s | 题库 JSON 内容哈希 `data_version()` 进 key，题库文件更新自动失效 |
+| 版本口径 | `core/versions.py`：`API/OBJECT_CACHE_SCHEMA=v1`、`EVENT/JOB_LOG_SCHEMA=v1`、提示词 `ip-plan-2026.12.16.1` / `ip-jd-2026.12.16.1`、结果结构 `1` | 缓存 key / 日志行结构 / 出题版本追踪统一入口 |
+| 管理接口 | `/api/admin/cache/stats`、`/api/admin/cache/clear`、`/api/admin/versions`、`/api/admin/event-logs` | 管理员查看统计、清缓存（不可恢复）、核对版本与事件 |
+
+## 三、十条硬经验
 
 1. **预算要对齐，不是单点调大**
    `单次 LLM timeout ≤ 功能总预算 ≤ 队列 job timeout`；`前端超时 ≥ 网关超时 ≥ 后端响应`。之前出现前端报 `local: Request timed out`、后台其实仍在跑，就是各层超时分散写死、没有对齐。
@@ -67,6 +84,8 @@
    提交、入队、开始、阶段切换、首段输出、重试、失败、完成、恢复都要写结构化事件日志（`interview_plan_job_logs` + 标准 JSON 日志），按 `job_id/user_id` 隔离，历史记录页能直接展开查看；日志写失败只降级，不能反过来把主任务打挂。
 9. **调大的临时值要记得收回**
    测试期为看生成把计划/队列 timeout 放大到 1800s/40min，验证通过后按实测（304.1s）收敛回 900s/20min，并同步文档，避免长期占用 worker 与掩盖真实超时故障。
+10. **缓存 key 必须带版本，命中路径要补退额度**
+   出题缓存 key 至少包含用户、规范化输入、提示词版本、结果结构版本、题库数据版本和模型路由指纹；否则改提示词或模型后会复用旧结果。缓存命中分两处：提交时命中不扣额度，worker 抢单后命中要退回提交时已扣的额度并置 `quota_refunded`，同时补写 `cache_hit` 事件日志。模型路由指纹只读调用方传入的 `db` 会话快照与环境变量，不要在建指纹时反查数据库或构建模型客户端。
 
 ## 四、轮询与刷新类功能的三个专项结论
 
@@ -90,3 +109,4 @@
 - 后台任务与 worker 分工：`docs/background-tasks.md`
 - 双通道模型与参数版本：`docs/2026-12-13-dual-llm-runtime.md`、`docs/2026-12-16-local-llm-presets-report.md`
 - 数据库迁移口径：`docs/migrations.md`
+- 出题缓存、对象缓存、版本口径与事件日志：`docs/2026-12-16-cache-version-logging.md`

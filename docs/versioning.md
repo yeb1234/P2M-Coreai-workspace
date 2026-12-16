@@ -1,6 +1,6 @@
 # P2 版本号规则
 
-> 状态：现行（2026-12-16 起）
+> 状态：现行（2026-12-16 起；新增后端统一版本口径 `app/core/versions.py`）
 
 ## 唯一事实源
 
@@ -9,6 +9,28 @@
 - `frontend/index.html` 只保留 `__APP_VERSION__` / `__APP_BUILD__` 占位符，构建时由 `frontend/vite.config.ts` 替换。
 - 构建戳 `APP_BUILD` 在每次 `npm run build` 时按本机/容器本地时间生成 `YYYY.MM.DD-HHmm`，也可用环境变量 `VITE_BUILD_STAMP` 指定；因此即使版本号暂时不变，每次重新构建的可见版本信息也会更新。
 - 不要修改 `pluginVersions.ts` 来改产品版本：那里是页面插件的内部台账，和产品版本是两套东西。
+
+## 后端版本口径（`app/core/versions.py`）
+
+产品版本号仍以 `frontend/package.json` 为唯一事实源，但后端不再各自写死 `7.x.x`，统一从 `app/core/versions.py` 读取：
+
+- `app_version()`：优先环境变量 `P2_APP_VERSION` / `APP_VERSION`；其次读仓库内 `frontend/package.json`；容器内没有该文件时回退 `FALLBACK_APP_VERSION`。
+- `FALLBACK_APP_VERSION` 必须与 `frontend/package.json` 的 `version` 保持一致；`backend/tests/test_interview_generation_cache.py` 有防漂移断言，升级产品版本时两处一起改。
+- FastAPI `title/version`、`/health`、`/api/ops/health` 均使用 `app_version()`；`/api/admin/versions` 返回 `version_payload()`。
+
+同时集中管理的非产品版本（改动对应逻辑或结构时必须同步升级）：
+
+| 常量 | 当前值 | 管什么 |
+|---|---|---|
+| `API_CACHE_SCHEMA_VERSION` | `v1` | `api_cache` 响应缓存 key 结构 |
+| `OBJECT_CACHE_SCHEMA_VERSION` | `v1` | `cache_store` 对象缓存 key 结构 |
+| `EVENT_LOG_SCHEMA_VERSION` | `v1` | `system_event_logs` 行结构 |
+| `JOB_LOG_SCHEMA_VERSION` | `v1` | `interview_plan_job_logs` 事件结构 |
+| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.16.1` | 面试计划提示词 / 输入口径 |
+| `INTERVIEW_JD_PROMPT_VERSION` | `ip-jd-2026.12.16.1` | JD 提示词 / 输入口径 |
+| `INTERVIEW_RESULT_SCHEMA_VERSION` | `1` | 出题结果结构 |
+
+出题缓存 key 会同时带上提示词、结果结构、题库数据版本（`interview_library.data_version()`）与模型路由指纹；其中任意一项变化都会使旧缓存自然失效，不需要手动删缓存。详见 `docs/2026-12-16-cache-version-logging.md`。
 
 ## 什么时候怎么升
 
@@ -23,6 +45,7 @@
 ## 发布流程
 
 1. 在 `frontend/` 执行 `npm version patch --no-git-tag-version` 或 `npm version minor --no-git-tag-version`（当前是 `patch` 升到 `7.6.1`）。
+2. 同步修改 `backend/app/core/versions.py` 的 `FALLBACK_APP_VERSION`，并运行 `test_interview_generation_cache.py` 的版本防漂移测试。
 2. 在 `CHANGELOG.md` 顶部记录这一版用户能感知到的变化。
 3. 运行前端测试与 `npm run build`，确认构建产物里的版本和构建戳已更新。
 4. 重建前端容器后，页面三处会同步显示：登录页左上角 `v<版本>` + `BUILD <构建戳>`、登录后顶栏左上角 `v<版本>`、浏览器标签标题 `P2 <版本> <Media|Lite>`。

@@ -158,3 +158,10 @@
 - **桌面端实际验收（Electron/Playwright，开发壳 + win-unpacked 打包 exe）**：在线 F5 刷新正常；断网 F5 / 应用菜单「重新加载」（Ctrl+R 等价）进入本地 `offline.html`（显示目标地址、错误码、配置文件路径、每 3 秒自动检测说明）；服务恢复后自动重连业务页；离线页「立即重新连接」按钮可立即恢复；启动时服务未启动显示离线页、服务启动后自动重连。打包后 `P2M Desktop.exe` 同样通过。
 - **前端兜底实测**：`AppErrorBoundary` 单测覆盖正常渲染与抛错后显示「页面加载失败 + 重新加载」；`claimPreloadAutoReload` 覆盖 15 秒冷却内只自动刷新一次、storage 不可用时交给错误边界。
 - **仍不能吹的**：离线页只负责重连，不缓存业务页面内容（断网时不能继续浏览已加载过的页面）；桌面端自动重连依赖每 3 秒探测目标根路径返回 2xx/3xx，若 nginx 返回 5xx 会继续停留在离线页；没有对真实掉网（拔网线/关 Wi-Fi）与代理超时做长期稳定性压测。
+
+### 8.3 2026-12-16 `d5de91f` 增补（出题缓存、版本与事件日志）
+
+- **现行测试口径**：后端 **34 个 `test_*.py`**（新增 `test_interview_generation_cache.py` 9 例）；本轮定向回归 **85 项通过**（`test_interview_plan_jobs.py` / `test_interview_library.py` / `test_api_cache.py` 33 + 档案 / 安排 / 计划 / 助手上下文 / 管理健康 / ops / LLM 缓存 / 检索缓存 / 记忆缓存 43 + 新文件 9）。全量基线仍为 191 passed / 2 skipped（33 文件），本轮全量套件约 35% 手动终止，未重跑。前端 `npm run build` 通过，面试相关 Vitest 22 项通过。
+- **新增用例覆盖**：`cache_store` 读写 / TTL 过期 / 统计 / 超 2MB 不缓存；出题指纹空白规范化、风格顺序无关、用户隔离、提示词 / 模型路由变化失效；提交命中缓存不扣额度、不入队、自动归档、日志 `cache_hit, done`；worker 命中缓存退额度且不调用生成；版本与 `frontend/package.json` 防漂移；事件日志敏感键脱敏与落库；管理端 `/api/admin/versions`、`/api/admin/event-logs`；运行时设置快照读取。
+- **线上与迁移**：生产库 `alembic_version=f6a7b8c9d0e1`，`system_event_logs` 与 `interview_plan_jobs` 新列存在，`ix_*` 索引 114 → 98；`backend / worker / interview-worker` 新镜像部署，`/health` 返回 `version=7.6.1`。
+- **仍不能吹的**：本轮未对缓存命中率做生产流量统计（只有单元 / 路由断言与 `object_cache` 计数器）；全量后端测试未重跑；缓存命中测试基于 SQLite 与假 Redis；模型路由变化依赖设置页保存后重新构建指纹，手动改库或绕过保存接口需清缓存。

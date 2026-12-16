@@ -169,7 +169,7 @@ python -m compileall app
 pytest
 ```
 
-当前测试基线（2026-12-16 v7.6.1）：前端 **61 个文件 / 463 个用例**；后端 **191 passed，2 skipped**（隔离测试库 + Redis DB 1）；前端 `npm run build` 通过。Lite 4 路并发 Agent 峰值约 189.8 MiB 为 2026-11-20 历史实测数据。
+当前测试基线（2026-12-16 v7.6.1）：前端 **61 个文件 / 463 个用例**；后端 **191 passed，2 skipped**（隔离测试库 + Redis DB 1，v7.6.0 时点；同日 `d5de91f` 新增 `test_interview_generation_cache.py` 9 例，缓存 / 日志 / 版本 / 面试相关定向回归 85 项通过，全量未重跑）；前端 `npm run build` 通过。Lite 4 路并发 Agent 峰值约 189.8 MiB 为 2026-11-20 历史实测数据。
 
 ## 治理与排障
 
@@ -187,6 +187,9 @@ pytest
 - [测试工作流](docs/testing-workflow.md)
 - [配置与阈值调优手册](docs/config-tuning-playbook.md)
 - [后台任务与队列](docs/background-tasks.md)
+- [出题缓存、版本口径与事件日志](docs/2026-12-16-cache-version-logging.md)
+- [版本号规则](docs/versioning.md)
+- [日志规范](docs/logging.md)
 - [MCP 与笔记 AI](docs/mcp.md)
 - [性能记录](docs/PERFORMANCE.md)
 - [缺陷修复记录](docs/BUGFIXES.md)
