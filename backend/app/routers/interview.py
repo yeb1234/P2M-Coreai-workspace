@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
@@ -33,6 +34,17 @@ from app.services.interview_plan_jobs import (
     job_to_dict,
     latest_job_for_user,
     submit_interview_job,
+)
+from app.services.interview_schedules import (
+    InterviewScheduleError,
+    InterviewScheduleNotFoundError,
+    create_schedule,
+    delete_schedule,
+    get_schedule,
+    list_schedules,
+    sync_calendar,
+    update_schedule,
+    upsert_review,
 )
 from app.services.resume_parser import (
     MAX_RESUME_UPLOAD_BYTES,
@@ -96,6 +108,57 @@ class QuestionReportIn(BaseModel):
     question_id: str = Field(min_length=1, max_length=80)
     reason: str = Field(min_length=1, max_length=30)
     detail: str = Field(default="", max_length=1200)
+
+
+class InterviewScheduleCreateIn(BaseModel):
+    """新建面试安排。scheduled_at 接受 ISO 时间字符串，服务层统一转本地 naive。"""
+
+    company: str = Field(min_length=1, max_length=120)
+    role: str = Field(min_length=1, max_length=120)
+    salary: str = Field(default="", max_length=60)
+    jd_text: str = Field(default="", max_length=12_000)
+    jd_job_id: str | None = Field(default=None, max_length=80)
+    round_type: Literal["first", "second", "third", "hr", "final", "other"] = "first"
+    round_note: str = Field(default="", max_length=80)
+    has_senior_leader: bool = False
+    has_boss: bool = False
+    interviewer_names: str = Field(default="", max_length=240)
+    meeting_mode: Literal["video", "onsite", "phone"] = "video"
+    location: str = Field(default="", max_length=300)
+    scheduled_at: datetime
+    duration_minutes: int = Field(default=60, ge=15, le=480)
+    notes: str = Field(default="", max_length=4000)
+
+
+class InterviewScheduleUpdateIn(BaseModel):
+    company: str | None = Field(default=None, min_length=1, max_length=120)
+    role: str | None = Field(default=None, min_length=1, max_length=120)
+    salary: str | None = Field(default=None, max_length=60)
+    jd_text: str | None = Field(default=None, max_length=12_000)
+    jd_job_id: str | None = Field(default=None, max_length=80)
+    round_type: Literal["first", "second", "third", "hr", "final", "other"] | None = None
+    round_note: str | None = Field(default=None, max_length=80)
+    has_senior_leader: bool | None = None
+    has_boss: bool | None = None
+    interviewer_names: str | None = Field(default=None, max_length=240)
+    meeting_mode: Literal["video", "onsite", "phone"] | None = None
+    location: str | None = Field(default=None, max_length=300)
+    scheduled_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=15, le=480)
+    status: Literal["scheduled", "completed", "cancelled"] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class InterviewReviewIn(BaseModel):
+    result: Literal["passed", "rejected", "pending", "withdrawn"] = "pending"
+    overall_rating: int | None = Field(default=None, ge=1, le=5)
+    difficulty_rating: int | None = Field(default=None, ge=1, le=5)
+    questions_asked: str = Field(default="", max_length=8000)
+    went_well: str = Field(default="", max_length=4000)
+    went_poorly: str = Field(default="", max_length=4000)
+    interviewer_feedback: str = Field(default="", max_length=4000)
+    next_actions: str = Field(default="", max_length=4000)
+    follow_up_at: datetime | None = None
 
 
 # ambiguous：题干离开原书/项目背景后指代不清，放到模拟面试提问环境里看不懂在问什么。
@@ -631,3 +694,112 @@ def stats(
         "starred": starred,
         "days": days,
     }
+
+
+# ── 面试安排与复盘助手 ────────────────────────────────────────────
+
+
+def _raise_schedule_http_error(exc: Exception) -> None:
+    if isinstance(exc, InterviewScheduleNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if isinstance(exc, InterviewScheduleError):
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    raise exc
+
+
+@router.get("/schedules")
+@cached_api("interview_schedules", ttl=15)
+def list_interview_schedules(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户的全部面试安排（含复盘摘要），按面试时间倒序。"""
+    return {"items": list_schedules(db, user.id)}
+
+
+@router.post("/schedules", status_code=201)
+@invalidate_api_cache("interview_schedules", "schedule")
+def create_interview_schedule(
+    payload: InterviewScheduleCreateIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return create_schedule(db, user.id, payload.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        _raise_schedule_http_error(exc)
+
+
+@router.get("/schedules/{schedule_id}")
+@cached_api("interview_schedules", ttl=15)
+def get_interview_schedule(
+    schedule_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return get_schedule(db, user.id, schedule_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise_schedule_http_error(exc)
+
+
+@router.patch("/schedules/{schedule_id}")
+@invalidate_api_cache("interview_schedules", "schedule")
+def update_interview_schedule(
+    schedule_id: str,
+    payload: InterviewScheduleUpdateIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return update_schedule(
+            db,
+            user.id,
+            schedule_id,
+            payload.model_dump(exclude_unset=True),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise_schedule_http_error(exc)
+
+
+@router.delete("/schedules/{schedule_id}")
+@invalidate_api_cache("interview_schedules", "schedule")
+def delete_interview_schedule(
+    schedule_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        delete_schedule(db, user.id, schedule_id)
+        return {"ok": True}
+    except Exception as exc:  # noqa: BLE001
+        _raise_schedule_http_error(exc)
+
+
+@router.put("/schedules/{schedule_id}/review")
+@invalidate_api_cache("interview_schedules", "schedule")
+def save_interview_review(
+    schedule_id: str,
+    payload: InterviewReviewIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """写入/更新复盘；同时把安排和关联日历项置为已完成。"""
+    try:
+        return upsert_review(db, user.id, schedule_id, payload.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        _raise_schedule_http_error(exc)
+
+
+@router.post("/schedules/{schedule_id}/sync-calendar")
+@invalidate_api_cache("interview_schedules", "schedule")
+def sync_interview_schedule_calendar(
+    schedule_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """手动把安排重新同步到周历（例如用户在日历里误删了时间块）。"""
+    try:
+        return sync_calendar(db, user.id, schedule_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise_schedule_http_error(exc)

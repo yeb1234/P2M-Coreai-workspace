@@ -787,6 +787,78 @@ class InterviewPlanJob(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
+class InterviewSchedule(Base):
+    """面试安排：对应一份 JD 与一轮面试，并联动周历时间块。
+
+    一个用户可以有多次面试；每次记录公司、岗位、轮次、是否有高层/老板出席、
+    时间与形式。与 ScheduleItem 的关联通过 calendar_item_id 维持，安排取消或
+    删除时软删对应日历项，恢复/修改时重新同步。
+    """
+
+    __tablename__ = "interview_schedules"
+    __table_args__ = (
+        Index("ix_interview_schedules_user_scheduled", "user_id", "scheduled_at"),
+        Index("ix_interview_schedules_user_status", "user_id", "status"),
+        Index("ix_interview_schedules_user_created", "user_id", "created_at"),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    company = Column(String(120), nullable=False)
+    role = Column(String(120), nullable=False)
+    salary = Column(String(60), nullable=False, default="")
+    jd_text = Column(Text, nullable=False, default="")
+    # 关联最近一次 AI 生成 JD 的 job id；只是来源标记，不强制外键，避免删任务带走安排
+    jd_job_id = Column(String(80), nullable=True)
+    # first / second / third / hr / final / other
+    round_type = Column(String(16), nullable=False, default="first")
+    round_note = Column(String(80), nullable=False, default="")
+    has_senior_leader = Column(Boolean, nullable=False, default=False)
+    has_boss = Column(Boolean, nullable=False, default=False)
+    interviewer_names = Column(String(240), nullable=False, default="")
+    # video / onsite / phone
+    meeting_mode = Column(String(16), nullable=False, default="video")
+    location = Column(String(300), nullable=False, default="")
+    scheduled_at = Column(DateTime, nullable=False)
+    duration_minutes = Column(Integer, nullable=False, default=60)
+    # scheduled / completed / cancelled
+    status = Column(String(16), nullable=False, default="scheduled")
+    calendar_item_id = Column(String(64), nullable=True)
+    notes = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
+class InterviewReview(Base):
+    """面试复盘：每场安排在面试结束后写一条，和安排一对一。"""
+
+    __tablename__ = "interview_reviews"
+    __table_args__ = (
+        UniqueConstraint("schedule_id", name="uq_interview_reviews_schedule_id"),
+        Index("ix_interview_reviews_user_id", "user_id"),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    schedule_id = Column(
+        String,
+        ForeignKey("interview_schedules.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # passed / rejected / pending / withdrawn
+    result = Column(String(16), nullable=False, default="pending")
+    overall_rating = Column(SmallInteger, nullable=True)
+    difficulty_rating = Column(SmallInteger, nullable=True)
+    questions_asked = Column(Text, nullable=False, default="")
+    went_well = Column(Text, nullable=False, default="")
+    went_poorly = Column(Text, nullable=False, default="")
+    interviewer_feedback = Column(Text, nullable=False, default="")
+    next_actions = Column(Text, nullable=False, default="")
+    follow_up_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
 # ─────────────────────────────────────────────────────────────
 # 7.0 配置资产版本库（DB-native Git）
 #

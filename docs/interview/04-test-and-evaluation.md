@@ -138,9 +138,9 @@
 
 ## 8. 2026-12-16 增补（新基线，面试引用优先用本节；第 1–7 节为 12-13 历史证据）
 
-- **回归数字**：后端 **180 passed，2 skipped**（30 个 `test_*.py`，隔离测试库 `p2learning_test` + Redis DB 1）；前端 **59 个文件 / 451 个用例**（`src/__tests__` 58 + `tests/contracts` 1）；新增 `frontend/src/__tests__/interviewPlanQueue.test.tsx` 5 例覆盖轮询与刷新恢复。`npm run build` 通过。E2E 目录 4 个 spec 本轮未重跑。
-- **API 级用例不再是空白**：`backend/tests/test_interview_plan_jobs.py` 用 FastAPI 路由直接断言 202 入队、`latest`、同用户同类型去重、额度不足、跨用户 404、非法参数 422；但整体仍以 service 直连为主，不能吹成全量端点鉴权测试。
+- **回归数字**：后端 **184 passed，2 skipped**（31 个 `test_*.py`，隔离测试库 `p2learning_test` + Redis DB 1）；前端 **60 个文件 / 454 个用例**（`src/__tests__` 59 + `tests/contracts` 1）；新增 `interviewPlanQueue.test.tsx` 5 例与 `interviewScheduleTab.test.tsx` 3 例（安排列表与周历联动、读取最近 JD 创建、复盘后预填下一轮）。`npm run build` 通过。E2E 目录 4 个 spec 本轮未重跑。
+- **API 级用例不再是空白**：`backend/tests/test_interview_plan_jobs.py` 用 FastAPI 路由直接断言 202 入队、`latest`、同用户同类型去重、额度不足、跨用户 404、非法参数 422；`test_interview_schedules.py` 覆盖安排 CRUD、`schedule_items` 联动复用、复盘 upsert 与跨用户 404/非法参数 422；但整体仍以 service 直连为主，不能吹成全量端点鉴权测试。
 - **真实链路实测（本地通道）**：20 分钟 3 题队列任务 66s 完成；120 分钟约 20 题 296s 完成、输出 19 题、`attempts=1`，刷新后浏览器自动恢复任务并渲染结果；此前同配置报 `local: Request timed out`。
 - **超时参数现行值**：本地单次下限 300s、`local_timeout_s` 默认 600s（可调 30–1800）；面试计划本地 900s / 预算 930s，JD 600s / 630s；队列作业超时 25 分钟、最多 2 次；`max_tokens` 按题量算（20 题 10200，上限 12000）。旧第 5 节的 180s/45s 为 12-13 时点值。
 - **队列化**：面试计划/JD 从同步 HTTP 改为 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，按 `user_id + kind` 隔离，刷新恢复；细节见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节与 `docs/background-tasks.md`。
-- **仍不能吹的**：本轮真实链路是内置浏览器手工验收，不是自动化 E2E；`local_timeout` 放宽属测试期策略，生产需收紧；没有 token 成本报表、没有全量端点鉴权测试、12 路以上并发未压测。
+- **仍不能吹的**：本轮真实链路是内置浏览器手工验收，不是自动化 E2E；面试安排/复盘已重建容器并应用迁移，但尚未做登录态浏览器端到端验收；`local_timeout` 放宽属测试期策略，生产需收紧；没有 token 成本报表、没有全量端点鉴权测试、12 路以上并发未压测。

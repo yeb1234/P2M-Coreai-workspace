@@ -182,4 +182,6 @@
 | 真实浏览器 120 分钟（20 题） | 点击生成后刷新：页面自动保持在「AI 面试计划」并显示「后台队列任务 88e648be · 正在生成题目」；约 **296s** 完成后页面自动切到结果面板，共 **19 道题 / 120 分钟**，无 timeout；`attempts=1` |
 | 部署 | 迁移已应用到生产库（`alembic_version=a1b2c3d4e5f7`），`backend` / `worker` / `interview-worker` 重建运行；提交 `e5cde73` 已推送 main |
 
+> 注：上表为 2026-12-16 面试计划/队列这轮交付时点的基线。同日后续新增「面试安排 + 复盘助手」后，现行全量为后端 31 文件 **184 passed / 2 skipped**、前端 **60 文件 / 454 用例**，Alembic head 推进到 `b2c3d4e5f6a7`（已随容器重建应用到生产库），详见 `docs/2026-12-16-interview-schedule.md`。
+>
 > 本轮参数与阈值总览见 `docs/config-tuning-playbook.md`；后台任务三套机制见 `docs/background-tasks.md`。

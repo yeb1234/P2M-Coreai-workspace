@@ -51,7 +51,7 @@ Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271
 - **Learning trail**: levels, weekly comparison, streaks, achievement badges and a 90-day heatmap.
 - **Daily workspace**: tasks, month / week calendar, Pomodoro, time center, sticky notes and Markdown notes; the left plugin rail expands by workflow.
 - **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Eighteen governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling and Todo creation.
-- **Interview agent**: the question bank is split into General (294) / My Project Follow-ups (56, grouped across 18 projects) / Hand-written Code (78), 428 questions total. It supports mock interviews, AI-generated JDs and interview plans (web search + personal question-bank references + local resume file parsing); long generation runs on an RQ background queue and survives page refreshes.
+- **Interview agent**: the question bank is split into General (294) / My Project Follow-ups (56, grouped across 18 projects) / Hand-written Code (78), 428 questions total. It supports mock interviews, AI-generated JDs and interview plans (web search + personal question-bank references + local resume file parsing); long generation runs on an RQ background queue and survives page refreshes. An Interview Schedule tab links schedules to JDs and rounds (including senior-leader / boss attendance flags), syncs events into the weekly calendar, stores post-interview reviews, prefills the next round, and adds a rule-based review assistant that does not spend AI quota.
 - **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local (Strata Qwen4) and external DeepSeek channels switch on a fallback policy, with per-channel parameter presets for timeouts/retries; tool contracts and permissions stay unchanged.
 - **Confirmable, reversible writes**: saving a note, calendar event or Todo opens a LangGraph `interrupt` confirmation card. Nothing is written before confirmation; at most one write action is allowed per turn, followed by a receipt and an undo entry in the message.
 - **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search and video-level metadata, then fuses and reranks with weighted RRF.
@@ -164,7 +164,7 @@ python -m compileall app
 pytest
 ```
 
-Current baseline (2026-12-16): 59 frontend files / 451 test cases; backend 180 passed, 2 skipped (isolated test DB + Redis DB 1); `npm run build` passes. The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
+Current baseline (2026-12-16): 60 frontend files / 454 test cases; backend 184 passed, 2 skipped (isolated test DB + Redis DB 1); `npm run build` passes. The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
 
 ## Operations and troubleshooting
 

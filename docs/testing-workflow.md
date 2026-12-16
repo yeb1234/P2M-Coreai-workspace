@@ -8,17 +8,17 @@
 
 | 层 | 位置 | 数量与口径 | 形态 |
 |---|---|---|---|
-| 前端单元/组件 | `frontend/src/__tests__/` | **58** 个 `.test.ts` / `.test.tsx` | Vitest + jsdom；覆盖 store、工具函数、关键组件与页面交互 |
+| 前端单元/组件 | `frontend/src/__tests__/` | **59** 个 `.test.ts` / `.test.tsx` | Vitest + jsdom；覆盖 store、工具函数、关键组件与页面交互 |
 | 前端契约回归 | `frontend/tests/contracts/` | **1** 个 `.test.ts` | Vitest，`vitest.config.ts` 的 `include` 同时覆盖 `src/**/*.test.ts(x)` 与 `tests/contracts/**/*.test.ts` |
-| 前端合计 | `src/__tests__` + `tests/contracts` | **59 个文件 / 451 个用例** | 2026-12-16 `npx vitest run` 全通过，含新增 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复 5 例） |
+| 前端合计 | `src/__tests__` + `tests/contracts` | **60 个文件 / 454 个用例** | 2026-12-16 `npx vitest run` 全通过，含新增 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复 5 例）与 `interviewScheduleTab.test.tsx`（面试安排/复盘 3 例） |
 | 前端 E2E | `frontend/tests/e2e/` | **4 个 spec 文件**（`ai-job-batch-preview` / `layout` / `playlist-resize` / `real-backend-smoke`） | Playwright，3 个 Chromium 项目；2026-12-16 本轮未重跑，历史结果见 `docs/demo/evaluation.md` |
-| 后端单元/路由 | `backend/tests/` | **30** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）全量 **180 passed，2 skipped** |
+| 后端单元/路由 | `backend/tests/` | **31** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）全量 **184 passed，2 skipped** |
 | 后端在线校验脚本 | `backend/scripts/verify_fixes.py` | 1 个 | 起容器后用 `urllib` 打本机 API 的针对性校验脚本，**不是** pytest 套件 |
 | 手动多账号脚本 | `backend/scripts/test_multi_user.py` | 1 个 | 手动脚本，不在自动测试链路里 |
 
 **覆盖缺口（如实写）**：
 
-- 后端已开始有 API 级路由用例：`tests/test_interview_plan_jobs.py` 用 FastAPI 路由直接断言 202 提交、`latest`、按用户隔离（用户 2 查用户 1 得 404）与非法参数 422；但多数后端测试仍是 service 直连，尚未全量覆盖每个端点的鉴权与越权。
+- 后端已开始有 API 级路由用例：`tests/test_interview_plan_jobs.py` 用 FastAPI 路由直接断言 202 提交、`latest`、按用户隔离（用户 2 查用户 1 得 404）与非法参数 422；`tests/test_interview_schedules.py` 覆盖面试安排 CRUD、周历联动、复盘与跨用户 404/非法参数 422；但多数后端测试仍是 service 直连，尚未全量覆盖每个端点的鉴权与越权。
 - 前端 E2E 有 4 个 spec，但尚未覆盖所有关键路径（尤其 AI 面试计划后台任务的真实浏览器链路本轮用内置浏览器手工验收）。
 - 后端 `pytest` 只在开发 venv 里安装，运行镜像不带 pytest；测试需要隔离的 Postgres / Redis 测试环境（见 3.3）。
 
@@ -96,7 +96,7 @@ npm run test:watch
 - **框架**：Vitest + jsdom + `@testing-library/react`
 - **覆盖范围**：工具函数、store 逻辑、组件渲染
 - **策略**：核心工具函数必须覆盖，UI 组件以关键交互为主
-- **盘点**：`src/__tests__/` 58 个文件 + `tests/contracts/` 1 个，合计 59 个文件、451 个用例（2026-12-16 口径）；口径与清单见第 0 节
+- **盘点**：`src/__tests__/` 59 个文件 + `tests/contracts/` 1 个，合计 60 个文件、454 个用例（2026-12-16 口径）；口径与清单见第 0 节
 
 ### 3.2 E2E 测试（Playwright）
 
@@ -120,14 +120,14 @@ python -m pytest tests -q
 # Windows 本机：backend\.venv311\Scripts\python.exe -m pytest tests -q
 ```
 
-- **现状（2026-12-16）**：30 个 `test_*.py`，全量 **180 passed，2 skipped**。推荐用隔离测试库与 Redis DB，避免碰生产库：
+- **现状（2026-12-16）**：31 个 `test_*.py`，全量 **184 passed，2 skipped**。推荐用隔离测试库与 Redis DB，避免碰生产库：
   ```powershell
   # Windows PowerShell（仓库 backend 目录）
   $env:DATABASE_URL='postgresql+psycopg://p2user:p2user@127.0.0.1:12502/p2learning_test'
   $env:REDIS_URL='redis://127.0.0.1:12602/1'
   .\.venv311\Scripts\python.exe -m pytest -q
   ```
-- **已覆盖的 API 级用例**：`test_interview_plan_jobs.py` 用 FastAPI 路由直接测 202 入队、同用户同类型去重、额度不足、跨用户 404、非法 kind 422；但多数用例仍是 service 直连，在线校验仍需 `verify_fixes.py` 手动跑。
+- **已覆盖的 API 级用例**：`test_interview_plan_jobs.py` 用 FastAPI 路由直接测 202 入队、同用户同类型去重、额度不足、跨用户 404、非法 kind 422；`test_interview_schedules.py` 覆盖面试安排新建/修改/取消/恢复与周历项复用、复盘 upsert、跨用户 404 与业务校验 422；但多数用例仍是 service 直连，在线校验仍需 `verify_fixes.py` 手动跑。
 - `backend/scripts/run_unit_tests.py` 只覆盖 `unittest.TestCase` 和无 fixture 的裸函数，新增 fixture 用例后已不能作为全量入口，统一改用 pytest。
 
 ---

@@ -3,6 +3,7 @@ import {
   BookMarked,
   BookOpen,
   Brain,
+  CalendarClock,
   CircleDot,
   Clock3,
   Code2,
@@ -52,9 +53,13 @@ const InterviewPlanTab = React.lazy(() =>
   import('./InterviewPlanTab').then((module) => ({ default: module.InterviewPlanTab }))
 );
 
-type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'plan' | 'books' | 'knowledge';
+const InterviewScheduleTab = React.lazy(() =>
+  import('./InterviewScheduleTab').then((module) => ({ default: module.InterviewScheduleTab }))
+);
 
-const TAB_KEYS: TabKey[] = ['all', 'project', 'handwrite', 'mock', 'plan', 'books', 'knowledge'];
+type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'plan' | 'schedule' | 'books' | 'knowledge';
+
+const TAB_KEYS: TabKey[] = ['all', 'project', 'handwrite', 'mock', 'plan', 'schedule', 'books', 'knowledge'];
 
 const STORAGE_KEY = 'p2.interview.progress.v1';
 const TAB_STORAGE_KEY = 'p2.interview.tab.v1';
@@ -420,6 +425,7 @@ export const InterviewPage: React.FC = () => {
     { key: 'project', label: '我的项目追问', count: projectCount, icon: <Telescope size={15} />, hint: '按真实项目归组，追实现细节' },
     { key: 'mock', label: '模拟面试', icon: <MessageSquare size={15} />, hint: '作答 → 评分 → 追问' },
     { key: 'plan', label: 'AI 面试计划', icon: <Sparkles size={15} />, hint: 'JD + 简历 + 联网 → 计划' },
+    { key: 'schedule', label: '面试安排', icon: <CalendarClock size={15} />, hint: '排期 · 周历联动 · 复盘' },
     { key: 'books', label: '三本书', count: 603, icon: <BookOpen size={15} />, hint: '304 + 172 + 127 页' },
     { key: 'knowledge', label: '知识库', count: knowledgeCount, icon: <BookMarked size={15} />, hint: 'DeepSeek / 微调 / 个人项目' },
   ];
@@ -470,6 +476,7 @@ export const InterviewPage: React.FC = () => {
             <span>我的项目 · 实现细节追问</span>
             <span>手撕代码 · 低频</span>
             <span>AI 面试计划 · 联网 JD</span>
+            <span>面试安排 · 周历联动 · 复盘助手</span>
             <span>Agent / RAG</span>
             <span>微调 / DeepSeek 原理</span>
             <span>异步 / 连接池 / 限流</span>
@@ -605,6 +612,18 @@ export const InterviewPage: React.FC = () => {
           </div>
         )}>
           <InterviewPlanTab />
+        </Suspense>
+      )}
+      {tab === 'schedule' && (
+        <Suspense fallback={(
+          <div className="iv-bank">
+            <div className="iv-empty">
+              <RefreshCw size={26} />
+              <p>面试安排与复盘助手加载中…</p>
+            </div>
+          </div>
+        )}>
+          <InterviewScheduleTab />
         </Suspense>
       )}
       {tab === 'books' && (

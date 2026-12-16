@@ -22,15 +22,15 @@ backend/
   app/
     main.py          FastAPI 装配、中间件、异常处理、静态文件挂载
     database.py      引擎 / Session / ensure_runtime_schema / 健康检查
-    models.py        35 个 ORM 模型
+    models.py        37 个 ORM 模型
     worker.py        RQ SimpleWorker，单可执行入口按 WORKER_QUEUES 消费 ai_jobs / background / interview_plan；带启动恢复与 20s 面试任务对账
     auth.py          密码哈希 / 校验、登录令牌
     routers/         19 个业务路由（前缀见下表）
-    services/        69 个服务模块（检索 / 转录 / 记忆 / Agent / 面试 / 管理）
+    services/        70 个服务模块（检索 / 转录 / 记忆 / Agent / 面试 / 管理）
     agents/          chat_agent、plan_agent、tools
     core/            CSRF、异常处理、观测等中间件
-  alembic/           迁移版本（9 个 revision，链见「数据与迁移」）
-  tests/             30 个测试文件
+  alembic/           迁移版本（10 个 revision，链见「数据与迁移」）
+  tests/             31 个测试文件
   scripts/           回填 / 建块 / 去重 / 迁移 / 回归脚本
 ```
 
@@ -46,7 +46,7 @@ backend/
 | `/api/auth` | `auth.py` | 注册 / 登录 / 登出、Cookie 会话 |
 | `/api/calendar-events` | `calendar_events.py` | 日历事件 |
 | `/api/categories` | `categories.py` | 课程 / 分类 |
-| `/api/interview` | `interview.py` | 面试题库（三线 428 题）、练习评估、简历文件解析（`/resume/parse`）、AI 面试计划 / JD 任务入队与状态查询 |
+| `/api/interview` | `interview.py` | 面试题库（三线 428 题）、练习评估、简历文件解析（`/resume/parse`）、AI 面试计划 / JD 任务入队与状态查询、面试安排 `/schedules`（周历联动）与复盘 `/review` |
 | `/api/learning` | `learning.py` | 学习路径、学习轨迹、画像 |
 | `/api/mcp` | `mcp.py` | MCP HTTP 工具清单与调用 |
 | `/api/memory` | `memory_admin.py` | 长期记忆条目管理 |
@@ -63,7 +63,7 @@ backend/
 - **检索**：`hybrid_search`（三路召回 + 加权 RRF）、`lexical`（pg_trgm + ILIKE）、`retrieval_meta`（视频级元数据线索）、`vector_store`（HNSW halfvec）、`embedding_pipeline` / `embeddings` / `chunker`、`query_rewrite`（口语剥离与术语中英互认）、`rerank_client`（cross-encoder，失败退 LLM listwise 重排）。
 - **转录与产物**：`file_scanner`、`transcribe_whisper`、`subtitle_corrector`、`subtitle_writer`、`write_md`、`thumbnail_worker`、`sprite`、`ffmpeg_audio`、`video_serialization`。
 - **AI 任务与后台队列**：`ai_jobs`、`ai_job_tasks`、`ai_job_rules`、`admin_ai_queue`、`rq_client`、`background_tasks`、`background_handlers`、`interview_plan_jobs`。
-- **面试与模型调用**：`interview_bank`（题库加载与筛选）、`interview_plan`（JD / 计划生成、动态 `max_tokens`）、`interview_plan_jobs`（任务表、用户隔离、额度与恢复）、`resume_parser`（MD/TXT/DOCX/PDF 解析，不落盘）、`llm` / `llm_client`（双通道超时与参数版本）、`web_search_mcp`（百炼 WebSearch MCP 联网检索）。
+- **面试与模型调用**：`interview_bank`（题库加载与筛选）、`interview_plan`（JD / 计划生成、动态 `max_tokens`）、`interview_plan_jobs`（任务表、用户隔离、额度与恢复）、`interview_schedules`（面试安排/复盘、周历 `schedule_items` 联动与用户隔离）、`resume_parser`（MD/TXT/DOCX/PDF 解析，不落盘）、`llm` / `llm_client`（双通道超时与参数版本）、`web_search_mcp`（百炼 WebSearch MCP 联网检索）。
 - **记忆与画像**：`memory`、`memory_extract`、`profile`、`journey`、`learning_context`、`prompts`、`ollama_summarize`。
 - **管理与防护**：`admin_health`、`admin_library`、`admin_settings`、`quota`、`rate_limit`。
 
@@ -79,7 +79,7 @@ backend/
 
 - 主库 PostgreSQL 17 + pgvector，连接串 `DATABASE_URL`（psycopg3）。
 - 迁移机制并存，不能写成「已全部迁到 Alembic」：
-  - Alembic 9 个 revision（当前 head `a1b2c3d4e5f7`，面试计划任务队列；完整链条见 `docs/migrations.md`）。
+  - Alembic 10 个 revision（当前 head `b2c3d4e5f6a7`，面试安排与复盘表；完整链条见 `docs/migrations.md`）。
   - 同时保留 legacy `app/migrations.py` 与 `database.ensure_runtime_schema()`（`create_all` + `ALTER IF NOT EXISTS`）兜底补齐缺表 / 缺列。
   - 加表 / 加列的流程见根目录 `docs/migrations.md`。
 - 向量：halfvec(1024) HNSW；检索单元为 `content_chunks` 语义块；旧的 `segment_embeddings` 碎片表已移除。
@@ -124,7 +124,7 @@ python -m compileall app
 python -m pytest tests -q
 ```
 
-`backend/tests` 共 30 个测试文件，隔离测试库 + Redis DB 1 全量 **180 passed，2 skipped**（2026-12-16）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py` 已含 API 路由级用例（202 入队、去重、额度、跨用户 404、非法参数 422）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
+`backend/tests` 共 31 个测试文件，隔离测试库 + Redis DB 1 全量 **184 passed，2 skipped**（2026-12-16）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py` 与 `test_interview_schedules.py` 已含 API 路由级用例（入队/去重/额度、安排 CRUD、周历联动、复盘、跨用户 404、非法参数 422）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
 
 回归脚本：
 
