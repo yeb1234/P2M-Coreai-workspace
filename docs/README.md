@@ -137,6 +137,7 @@
 | [config-tuning-playbook.md](config-tuning-playbook.md) | 配置与阈值调优手册：8 类可调参数、P2 当前超时/重试/队列/缓存/检索/存储预算表、**模型退避与上游限流预算**、出题缓存与对象缓存旋钮、11 条硬经验、上线检查清单 | 现行 | 2026-12-17 |
 | [versioning.md](versioning.md) | 产品版本号规则：`frontend/package.json` 单一来源、`core/versions.py` 统一版本口径（产品 / 缓存 schema / 日志 / 出题提示词 / 结果结构）、semantic version 升级约定、构建戳与页面显示位置 | 现行 | 2026-12-16 |
 | [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题结果缓存、统一对象缓存 `cache_store`、出题指纹与命中退额度、数据库索引清理与 `system_event_logs`、版本口径与管理端 `/versions` / `/event-logs` / `/cache/*`；12-17 补记模型路由指纹含快捷选型 `llmProvider / llmModel` | 现行 | 2026-12-17 |
+| [2026-12-17-question-bank-new-area-discussion.md](2026-12-17-question-bank-new-area-discussion.md) | 题库「新题区」与管理方案讨论稿：现状/截断隐患、PostgreSQL 混合表设计、分类维度、引用子表、JSON 与关系表对比、导入/搜索/缓存版本衔接（未实施） | 讨论稿（未实施） | 2026-12-17 |
 | [adr/0002-note-ai-and-mcp.md](adr/0002-note-ai-and-mcp.md) | 笔记 AI 无状态边界、动作确认、MCP 注册表与双传输决策 | 现行 | 2026-11-19 |
 
 ### 2.x 历史报告与路线
