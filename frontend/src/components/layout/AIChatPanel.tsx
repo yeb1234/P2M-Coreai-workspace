@@ -42,7 +42,7 @@ import {
   detectIntent,
 } from '../../lib/aiPromptDefaults';
 import { playInteractionSound } from '../../lib/sounds';
-import { renderMarkdown } from '../../lib/markdown';
+import { renderAssistantMarkdown } from '../../lib/chatVideoLinks';
 import { useAssistantPageContext } from '../../hooks/useAssistantPageContext';
 import { canShowChatVideoReferences } from '../../config/features';
 import { IS_LITE } from '../../config/appProfile';
@@ -245,31 +245,6 @@ function formatTimestamp(seconds: number) {
  *
  * 没命中的书名号原样输出 —— 模型有时会写「《某某理论》」这种不是视频的引用。
  */
-/** 助手回答按 Markdown 渲染；有视频映射时把《标题》换成可点链接。 */
-function renderAssistantMarkdown(
-  text: string,
-  links: MentionedVideo[],
-  references: ReferenceItem[] = [],
-): string {
-  const html = renderMarkdown(text);
-  if (!links.length) return html;
-  const map = new Map(links.map((item) => [item.text, item.video_id]));
-  // 同一视频在回答里可能只提到一次；用该视频首条相关片段的起始秒作为跳转定位。
-  // 老消息没有 references 时保持原行为，只跳视频不定位。
-  const startSecByVideo = new Map<number, number>();
-  for (const item of references) {
-    if (item.start_sec > 0 && !startSecByVideo.has(item.video_id)) {
-      startSecByVideo.set(item.video_id, item.start_sec);
-    }
-  }
-  return html.replace(/《[^》]{2,120}》/g, (raw) => {
-    const videoId = map.get(raw);
-    if (!videoId) return raw;
-    const startSec = startSecByVideo.get(videoId);
-    const startAttr = startSec ? ` data-start-sec="${startSec}"` : '';
-    return `<a href="#video-${videoId}" data-video-id="${videoId}"${startAttr} class="ai-video-link">${raw}</a>`;
-  });
-}
 
 /**
  * 一条回答对应的相关片段。

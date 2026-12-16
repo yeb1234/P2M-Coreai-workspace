@@ -43,7 +43,7 @@ from app.agents.write_guard import (
 )
 from app.core import tracing
 from app.database import SessionLocal, settings
-from app.models import AgentRun, Video
+from app.models import AgentRun
 from app.services.learning_context import active_path_text
 from app.services.agent_actions import actions_for_run
 from app.services.llm import (
@@ -1993,48 +1993,32 @@ async def _stream_chat_impl(
                 logger.warning("补充引用片段失败: %s", exc)
 
         # ── 正文里提到的视频 → 可点跳转 ──
-        # 回答里会写《01、01-【基础认知】AI产品经理岗位及就业规划 194:47》这种，
-        # 但工具返回给模型的文本里**没有 video_id**，模型也不可能凭空输出链接。
-        # 所以在这里做一次反向匹配：从回答里提取所有书名号内容，
-        # 去掉尾部的时长，回视频表做模糊匹配，命中的给前端一份映射，
-        # 前端把对应的书名号片段渲染成可点按钮。
+        # 回答里会写《标题》或省略/改写后的《标题节选》，但工具返回给模型的
+        # 文本里**没有 video_id**，模型也不可能凭空输出链接。
+        # 所以在这里做一次反向匹配：提取书名号内容、去掉尾部时长，
+        # 先在本轮检索真正命中的视频里找，再按归一化标题回视频表兜底。
         mentioned_videos: list[dict] = []
         try:
-            import re as _re
+            from app.services.video_mentions import resolve_mentioned_videos
 
-            raw_titles = _re.findall(r"《([^》]{2,120})》", answer or "")
-            if raw_titles:
-                db_lookup = SessionLocal()
-                try:
-                    seen_ids: set[int] = set()
-                    for raw in raw_titles:
-                        # 「标题 194:47」「标题 3:28-03:47」→ 去掉尾部时长
-                        candidate = _re.sub(
-                            r"\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*-\s*\d{1,2}:\d{2}(?::\d{2})?)?\s*$",
-                            "",
-                            raw,
-                        ).strip()
-                        if len(candidate) < 2:
-                            continue
-                        matches = (
-                            db_lookup.query(Video.id, Video.title)
-                            .filter(Video.title.ilike(f"%{candidate}%"))
-                            .limit(3)
-                            .all()
-                        )
-                        # 多个命中时取标题最短的那个：候选串通常是标题的一部分，
-                        # 最短标题最接近「AI 想指的那一个」。
-                        matches.sort(key=lambda row: len(row[1] or ""))
-                        for vid, _title in matches:
-                            if vid in seen_ids:
-                                break
-                            seen_ids.add(vid)
-                            mentioned_videos.append(
-                                {"text": f"《{raw}》", "video_id": int(vid)}
-                            )
-                            break
-                finally:
-                    db_lookup.close()
+            trusted_videos: list[tuple[int, str]] = [
+                (int(item["video_id"]), str(item.get("video_title") or ""))
+                for item in references
+                if item.get("video_id")
+            ]
+            for hit in take_search_hits():
+                hid = getattr(hit, "video_id", None)
+                if hid:
+                    trusted_videos.append((int(hid), str(getattr(hit, "video_title", "") or "")))
+            db_lookup = SessionLocal()
+            try:
+                mentioned_videos = resolve_mentioned_videos(
+                    answer or "",
+                    db_lookup,
+                    trusted_videos=trusted_videos,
+                )
+            finally:
+                db_lookup.close()
         except Exception as exc:
             logger.warning("匹配正文视频链接失败: %s", exc)
 
