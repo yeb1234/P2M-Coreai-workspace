@@ -1,6 +1,6 @@
 # 硅基流动向量 / 重排限流与退避配置
 
-> 状态：现行（2026-12-16）
+> 状态：现行（最后校对 2026-12-17）。本文聚焦硅基流动 embedding / rerank 的上游限流口径与客户端实现；LLM 双通道退避、跨通道降级以及两条链路的整体关系见 [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md)。
 
 ## 1. 官方限流口径
 
@@ -148,3 +148,18 @@ Request was rejected due to rate limiting. If you want more, please contact cont
 - compose 白名单透传：`infra/docker-compose.yml` 的 backend 与 worker 两处（`interview-worker` 通过 `extends: worker` 继承）；
 - 工具模块与客户端：`backend/app/services/upstream_rate_limit.py`、`embeddings.py`、`rerank_client.py`；
 - 测试：`backend/tests/test_upstream_rate_limit.py`（14 例，覆盖窗口等待、429 Retry-After、冷却、4xx 不重试、耗尽与网络异常重试）。
+
+## 6. 与整体模型退避策略的关系
+
+本限流器只负责检索链路的 embedding / rerank，不处理聊天、面试出题等 LLM 调用；两层是独立策略：
+
+| 维度 | LLM 通道（`llm.py`） | Embedding / Reranker（`upstream_rate_limit.py`） |
+| --- | --- | --- |
+| 保护对象 | 本地 Strata Qwen4、外部 DeepSeek API | SiliconFlow `BAAI/bge-m3`、`BAAI/bge-reranker-v2-m3` |
+| 限速方式 | 外部 0.3s 最小间隔、本地串行、provider 共享冷却 | 按 URL 复用的 RPM + TPM 60 秒滑动窗口、共享冷却 |
+| 429 等待 | `max(5s, Retry-After, 指数退避)` 计算封顶 30s，共享冷却单次封顶 10s | 优先 `Retry-After`，否则指数退避 ±20% jitter（embedding 封顶 30s / rerank 20s） |
+| 重试次数 | 按通道设置（本地 2 / 外部 3；面试计划与评估本地 1） | embedding 5 次 / rerank 4 次（均为总尝试次数） |
+| 最终降级 | 按 `llm_usage_policy` 跨通道；显式快捷选型严格单通道 | embedding 抛错后检索回退纯词法；rerank 返回 `None` 后回退 LLM listwise |
+| 观测重点 | `llm_error_kind / llm_attempt / llm_delay_s / CallMeta.degraded_from` | 429 `reason / retry_after / wait_s`、`SlidingWindowLimiter.stats()`、`degraded` |
+
+完整流程、业务调用矩阵与配置表见 [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md)。

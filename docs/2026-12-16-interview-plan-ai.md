@@ -1,6 +1,6 @@
 # P2 面试 Agent：AI 模拟面试计划功能交付报告
 
-> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十五节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖；v7.5.0 新增第十四节资料档案；v7.6.0 新增第十五节面试助手读屏与知识库接入）
+> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十五节；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖；v7.5.0 新增第十四节资料档案；v7.6.0 新增第十五节面试助手读屏与知识库接入；2026-12-17 模型退避与限流策略见第二十节）
 
 - 日期：2026-12-16
 - 仓库：`C:\SiteYeb`
@@ -455,3 +455,11 @@
 | 浏览器验收（Playwright，路由拦截 Mock） | 聊天助手模型条可见，切外部默认 `deepseek-v4.1-flash-1017`，头部显示「外部 · DeepSeek V4.1 Flash」，改选 `qwen3.8-27b` 后发消息请求体为 `llm_provider=external`、`llm_model=qwen3.8-27b`；面试计划三枚推荐 chips 可见，点 Qwen3.8 27B 后下拉值为 `qwen3.8-27b`，快捷外部出题提交 `llm_provider=external`、`llm_model=deepseek-v4.1-flash-1017`；设置页 5 个常用外部模型 chips 可见；390px 无横向溢出、无 pageerror；截图 `.ui-audit/chat-model-picker.png`、`settings-external-chips.png`、`plan-model-presets.png` |
 
 > 说明：浏览器验收采用 Playwright 路由拦截 Mock，不产生真实外部模型费用。
+
+## 二十、2026-12-17 补记：出题模型退避与缓存口径
+
+- **显式通道严格单通道**：第十八、十九节的快捷选型在提交时传入 `llm_provider` / `llm_model`；显式选 `local` 或 `external` 时 `provider_order` 只有该通道，失败不会跨通道偷偷切换或计费；只有 `auto` 才按 `fallback_order` 与 `llm_usage_policy` 兜底。
+- **重试与预算**：面试计划 / JD 本地通道 `max_attempts=1`（不重试），计划单次 900s / 总预算 930s，JD 600s / 630s；外部通道按设置默认 3 次、指数退避 1.0→8.0s，429 按 `max(5s, Retry-After, 指数退避)` 计算并封顶 30s（provider 共享冷却单次封顶 10s）。模型重试耗尽后才落到 `interview_plan_jobs` 的最多 2 次 job 级重试（每次 20 分钟、独立重新入队）。
+- **缓存指纹已包含选型**：`interview_generation_cache` 的 `modelRoute` 会纳入快捷选型的 `llmProvider` / `llmModel` 覆盖；换模型或换通道不会误用旧缓存结果。完整字段见 `docs/2026-12-16-cache-version-logging.md` 第 2.1 节。
+- **检索侧环境影响**：出题过程中的联网/题库检索仍会用到 SiliconFlow embedding / rerank；遇到 429 时由客户端 RPM/TPM 限流与退避保护，失败分别降级纯词法或 LLM listwise，不会让出题任务直接报错。
+- **统一说明**：模型错误分类、节流、退避、跨通道规则与各业务调用矩阵统一见 [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md)。

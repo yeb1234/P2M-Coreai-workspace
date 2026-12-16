@@ -1,6 +1,6 @@
 # P2 灵境工作台 · 20–25 分钟代码领读
 
-> 状态：现行（2026-12-13，代码基线 HEAD `1d313d7`；双 LLM 验收见 `docs/2026-12-13-dual-llm-runtime.md`）
+> 状态：现行（2026-12-17 同步模型退避与检索限流；代码基线仍以 2026-12-13 `1d313d7` 为起点，12-16/17 变化见各节注记与文末口径）
 >
 > 用一条真实请求串起来：用户在「灵境小助手」里问“帮我把这节 FastAPI 依赖注入的笔记存下来”。
 > 这一条请求会同时穿过入口、鉴权、检索、Agent、工具治理、HITL 确认、写库与审计；如果主模型不可用，还会经过双 LLM 通道切换。
@@ -133,16 +133,16 @@ flowchart TB
 
 **3.4 向量通道：保语义**
 
-- pgvector HNSW，embedding 用本地 LM Studio 的 `text-embedding-bge-m3`，1024 维。
+- pgvector HNSW，embedding 走 SiliconFlow `BAAI/bge-m3`，1024 维（2026-12-16 起不再走本地 LM Studio）。
 - 查询向量有进程内 LRU：最多 256 条、TTL 1 小时；只缓存 query 向量，不缓存整页检索结果。
-- embedding 客户端串行化，失败重试 3 次、指数退避；仍失败抛 `EmbeddingError`，检索降级为纯词法，绝不返回零向量。
+- embedding 客户端有按 URL 共享的 RPM + TPM 60 秒滑动窗口（默认 300 RPM / 150k TPM）；429 优先 `Retry-After`、否则指数退避 ±20% jitter（1→30s），共 5 次尝试；5xx/408/409/425/网络异常重试，其余 4xx 直接失败；Session 锁只包单次 POST，不锁整批。仍失败抛 `EmbeddingError`，检索降级为纯词法，绝不返回零向量。
 - HNSW 查询开 `iterative_scan`，过滤后召回不足时继续扫，避免 `category_id` 过滤把候选打空。
 
 **3.5 并行、融合与重排**
 
 - 词法、元数据、query embedding 三路放固定 3 线程池并行；向量检索等 embedding 完成后再跑。
 - RRF（Reciprocal Rank Fusion），`k=60`；默认权重：`lexical=0.8`、`vector=1.2`、`meta=1.5`。meta 权重高是因为“整个视频在讲这个”是强证据，但路径只能证明课程对、不能证明片段对，所以还要留 rerank 用正文纠正。
-- 先试专用 cross-encoder rerank API；不可用/没 key/限流/超时则退 LLM listwise rerank。
+- 先试 SiliconFlow cross-encoder rerank（`BAAI/bge-reranker-v2-m3`，默认 300 RPM / 100k TPM，4 次尝试、1→20s 退避、429 读 `Retry-After`、共享冷却）；耗尽或配置错误返回 `None`，再退 LLM listwise rerank。
 - LLM rerank 超时 8 秒，失败返回原序，不能让检索挂掉。
 - `local_only` / `local_first` 会跳过外部 rerank，避免本地优先时白等外部超时；代价是排序质量下降。
 - 重排前做 `dedupe_overlapping()`，同一视频最多 2 条，时间重叠超过阈值的丢掉；重排后再去重一次。最近还修了“同一段被两个 segment_id 索引”的重复：按 `segment_id` + 正文指纹去重。
@@ -175,10 +175,10 @@ flowchart TB
 
 **4.3 双 LLM：两条通道，策略存在数据库里**
 
-- 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，DeepSeek V4.1 Flash。
+- 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，默认 DeepSeek V4.1 Flash（`deepseek-v4.1-flash-1017`）。
 - 两条通道各自保存超时、最大尝试、退避、no reasoning、系统提示追加、报错提示、降级提示。
-- 四种模式：`local_first`、`external_first`、`local_only`、`external_only`；主站默认 `external_first`，Lite 默认 `local_only`。
-- 业务代码不写死模型；`ProviderRuntime` + `build_chat_model` + `fallback_order` 把“模型是谁”变成配置。详细错误分类与实测见第 6 节。
+- 四种模式：`local_first`、`external_first`、`local_only`、`external_only`；2026-12-17 生产库实测为 `local_only`。聊天助手与 AI 面试计划支持快捷选具体通道/模型：显式选 `local` 或 `external` 时严格单通道，不跨通道切换；只有 `auto` 才按策略 `fallback_order` 兜底。
+- 业务代码不写死模型；`ProviderRuntime` + `build_chat_model` + `fallback_order` 把“模型是谁”变成配置。详细错误分类与实测见第 6 节，完整策略见 `docs/2026-12-17-model-backoff-strategy.md`。
 
 **最可能追问：意图识别会不会误判？**
 
@@ -201,16 +201,17 @@ flowchart TB
 
 - 两条 OpenAI 兼容通道同时保存在 `app_settings.assistant_runtime_settings`，设置页可手动切换。
 - 每条通道独立保存：`timeout_s`、`max_attempts`、`retry_base_delay_s` / `retry_max_delay_s`、`no_reasoning`、`prompt_suffix`、`error_hint`、`degraded_notice`。
-- 主站当前值：本地 180s / 2 次；外部 120s / 3 次；退避 1.0→8.0s；两通道 no reasoning=true。
-- 面试评估是长结构化输出，不走本地 180s：本地 45s / 1 次，外部 75s。`local_only` 下 45s 返回可读 502，`local_first` 下 45s 后切外部。
+- 2026-12-17 生产库实测：本地 600s / 2 次；外部 120s / 3 次；退避 1.0→8.0s；两通道 no reasoning=true；`llm_usage_policy=local_only`。
+- 面试评估/计划是长结构化输出，不走通用短超时：模拟面试评估本地预算 330s / `max_attempts=1`（外部按设置 3 次）；面试计划本地单次 900s / 总预算 930s，JD 600s / 630s，本地均 `max_attempts=1`，失败后走队列 job 级重试（最多 2 次、每次 20 分钟）。
+- 当前默认生产策略 `local_only` 下本地失败不会自动切外部；若设置页切回 `local_first` / `external_first` 且请求选择 `auto`，才按 `fallback_order` 跨通道。
 
 **6.2 错误分类与重试**
 
-- 429 / 5xx / 网络超时：可重试。
-- 401/403/404：不重试，key 或路径错。
-- 402 / 额度不足：不重试。
-- 429 单独处理：至少等 5 秒，尊重 `Retry-After`，封顶 30 秒。
-- 每个 provider 有 `provider_slot()` / `provider_throttle()`，限流时整个 provider 一起冷却，避免多请求同时猛撞。
+- `classify_llm_error()` 九类：`network / auth / not_found / rate_limit / quota / upstream / bad_response / config / unknown`；只有 `network / rate_limit / upstream` 可重试。
+- 401/403/404：不重试，key/路径/模型名错；402 或 `insufficient_quota` 文案：不重试（文案判断优先于状态码，避免把余额不足的 429 当限流重试）。
+- 429 单独处理：`delay = min(max(5.0, Retry-After 或 0, 指数退避), 30.0)`，支持 `Retry-After` 响应头与文案 `try again in Ns`；写入 provider 共享冷却（`ProviderThrottle.block_for` 单次封顶 10s，和 30s 计算上限是两层参数）。
+- 每个 provider 有 `ProviderThrottle`：外部最小间隔 0.3s，本地 `serialize=True` 串行；429/5xx 时整个 provider 一起冷却，避免多请求同时猛撞。
+- `call_with_retry` 支持 `budget_s` 总预算，超预算不再重试；普通退避无 jitter，外层有 0.3s 最小间隔兜底。
 - `ChatOpenAI` 的 SDK `max_retries` 固定为 0，重试只由业务层 `call_with_retry` / `call_with_fallback` 控制。之前 SDK 内层重试 + 业务外层重试叠加，设置页写 2 次实际可能打 4–9 次，面试评估从 75s 拖到 300s+。
 - `call_with_fallback()` 返回 `CallMeta`：实际 provider、是否 degraded、从哪个通道降级、尝试次数、耗时、最后一次错误、各通道错误列表、降级提示。
 
@@ -219,22 +220,23 @@ flowchart TB
 - 同步聊天：先按 fallback 顺序逐通道预建模型；首通道缺配置/失败不阻断后续 provider。
 - SSE 流式：逐通道预建 `provider_models`，缺配置通道跳过；**已经吐 token 后不重放整轮**，只在还没吐字时切通道。
 - 前端 SSE `done` 事件返回 `provider` / `degraded_from` / `degraded_notice`，聊天面板显示“主通道失败，这条回答由备用模型生成”+ 通道自定义提示。
-- 重任务不能拿通用 180s 去等本地 35B；面试评估本地 45s 超时就是证据。
+- 重任务不能拿短交互超时去等本地 35B：当前面试计划本地 900s / 预算 930s、JD 600s / 630s、模拟面试评估本地预算 330s，且本地 `max_attempts=1`，避免失败重试把队列占满。
 
 **6.4 四层防线**
 
 | 层 | 机制 | 证据 |
 |---|---|---|
 | 工具 | 超时、有限重试、熔断、结果截断 | `tool_runtime.py:228,264,280,340` |
-| 模型 | 通道级配置、错误分类、429/5xx 退避、401/403/404 换 provider、SSE 不重放 | `llm.py:69,534,678`、`chat_agent.py:709` |
-| 任务 | RQ 超时、启动恢复、30s 对账 | `worker.py:105,139`；`rq_client.py:38` |
-| 交互 | HITL 确认；进程重启后按审计轨迹兜底 | `chat_agent.py:854` |
+| 模型 | 错误分类、provider 节流/共享冷却、指数退避、429 `Retry-After`、预算、跨通道降级（显式选型严格单通道）、SSE 不重放 | `llm.py`、`chat_agent.py`、`interview_plan.py`、`interview_ai.py` |
+| 检索上游 | embedding / rerank 共享 RPM+TPM 滑动窗口、429/5xx 重试 + 共享冷却；失败退纯词法 / LLM listwise | `upstream_rate_limit.py`、`embeddings.py`、`rerank_client.py` |
+| 任务 | RQ 20 分钟超时、启动恢复、运行期 20s 对账、最多 2 次 job 重试 | `worker.py`；`interview_plan_jobs.py` |
+| 交互 | HITL 确认；进程重启后按审计轨迹兜底 | `chat_agent.py` |
 
 **6.5 实测结论**
 
-- 外部正常时简单对话 0.7–1.4s，面试题讲解 1.43s，面试评估 13.8–19.9s。
-- 本地简单对话 2.53s，面试题讲解 40.37s，面试评估 45.12s 超时 502。
-- 双向 SSE 兜底都验证过：外部坏地址 → 本地 16.455s；本地坏地址 → 外部 1.068s。
+- **2026-12-13 快照（历史）**：外部正常时简单对话 0.7–1.4s，面试评估 13.8–19.9s；本地简单对话 2.53s、面试评估 45.12s 超时 502（当时本地超时 45s）。该快照现在只用于说明“为什么后来放宽超时并队列化”。
+- **2026-12-17 现行口径**：本地 120 分钟 / 20 题面试计划 304.1s 完成（v7.3.1 验收）；真实检索返回 `cross_encoder`、无降级；`test_upstream_rate_limit.py` 14 例通过，模型选型定向后端 49 passed / 前端 22 passed。
+- 双向 SSE 兜底在 2026-12-13 验证过（外部坏地址 → 本地 16.455s；本地坏地址 → 外部 1.068s）；2026-12-17 当前生产策略是 `local_only`，显式快捷选型不走跨通道。
 - 完整矩阵与风险见 `03-interview-script.md` 第 3 题和 `04-test-and-evaluation.md` 第 4 节，不在两份材料里重复。
 
 **最可能追问：为什么 SDK 不自己重试？**
@@ -288,7 +290,7 @@ flowchart TB
 - **取舍 1**：单库同时做 OLTP 与向量，省掉一套向量数据库；代价是 HNSW 索引吃内存，Lite 必须裁掉。
 - **取舍 2**：转写独立控制面、共享数据面，避免双写；代价是控制台依赖主后端可用。
 - **取舍 3**：配置进 PG 版本库而不是 Git，让非工程用户也能改提示词并留审计；代价是两套历史需要人工对齐。
-- **取舍 4**：双 LLM 通道换可用性，但本地 35B 在 8G 卡上只适合轻量功能；重任务要短超时切外部，不能假装本地能扛。
+- **取舍 4**：双 LLM 通道换可用性，但本地 35B 不是高可用集群，`local_only` 下本地挂了不会自动切外部；显式快捷选型严格单通道。重任务靠独立队列 + 900s/930s 预算 + 本地 `max_attempts=1` 控制风险，不能假装本地和外部等价。
 - **下一步**：把检索评估迁到 7.2 数据快照 → 接入 CI 阈值 → 补 API 级越权测试 → checkpoint 换持久化存储 → 补 token 成本聚合与看板 → 硬沙箱评估 gVisor。
 
 > 办公迁移视角不在这份代码领读里展开，统一放在 `03-interview-script.md` 第 5 题，避免两份材料重复。

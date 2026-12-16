@@ -6,7 +6,7 @@
 
 范围：P2 Media（主站）+ P2 Lite
 
-状态：部分现行（第一至九节为 2026-12-13 验收留档；2026-12-16 起本地超时与面试长任务已变化，见第十节与第十一节）
+状态：部分现行（第一至九节为 2026-12-13 验收留档；2026-12-16 起本地超时与面试长任务已变化，见第十节与第十一节；2026-12-17 模型快捷选型、默认外部模型与退避策略见第十二节）
 
 > 后续变化提示：第 2 节「本地 180s / 面试评估 45s」与第 7.2 节「本地重任务不可用」是 12-13 的当时事实。12-16 测试阶段已把本地超时下限提到 300s、默认 `local_timeout_s` 调到 600s，并给面试计划 900s / 预算 930s + 独立后台队列；最新参数以 `docs/config-tuning-playbook.md` 和 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节为准。
 
@@ -248,3 +248,12 @@ Windows 宿主连不到 compose 里的 Postgres（5432 未映射），在宿主�
 - **同日再更新（v7.3.1）**：本地计划超时提升到 1800s / 预算 1830s、JD 1200s / 1230s、队列 timeout 40 分钟；本地通道构造模型显式 `streaming=True` 修复 LangChain `.stream()` 退化回 `invoke()`，新增 `progress_text` 实时进度（迁移 `c3d4e5f6a7b8`）；真实 120 分钟 / 20 题 304.1s 完成，前端基线 60 文件 / 455 用例、后端 184 passed / 2 skipped。详见 `docs/2026-12-16-interview-plan-ai.md` 第十二节。
 - **同日再更新（v7.4.0）**：按实测耗时把超时收敛回正常：本地计划单次 900s / 预算 930s、JD 600s / 630s、队列 job timeout 20 分钟（每次重试是新的 RQ job，各自享有 20 分钟）；新增持久化生成日志表 `interview_plan_job_logs`（迁移 `d4e5f6a7b8c9`）与按用户隔离的生成历史/日志/删除接口；前端基线 60 文件 / 457 用例、后端 185 passed / 2 skipped。详见 `docs/2026-12-16-interview-plan-ai.md` 第十三节。
 - **同日再更新（v7.5.0）**：新增 `interview_archives`（迁移 `e5f6a7b8c9d0`），JD / 生成题库 / 考生简历三类资料档案独立于任务历史保存并自动/手动归档；前端基线 60 文件 / 458 用例、后端 188 passed / 2 skipped。详见 `docs/2026-12-16-interview-plan-ai.md` 第十四节。
+
+## 十二、2026-12-17 追加：模型快捷选型、当前默认值与退避策略
+
+12-13 报告里的“按策略整轮切本地/外部”已经扩展为“系统策略兜底 + 单次快捷选型”，且外部默认模型与检索模型均有变化：
+
+- **聊天与面试出题快捷选型（`e344afb`）**：聊天助手输入区可直接切本地/外部并选具体模型；AI 面试计划/JD 页新增本地/外部通道与推荐模型 chips；设置页提供外部常用模型快捷 chips。快捷选显式 `local` 或 `external` 时严格单通道，不跨通道切换；只有 `auto` 才按 `llm_usage_policy` 走 `fallback_order`。
+- **当前生产库实测（2026-12-17，隐藏密钥）**：`local_base_url=http://host.docker.internal:47832/v1`、`local_model=qwen4-35b-a3b-compact`、`local_timeout_s=600`、`local_max_attempts=2`；`external_base_url=https://discovery-api.intern-ai.org.cn/v1`、`external_model=deepseek-v4.1-flash-1017`、`external_timeout_s=120`、`external_max_attempts=3`；两通道退避基数 `1.0s`、上限 `8.0s`，`llm_usage_policy=local_only`。第一至九节中的旧外部模型名（如 `Sage-S2.1-Flash`）与默认 `external_first` 仅作当时留档，不再代表现行。
+- **检索侧不再降级**：embedding 走 SiliconFlow `BAAI/bge-m3`（1024 维），rerank 走 `BAAI/bge-reranker-v2-m3`；新增共享限流与 429/5xx 退避（`aa59ca7`），真实检索已验证返回 `cross_encoder`、无降级。
+- **策略细节**：LLM 九类错误分类、`ProviderThrottle`、指数退避 / 429 `Retry-After` / 总预算、各业务尝试矩阵及 embedding/rerank RPM+TPM 限流统一见 [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md)；硅基流动口径见 [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md)。

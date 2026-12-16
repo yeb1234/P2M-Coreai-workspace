@@ -1,6 +1,6 @@
 # PERFORMANCE
 
-> 状态：现行（最后校对 2026-12-16）；检索类测量基于 2026-11-16 的 `content_chunks` 60,259 块、`subtitle_segments` 3,593,723 条基线。2026-11-20 当前库为 98,271 块、5,667,374 条，旧检索测量未重跑，延迟与比例结论仅作参考；2026-12-16 追加本地 LLM 与面试计划后台队列实测，以及出题结果缓存 / 统一对象缓存 / 冗余索引清理的结构性收益。
+> 状态：现行（最后校对 2026-12-17）；检索类测量基于 2026-11-16 的 `content_chunks` 60,259 块、`subtitle_segments` 3,593,723 条基线。2026-11-20 当前库为 98,271 块、5,667,374 条，旧检索测量未重跑，延迟与比例结论仅作参考；2026-12-16 追加本地 LLM 与面试计划后台队列实测，以及出题结果缓存 / 统一对象缓存 / 冗余索引清理的结构性收益；2026-12-17 追加硅基流动 embedding / rerank 限流退避与锁粒度优化。
 
 > **用途**：记录有量化结果或结构性收益的性能改动，以及这个项目值得长期盯的指标。
 >
@@ -12,6 +12,21 @@
 ---
 
 ## 一、优化记录（时间倒序）
+
+### 2026-12-17
+
+#### 硅基流动 embedding / rerank 限流退避与 embedding 锁粒度优化（提交 `aa59ca7`）
+
+- **改了什么**：
+  - 新增 `services/upstream_rate_limit.py`：按 API URL 进程内复用 RPM + TPM 双 60 秒滑动窗口；中文 1 字≈1 token、其余 4 字符≈1 token 估算；429 解析 `Retry-After` header（秒/HTTP date）与响应体 `retry_after` / `retry_after_ms` / 中文提示，按 RPM/RPH/RPD/TPM/TPD/IPM/IPD 归类；无 `Retry-After` 时指数退避 ±20% jitter 并写共享冷却。
+  - `embeddings.py`：默认 `EMBEDDING_RPM=300 / EMBEDDING_TPM=150000 / 5 次尝试 / 1→30s / 超时 120s`；429、5xx、408/409/425 与网络异常重试，其余 4xx 直接失败；把 Session 锁缩小为只保护单次 POST，不再锁整批回填；失败抛 `EmbeddingError` 由检索降级纯词法。
+  - `rerank_client.py`：默认 `RERANK_RPM=300 / RERANK_TPM=100000 / 4 次尝试 / 1→20s / 超时 12s`；共用上述限流与重试；配置错误或耗尽返回 `None`，维持 LLM listwise 降级。
+- **优化前**：embedding 对 429 是固定退避且不读 `Retry-After`，连 4xx 也重试；大批量回填时整批持有 Session 锁，实时查询只能排队；rerank 一次 429 就直接放弃回退到更慢的 LLM listwise（5000ms 量级）；没有客户端 RPM/TPM 控频，批量任务和在线检索共享账号免费额度时容易互相打爆。
+- **优化后（结构性收益，未编造毫秒数）**：
+  - 正常在线检索在客户端 RPM/TPM 保护线内不额外等待；遇到上游 429 时先服从 `Retry-After` / 共享冷却，避免整批无脑重试放大限流；大批量回填只在单次 POST 期间持锁，不再堵死实时查询。
+  - rerank 429/5xx 有机会在同一次检索内重试成功，不必立刻掉到 LLM listwise；重试耗尽仍有稳定降级出口。2026-12-17 真实检索验证返回 `cross_encoder`、无降级。
+  - 按当前库 98,473 块、约 55.7M 字符估算，全量重灌约 50M–56M token（150k TPM 下约 5.6–6.2 小时）；日常 50–100 次搜索/天 rerank 约 0.5M–1.1M token/天，新增视频约 14 万 token/天，均远低于客户端保护线。
+- **依据**：`docs/2026-12-16-siliconflow-rate-limit.md`、`docs/2026-12-17-model-backoff-strategy.md`；`backend/tests/test_upstream_rate_limit.py` 14 例通过（窗口等待、429 原因分类与 `Retry-After`、jitter 边界、共享冷却、4xx 不重试、5xx/网络重试耗尽）；镜像重建重启后真实检索校验 `cross_encoder` 正常。
 
 ### 2026-12-16
 

@@ -1,6 +1,6 @@
 # 灵境项目测试流程指南
 
-> 状态：部分现行（最后校对 2026-12-16）。命令与流程仍成立；第 0 节、3.1、3.3 已换成 2026-12-16 的测试盘点与实测基线，历史 11-20 数字仅作对照。
+> 状态：部分现行（最后校对 2026-12-17）。命令与流程仍成立；第 0 节、3.1、3.3 已换成 2026-12-16 的测试盘点与实测基线，12-17 追加 `test_upstream_rate_limit.py` 14 例（后端 35 个测试文件，全量未重跑），历史 11-20 数字仅作对照。
 
 本文档记录项目推荐的测试方法与执行流程，覆盖从代码修改到上线前的完整验证链路。
 
@@ -12,7 +12,7 @@
 | 前端契约回归 | `frontend/tests/contracts/` | **1** 个 `.test.ts` | Vitest，`vitest.config.ts` 的 `include` 同时覆盖 `src/**/*.test.ts(x)` 与 `tests/contracts/**/*.test.ts` |
 | 前端合计 | `src/__tests__` + `tests/contracts` | **61 个文件 / 463 个用例** | 2026-12-16 `npx vitest run` 全通过（v7.6.1），含 `interviewPlanQueue.test.tsx`（队列轮询/刷新恢复/流式预览/历史/日志/删除/复用/资料档案保存载入删除）、`interviewScheduleTab.test.tsx`（面试安排/复盘 3 例）、`assistantPageContext.test.ts` / `chatIntent.test.ts` 的生成计划题号定位与「第N题」意图断言，以及新增 `appErrorBoundary.test.tsx`（4 例：错误边界兜底与预加载自动刷新冷却） |
 | 前端 E2E | `frontend/tests/e2e/` | **4 个 spec 文件**（`ai-job-batch-preview` / `layout` / `playlist-resize` / `real-backend-smoke`） | Playwright，3 个 Chromium 项目；2026-12-16 本轮未重跑，历史结果见 `docs/demo/evaluation.md` |
-| 后端单元/路由 | `backend/tests/` | **34** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）基线 **191 passed，2 skipped**（v7.6.1 前 33 文件）；`d5de91f` 新增 `test_interview_generation_cache.py` 9 例（缓存 / 指纹 / 退额度 / 事件日志 / 版本 / 管理路由），本轮定向回归 85 项通过，全量未重跑 |
+| 后端单元/路由 | `backend/tests/` | **35** 个 `test_*.py` 文件 | 2026-12-16 隔离测试库（`p2learning_test` + Redis DB 1）基线 **191 passed，2 skipped**（v7.6.1 前 33 文件）；`d5de91f` 新增 `test_interview_generation_cache.py` 9 例（缓存 / 指纹 / 退额度 / 事件日志 / 版本 / 管理路由），定向回归 85 项通过；2026-12-17 新增 `test_upstream_rate_limit.py` 14 例（RPM/TPM 窗口、429 原因分类与 `Retry-After`、jitter 边界、共享冷却、embedding/rerank 重试与 4xx 不重试），14 项通过；全量未重跑 |
 | 后端在线校验脚本 | `backend/scripts/verify_fixes.py` | 1 个 | 起容器后用 `urllib` 打本机 API 的针对性校验脚本，**不是** pytest 套件 |
 | 手动多账号脚本 | `backend/scripts/test_multi_user.py` | 1 个 | 手动脚本，不在自动测试链路里 |
 

@@ -1,6 +1,6 @@
 # P2 本地 LLM 全量测试与双通道参数版本报告
 
-> 状态：部分现行（2026-12-16 早间快照；测试数量与本地长任务结论已在当晚更新，见第 9 节）
+> 状态：部分现行（2026-12-16 早间快照；测试数量与本地长任务结论已在当晚更新，见第 9 节；2026-12-17 检索模型、快捷选型与退避策略更新见第 10 节）
 
 日期：2026-12-16
 
@@ -185,3 +185,10 @@ UI 冒烟结果：
 - **后台队列**：面试计划 / JD 改为 `interview_plan_jobs` 表 + RQ `interview_plan` 队列 + 独立 `interview-worker`，刷新页面可恢复；双通道运行参数本身未受队列改造影响。
 - **仍成立的风险**：第 7 节第 1（DB 连接缺超时）、2（Strata 无 `/v1/embeddings`，向量召回降级）、3（版本无审计）、4（主站/Lite 版本库独立）仍成立。
 - 详细说明见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节与 `docs/config-tuning-playbook.md`。
+
+## 10. 后续变化（2026-12-17）
+
+- **检索模型已接上外部免费模型**：第 7 节风险 2“Strata 无 `/v1/embeddings`、向量召回降级”已不再成立；当前 embedding 为 SiliconFlow `BAAI/bge-m3`（1024 维），rerank 为 `BAAI/bge-reranker-v2-m3`，真实检索返回 `cross_encoder`、无降级。限流与退避见 `docs/2026-12-16-siliconflow-rate-limit.md`。
+- **模型快捷选型（`e344afb`）**：聊天助手与 AI 面试计划支持单次选择本地/外部通道及具体模型；设置页增加外部常用模型快捷 chips；显式选型严格单通道，`auto` 才按系统策略兜底。预设参数版本仍按 local / external / all 隔离，密钥不进版本。
+- **退避策略（`aa59ca7` + 既有 `llm.py`）**：本地/外部默认超时与尝试次数仍为 600s/2 与 120s/3（生产库实测），新增统一的错误分类、provider 节流、指数退避、429 `Retry-After`、预算与跨通道降级文档；embedding/rerank 增加 RPM+TPM 滑动窗口、429/5xx 重试与共享冷却。完整章节见 `docs/2026-12-17-model-backoff-strategy.md`。
+- **测试口径**：2026-12-17 新增 `backend/tests/test_upstream_rate_limit.py` 14 例通过，后端测试文件数 35；此前 12-16 晚间全量基线 180 passed / 2 skipped（之后 v7.6.1 为 191 passed / 2 skipped）与前端 451 用例均为历史节点，全量未在本轮重跑。

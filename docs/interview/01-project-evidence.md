@@ -1,6 +1,6 @@
 # P2 灵境工作台 · 项目证据地图
 
-> 状态：部分现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描；2026-12-16 变化见文末增补）
+> 状态：部分现行（证据基线 2026-12-13，HEAD `1d313d7`；数据规模沿用 2026-11-20 扫描；2026-12-16 变化见文末增补；2026-12-17 模型选型与退避策略见最新增补）
 >
 > 生成时间：2026-12-13｜仓库 `C:\SiteYeb`｜分支 `main`｜HEAD `1d313d7`
 > 执行模式：`interview`（只读业务代码，只更新面试材料与文档）
@@ -24,7 +24,7 @@
 |---|---|---|---|---|
 | 1 | 请求从哪进？ | 浏览器打 Nginx 同源 `/api`，FastAPI 路由层先过 CSRF 校验与 JWT 会话，再进入业务路由；对话入口是 `POST /api/assistant/chat/stream`（SSE）。 | `backend/app/main.py:286`（include_router）、`backend/app/main.py:280`（CSRF）、`backend/app/auth.py:214`（get_current_user）、`backend/app/routers/assistant.py:260` | 已验证（代码 + 单测） |
 | 2 | 数据从哪来、写到哪？ | 视频与字幕由 worker 用 ffmpeg/Faster-Whisper 落 PostgreSQL；98,271 个语义块带 halfvec 向量进 HNSW；Redis 只放队列、缓存、限流与任务状态。 | `backend/app/tables.py`（content_chunks / halfvec）、`backend/app/migrations.py:221`（向量版本索引）、`backend/app/migrations.py:232`（pg_trgm GIN）、`backend/app/services/rq_client.py:71` | 已验证（代码 + 文档基线） |
-| 3 | LLM 在哪被调？ | 统一走 `services/llm.py` 的 provider 封装；Agent 侧由 `chat_agent` 组装 LangGraph ReAct；主站/ Lite 支持本地 Qwen4 与外部 DeepSeek 双通道、四种策略；检索侧另有 embedding 与 cross-encoder reranker。 | `backend/app/services/llm.py`（ProviderRuntime / fallback_order / call_with_fallback）、`backend/app/agents/chat_agent.py`（_invoke_with_fallback）、`backend/app/services/hybrid_search.py`（embedding）、`backend/app/services/reranker.py` | 已验证（代码 + 双 LLM 报告） |
+| 3 | LLM 在哪被调？ | 统一走 `services/llm.py` 的 provider 封装；Agent 侧由 `chat_agent` 组装 LangGraph ReAct；主站/Lite 支持本地 Qwen4 与外部 DeepSeek 双通道、四种策略与快捷选型；检索侧 embedding / cross-encoder reranker 走 SiliconFlow（`services/embeddings.py`、`services/rerank_client.py`）。 | `backend/app/services/llm.py`（ProviderRuntime / fallback_order / call_with_fallback）、`backend/app/agents/chat_agent.py`（_invoke_with_fallback）、`backend/app/services/hybrid_search.py`（embedding）、`backend/app/services/rerank_client.py` | 已验证（代码 + 双 LLM 报告 + 12-17 检索校验） |
 | 4 | 失败怎么处理？ | 四层：工具层（预算/超时/重试/熔断）、模型层（通道级错误分类 + 退避 + 换 provider + SSE 不重放）、任务层（RQ 超时 + 启动恢复 + 30s 对账）、交互层（HITL 确认 + 跨进程兜底）。 | `backend/app/agents/tool_runtime.py`、`backend/app/services/llm.py`、`backend/app/worker.py`、`backend/app/agents/chat_agent.py` | 已验证（单测 + 代码 + 真实兜底） |
 | 5 | 结果怎么被验？ | 前端 55 文件 / 428 用例、后端 134 passed / 1 deselected、真实后端 E2E 1 passed；检索质量用 27 条固定集与 8 条人工集，但只在 2.94/SQLite 时代跑过，7.2/pgvector 未复测。 | 本次实测命令见 `04-test-and-evaluation.md`；`docs/eval/p2_retrieval_eval.py`、`docs/eval/P2-2.94-summary.json` | 部分验证（缺口见 §4） |
 
@@ -139,7 +139,7 @@
 7. **MCP 是子集实现**，不是完整 SDK；没有按客户端划分 scope。
 8. **硬沙箱未落地**：现有的是应用策略层软沙箱（白名单、预算、确认、递归上限）。
 9. **文档漂移**：README 写“13 个工具”，代码 `tool_registry.py` 实为 18 个。
-10. **双 LLM 不是高可用集群**：外部 discovery 网关 429 很密；本地 35B 在 8G 卡上面试评估 45 秒超时；本地策略会跳过外部 rerank，排序质量下降。兜底是“可用性兜底”，不是“等价替换”。
+10. **双 LLM 不是高可用集群（12-13 时点；12-17 补充）**：外部 discovery 网关 429 很密；12-13 本地 35B 在 8G 卡上面试评估 45 秒超时，12-17 已改为本地评估预算 330s / 只试 1 次并走队列重试，但当前生产策略是 `local_only`，本地挂了不会自动切外部；本地策略会跳过外部 rerank，排序质量下降。兜底是“可用性兜底”，不是“等价替换”。
 11. **Trace 不是完整分布式链路**：同进程内可继承 trace；worker 是独立根 trace，靠 `job_id` 关联业务，没有做 W3C `traceparent` 跨进程父子传播。
 
 ## 5. 2026-12-16 增补
@@ -151,3 +151,12 @@
 - **实测**：120 分钟约 20 题 296s 完成 19 题（`attempts=1`），20 分钟 3 题 66s；此前会报 `local: Request timed out`。
 - **面试表述要点**：会讲“为什么同步 HTTP 改队列、超时预算怎么对齐、幂等退额度怎么做”，不把 12-13 旧数字（134 passed / 55 文件 / 428 用例）当现行；调优方法论见 `docs/config-tuning-playbook.md`，队列细节见 `docs/background-tasks.md`。
 - **2026-12-16 晚 `d5de91f` 增补（缓存 / 版本 / 日志）**：出题结果缓存按「用户 + 规范化输入 + 提示词 / 结果 / 题库数据 / 模型路由版本」命中，提交命中不扣额度不入队、worker 命中退额度；对象缓存收敛为 `cache_store`（L1 256 条 / 16MB / 上限 60s + Redis L2、2MB 单条上限、20s 熔断降级）；`system_event_logs` 统一事件表记录归档 / 面试安排 / 缓存清理，任务日志新增 `cache_hit`；`core/versions.py` 统一产品 / 缓存 / 日志 / 提示词 / 结果结构版本，管理端新增 `/api/admin/versions`、`/api/admin/event-logs`、扩展 `/api/admin/cache/*`；生产库迁移到 `f6a7b8c9d0e1`，`ix_*` 索引 114→98。测试新增 `test_interview_generation_cache.py` 9 例，本轮定向回归 85 项通过，全量未重跑。
+
+## 6. 2026-12-17 增补（模型快捷选型、退避策略与检索限流）
+
+- **规模与测试更新**：76 个 service 模块（新增 `upstream_rate_limit.py`，2026-12-17 实测）、35 个后端测试文件；新增 `test_upstream_rate_limit.py` 14 例通过（提交 `aa59ca7`），模型选型定向验证后端 49 passed、前端 Vitest 22 passed。
+- **模型快捷选型（`e344afb`）**：聊天助手与 AI 面试计划/JD 页支持单次选择本地/外部通道与具体模型；本地默认 Strata `qwen4-35b-a3b-compact`，外部默认端砚 `deepseek-v4.1-flash-1017`；设置页提供外部常用模型 chips。显式 `local` / `external` 严格单通道，只有 `auto` 才按 `llm_usage_policy` 跨通道兜底。
+- **LLM 退避策略**：`services/llm.py` 统一九类错误分类（仅 `network / rate_limit / upstream` 重试，`quota` 文案优先于 429 状态码）、`ProviderThrottle`（外部 0.3s 最小间隔、本地串行、共享冷却单次上限 10s）、`call_with_retry`（默认本地 2 次 / 外部 3 次，指数退避 1.0→8.0s，429 计算 `max(5s, Retry-After, 指数退避)` 封顶 30s，支持 `budget_s`）与 `call_with_fallback`（按 `fallback_order` 跨通道并返回 `CallMeta`；SSE 已吐字不重放）。生产库 2026-12-17 实测：本地 600s/2 次、外部 120s/3 次、退避 1.0→8.0s、策略 `local_only`。
+- **业务差异**：面试计划/JD 与模拟面试评估在本地通道 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s、评估预算 330s），外部按设置 3 次；模型重试耗尽后才进入 `interview_plan_jobs` 最多 2 次 job 级重试（每次 20 分钟、独立入队）。
+- **检索侧限流（`aa59ca7`）**：新增按 URL 复用的 RPM+TPM 60s 滑动窗口（默认 embedding 300 RPM / 150k TPM、rerank 300 RPM / 100k TPM）；embedding 总尝试 5 次（1→30s）、rerank 4 次（1→20s），429 优先 `Retry-After`、无头时指数退避 ±20% jitter 并写共享冷却；其他 4xx 不重试；embedding 锁只包单次 POST，失败降级纯词法；rerank 耗尽返回 `None` 回退 LLM listwise。2026-12-17 真实检索返回 `cross_encoder`、无降级；此前“embedding 本地 bge-m3 / rerank 无重试 / 本地 180s”的旧口径不再适用。
+- **面试表述入口**：讲失败处理时说清“错误分类 → 单通道节流/重试 → 同通道换模型 → 跨通道降级”四层，以及显式选型不跨通道；完整材料见 `docs/2026-12-17-model-backoff-strategy.md`，硅基流动官方口径与每日用量见 `docs/2026-12-16-siliconflow-rate-limit.md`。

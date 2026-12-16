@@ -19,18 +19,18 @@
 
 P2 is not another course bookmark manager. It brings local videos, subtitles, notes, tasks, calendar, Pomodoro, time tracking and an AI assistant into one workspace, then turns subtitles and semantic chunks into searchable, citable learning evidence. Learning paths are bound to videos that actually exist in the library.
 
-The current line is **P2 7.2**. One repository ships four modes:
+The current line is **P2 7.6.1**. One repository ships four modes:
 
 | Mode | Default entry | Purpose |
 |---|---|---|
-| **P2 7.2 Media** | `80` / `12302` | Main site: video browsing, subtitle reading, search, notes, workspace, learning paths and the AI assistant |
-| **P2 7.2 Transcribe** | `127.0.0.1:12703` | Local control console: scan video folders, batch transcribe / summarize, pause the queue and inspect workers |
-| **P2 7.2 Lite** | `12305` / `12705` | 2 GB lightweight profile: keeps the agent, questions, notes, tasks and calendar; drops video, vectors and workers |
-| **P2 7.2 Lite Demo** | `12306` / `12706` | Separate demo database with seeded sample data; the login page is prefilled with `demo / P2Demo2026` |
+| **P2 7.3 Media** | `80` / `12302` | Main site: video browsing, subtitle reading, search, notes, workspace, learning paths and the AI assistant |
+| **P2 7.3 Transcribe** | `127.0.0.1:12703` | Local control console: scan video folders, batch transcribe / summarize, pause the queue and inspect workers |
+| **P2 7.3 Lite** | `12305` / `12705` | 2 GB lightweight profile: keeps the agent, questions, notes, tasks and calendar; drops video, vectors and workers |
+| **P2 7.3 Lite Demo** | `12306` / `12706` | Separate demo database with seeded sample data; the login page is prefilled with `demo / P2Demo2026` |
 
 When P5 and P6 run on the same host, Lite uses `12315` / `12715` and Lite Demo uses `12316` / `12716`. These overrides belong in each profile's local `.env`, not in the shared Compose defaults.
 
-Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271 (100% vector coverage); `subtitle_segments` 5,667,374; 14,160 videos have subtitles.
+Data baseline (measured 2026-12-17): `videos` 14,369; `content_chunks` 98,473 (0 missing vectors); `subtitle_segments` 5,664,806.
 
 ## Screens
 
@@ -50,17 +50,17 @@ Data baseline from the 2026-11-20 scan: `videos` 14,380; `content_chunks` 98,271
 - **Learning paths**: generate a step-by-step path from profile, target role, deadline and weekly time. Every step points to a real video in the library, can be opened directly, and exposes progress to the chat agent.
 - **Learning trail**: levels, weekly comparison, streaks, achievement badges and a 90-day heatmap.
 - **Daily workspace**: tasks, month / week calendar, Pomodoro, time center, sticky notes and Markdown notes; the left plugin rail expands by workflow.
-- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Eighteen governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling and Todo creation.
-- **Interview agent**: the question bank is split into General (294) / My Project Follow-ups (56, grouped across 18 projects) / Hand-written Code (78), 428 questions total. It supports mock interviews, AI-generated JDs and interview plans (web search + personal question-bank references + local resume file parsing); long generation runs on an RQ background queue and survives page refreshes. An Interview Schedule tab links schedules to JDs and rounds (including senior-leader / boss attendance flags), syncs events into the weekly calendar, stores post-interview reviews, prefills the next round, and adds a rule-based review assistant that does not spend AI quota.
-- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local (Strata Qwen4) and external DeepSeek channels switch on a fallback policy, with per-channel parameter presets for timeouts/retries; tool contracts and permissions stay unchanged.
+- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Twenty governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling, Todo creation, interview question bank / knowledge base / project state / personal interview archives. The interview assistant can read the current generated plan outline and resolve references such as “what about question 2”.
+- **Interview agent**: the question bank is split into General (294) / My Project Follow-ups (56, grouped across 18 projects) / Hand-written Code (78), 428 questions total. It supports mock interviews, AI-generated JDs and interview plans (web search + personal question-bank references + local resume file parsing); long generation runs on an RQ background queue and survives page refreshes. Plan / JD history and archives are isolated per account, with persistent job logs, and an Interview Schedule tab links schedules to JDs and rounds, syncs events into the weekly calendar, stores post-interview reviews and prefills the next round.
+- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local LLM (Strata `qwen4-35b-a3b-compact`) and external LLM (default `deepseek-v4.1-flash-1017` via Duanyan) switch on a fallback policy, with per-channel parameter presets; chat and interview-plan generation also offer quick per-request local / external and model selection (explicit selection stays strictly single-channel). Error classification, exponential backoff, 429 / `Retry-After`, budgets and cross-channel degradation are documented in [Model backoff strategy](docs/2026-12-17-model-backoff-strategy.md).
 - **Confirmable, reversible writes**: saving a note, calendar event or Todo opens a LangGraph `interrupt` confirmation card. Nothing is written before confirmation; at most one write action is allowed per turn, followed by a receipt and an undo entry in the message.
-- **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search and video-level metadata, then fuses and reranks with weighted RRF.
+- **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search (SiliconFlow `BAAI/bge-m3`, 1024 dimensions) and video-level metadata, fuses with weighted RRF and reranks with SiliconFlow `BAAI/bge-reranker-v2-m3`; client-side RPM + TPM sliding windows, 429 backoff and shared cooldown protect the free tier, falling back to lexical search or LLM listwise rerank. See [SiliconFlow rate limits](docs/2026-12-16-siliconflow-rate-limit.md).
 - **Configuration and governance**: seven configuration assets—prompts, retrieval, vectors, LLM routing, database policy and tool governance—live in a PostgreSQL-native version store with commit, branch, tag, diff, merge, rollback, release and audit.
 - **Lite / Lite Demo**: an independent profile that does not import the video, category, AI job, retrieval, learning path, watch event or ops route groups; it creates no vector tables and starts no video scan or embedding warm-up, making it suitable for a 2 GB shared data plane.
 
 ## Architecture
 
-The frontend is a React single-page application. Nginx serves the static assets and proxies `/api` to FastAPI on the same origin. The backend owns authentication, business APIs, SSE, agent orchestration, the Ops control plane and MCP. PostgreSQL 17 with pgvector stores both business data and vectors. Redis and RQ run asynchronous jobs; the main worker transcribes, chunks, embeds and summarizes, while a dedicated `interview-worker` consumes the interview plan / JD queue. Model access supports a local Strata endpoint and an external DeepSeek channel, with timeout, retry, budget and circuit-breaker policies.
+The frontend is a React single-page application. Nginx serves the static assets and proxies `/api` to FastAPI on the same origin. The backend owns authentication, business APIs, SSE, agent orchestration, the Ops control plane and MCP. PostgreSQL 17 with pgvector stores both business data and vectors. Redis and RQ run asynchronous jobs; the main worker transcribes, chunks, embeds and summarizes, while a dedicated `interview-worker` consumes the interview plan / JD queue. Model access supports a local Strata endpoint and an external DeepSeek channel with unified error classification, provider throttling, exponential backoff, budgets and policy-based cross-channel degradation; embedding and reranking use SiliconFlow behind a separate upstream rate limiter.
 
 | Component | Responsibility |
 |---|---|
@@ -71,7 +71,7 @@ The frontend is a React single-page application. Nginx serves the static assets 
 | `audio-prep` | Always-on audio preprocessing poller (ffmpeg WAV extraction) splitting CPU prep from GPU/Whisper work |
 | `worker` | `SimpleWorker` reusing the backend image; transcription, chunking, embeddings and summaries on `ai_jobs` / `background` |
 | `interview-worker` | Dedicated consumer for the `interview_plan` queue (interview plans / JD), isolated from long transcription jobs |
-| Model channel | Local Strata Qwen4 / external DeepSeek; switchable fallback policy with per-channel parameter presets |
+| Model channel | Local Strata Qwen4 / external DeepSeek V4.1 Flash; quick per-request model selection, `auto` follows policy while explicit choice stays single-channel; per-channel parameter presets |
 
 **P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See the [7.2 product split](docs/2026-11-20-p2-7.2-media-split.md), [retrieval and metadata design](docs/retrieval-metadata-design.md) and [deployment guide](docs/deploy.md) for request flows, retrieval strategy and deployment details.
 

@@ -1,9 +1,9 @@
 # AI 全自动面试平台：产品计划与技术架构设计
 
-> 版本：v0.1（方案评审稿） · 日期：2026-12-16  
-> 配套交互 Mock：`artifacts/ai-interview-mock/ai-interview-mock.html`（纯前端 Mock，题库取自 P2 站内真实题库）  
+> 版本：v0.1（方案评审稿，2026-12-17 同步模型退避策略） · 日期：2026-12-16
+> 配套交互 Mock：`artifacts/ai-interview-mock/ai-interview-mock.html`（纯前端 Mock，题库取自 P2 站内真实题库；入口页已加「快进到结果页」按钮，默认公司蓝主题并保留其他主题切换）
 > 面向场景：中小企业 / 制造业 / 出海团队的「简历投递 → 飞书排期 → 双机位自动面试 → 动态题库 → 证据评分 → 人工复核」初面流程。  
-> 与现有 P2 的衔接（2026-12-16 更新）：P2 已落地出题结果缓存（`services/interview_generation_cache.py`）、统一对象缓存（`services/cache_store.py`）、统一版本口径（`core/versions.py`）与事件日志（`core/event_log.py` + `system_event_logs`），本方案中的出题缓存、评分 / 解析任务日志、版本追踪可直接复用这些底座，详见 `docs/2026-12-16-cache-version-logging.md`。
+> 与现有 P2 的衔接（2026-12-17 更新）：P2 已落地出题结果缓存（`services/interview_generation_cache.py`）、统一对象缓存（`services/cache_store.py`）、统一版本口径（`core/versions.py`）与事件日志（`core/event_log.py` + `system_event_logs`），并已实现双通道 LLM 退避与 SiliconFlow embedding/rerank 限流退避（见 `docs/2026-12-17-model-backoff-strategy.md`）；本方案中的 LLM Gateway、出题缓存、评分 / 解析任务日志与版本追踪可直接复用这些底座。
 
 ## 0. 结论先行
 
@@ -473,7 +473,7 @@ sequenceDiagram
 | 候选人重复点击提交 | 幂等键 `session_id + question_id + attempt_no`，重复请求返回同一结果 |
 | 页面刷新 / 断网 | 状态存 Redis + DB 事件日志；token 重新建立连接后恢复当前题与计时 |
 | 手机副机位断连 | 记录事件并允许自动重连；不直接终止面试；报告标注缺口 |
-| LLM 超时 / 限流 | 追问回退题库原题；评分任务重试 + 指数退避，失败标「待重跑」而非造假分 |
+| LLM 超时 / 限流 | 追问回退题库原题；评分任务重试 + 指数退避，失败标「待重跑」而非造假分。与 P2 现行策略对齐：错误先分类（`quota / auth / 4xx` 不重试），`network / rate_limit / upstream` 才重试；遵循 `Retry-After` 与共享冷却；每任务带总预算；SSE 已输出内容不重放整轮 |
 | SFU / 录制失败 | 控制面继续；证据以音频分片 / 转写兜底；报告标注录制缺口 |
 | 飞书接口失败 | 写入待同步队列重试；HR 可复制链接手动通知 |
 | 重复邮件 | `message_id` + 附件 `sha256` 去重；重复投递合并到同一候选人 |
@@ -553,8 +553,8 @@ sequenceDiagram
 ### ADR-006：模型通过 LLM Gateway 接入，默认成本优先模型
 
 - **背景**：费用敏感，且模型迭代快；评分与追问不应绑死单一 SDK。
-- **决策**：统一走 LLM Gateway（超时、重试、限流、JSON Schema 校验、trace）；默认使用成本优先的在线模型（如 DeepSeek-V4.1-Flash），可切换自建或其它模型；模型版本写入报告与日志。
-- **取舍**：多一层网关，换来可替换、可观测、可限流。
+- **决策**：统一走 LLM Gateway（超时、重试、限流、JSON Schema 校验、trace）；默认使用成本优先的在线模型（如 DeepSeek-V4.1-Flash），可切换自建或其它模型；模型版本写入报告与日志。网关的超时、重试、限流与降级规则直接对齐 P2 已落地的模型退避策略（`docs/2026-12-17-model-backoff-strategy.md`）：统一错误分类、指数退避 + `Retry-After`、总预算、显式选型严格单通道 / `auto` 才跨通道；检索侧 embedding/rerank 另设共享 RPM/TPM 限流与降级出口。
+- **取舍**：多一层网关，换来可替换、可观测、可限流；代价是网关自身要维护「模型层重试、任务层重试、前端轮询重试」的边界，禁止 SDK 内层重试叠加。
 
 ---
 

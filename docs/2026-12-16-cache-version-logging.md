@@ -1,6 +1,6 @@
 # 出题缓存、统一对象缓存、版本口径与事件日志（2026-12-16，提交 `d5de91f`）
 
-> 状态：现行（2026-12-16 实现并部署；迁移 `f6a7b8c9d0e1` 已应用到生产库）
+> 状态：现行（2026-12-16 实现并部署；迁移 `f6a7b8c9d0e1` 已应用到生产库；2026-12-17 补记：`modelRoute` 已纳入快捷选型的 `llmProvider / llmModel` 覆盖）
 
 本轮解决四个工程问题：出题（面试计划 / JD）重复生成浪费模型与搜索调用；题库 / 画像 / 联网搜索各自维护缓存客户端；数据库存在重复索引与日志表缺失；版本号和日志格式散落。
 
@@ -50,7 +50,7 @@
 - `promptVersion`：`INTERVIEW_PLAN_PROMPT_VERSION` / `INTERVIEW_JD_PROMPT_VERSION`（当前 `ip-plan-2026.12.16.1` / `ip-jd-2026.12.16.1`）；
 - `resultVersion`：`INTERVIEW_RESULT_SCHEMA_VERSION=1`；
 - `bankVersion`：`interview_library.data_version()`（题库 / 知识库内容哈希，仅 plan 计入，题库文件改动自动失效）；
-- `modelRoute`：当前模型路由指纹（策略 + 各通道 `model/base_url`，不含 API Key）；
+- `modelRoute`：当前模型路由指纹（策略 + 各通道 `model/base_url`，以及快捷选型传入的 `llmProvider / llmModel` 覆盖；不含 API Key）；
 - `inputHash` 与最终 `cacheKey`：`cache_key("interview_generation:{kind}", user_id, normalized, promptVersion, resultVersion, bankVersion, modelRoute)`。
 
 模型路由指纹只读调用方传入的 `runtime_settings` 快照与环境变量，不反查数据库或构建模型客户端：提交任务与 worker 都用当前 `db` 会话调用 `load_runtime_settings_snapshot(db)` 读 `app_settings.assistant_runtime_settings`，读不到则回落到环境变量。这样提交不会被数据库连接拖慢，也避免测试 / 离线环境因为额外建连卡住。

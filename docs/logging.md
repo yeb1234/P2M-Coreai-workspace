@@ -1,6 +1,6 @@
 # 日志：够用就好
 
-> 状态：事实已核实（核对基线 2026-11-16；2026-12-16 新增统一事件日志 `core/event_log.py` 与 `system_event_logs` 表）
+> 状态：事实已核实（核对基线 2026-11-16；2026-12-16 新增统一事件日志 `core/event_log.py` 与 `system_event_logs` 表；2026-12-17 补充模型退避 / 上游限流日志字段）
 
 ## 一、为什么写两处
 
@@ -125,3 +125,17 @@ Alembic 在**应用进程内部**跑迁移（`database.py` 的 `ensure_runtime_s
 管理端查询（管理员权限）：`GET /api/admin/event-logs?category=&event=&limit=` 按时间倒序返回事件，默认最多 50 条、上限 200 条；`GET /api/admin/versions` 返回所有版本口径。历史数据不要直接改表，排查仍可先用 `logq.sh req <request_id>` 关联 JSONL 日志与事件表里的 `request_id`。
 
 事件日志只存元数据、状态和错误摘要，不存 JD / 简历 / 用户回答正文。
+
+## 八、模型退避与上游限流日志（2026-12-17 起）
+
+模型调用失败、重试、降级统一走标准 JSON 日志，不额外落业务表；面试计划任务里模型失败摘要还会进 `interview_plan_job_logs` 的 `retry / failed` 事件。完整策略见 `docs/2026-12-17-model-backoff-strategy.md`。
+
+| 来源 | 字段 / 日志形态 | 怎么用 |
+| --- | --- | --- |
+| LLM 单次尝试（`services/llm.py` `_log_llm_call`） | `llm_provider`、`llm_model`、`llm_attempt`、`llm_ms`、`llm_ok`；失败带 `llm_error_kind`；重试带 `llm_retry` 与 `llm_delay_s` | 先看 `llm_error_kind` 区分 `network / rate_limit / quota / auth / upstream / ...`，再看第几次失败、等了多少秒；`quota` 不要当 429 重试 |
+| LLM 跨通道降级（`call_with_fallback`） | `llm_provider`（成功或当前通道）、`llm_degraded_from`、`llm_ms`；失败带 `llm_error_kind` | 看到 `llm_degraded_from` 说明发生了跨通道兜底；配合 `CallMeta.degraded_from / errors` 定位是哪条通道先失败。显式快捷选型严格单通道时不会出现 |
+| Embedding（`services/embeddings.py`） | 429 warning：`embedding 被限流 attempt=%s/%s reason=%s retry_after=%s wait=%.2fs`；5xx/网络异常也有 warning；最终失败抛 `EmbeddingError` | `reason=RPM/RPH/RPD/TPM/TPD/IPM/IPD` 说明踩了哪类额度；`wait` 是本次写入共享冷却的退避/`Retry-After` 秒数，下一次 `acquire()` 会等冷却结束；`retry_after=None` 表示上游未给头或 body 可解析值 |
+| Reranker（`services/rerank_client.py`） | 429 warning：`rerank 被限流 attempt=%s/%s reason=%s retry_after=%s wait=%.2fs`；耗尽/配置错误 warning：`rerank 调用失败（...），回退到 LLM 重排`；结构异常 warning | 出现“回退到 LLM 重排”说明本次检索走了慢路径；配合检索结果里的 `cross_encoder` / `degraded` 判断是否已恢复 |
+| 限流器内部状态 | `SlidingWindowLimiter.stats()`：累计请求数、累计 token、累计等待秒数、被罚次数 | 调试或后续接监控用；当前没有单独管理端页面 |
+
+排查顺序建议：先在 `logs/backend.jsonl` / `logs/worker.jsonl` 搜 `llm_error_kind`、`被限流`、`回退到 LLM 重排`，再用 `scripts/logq.sh req <request_id>` 串起同一次请求；面试计划类任务用 `job_id` 查 `interview_plan_job_logs` 事件与对应 JSON 日志。

@@ -1,6 +1,6 @@
 # 配置与阈值调优手册
 
-> 状态：现行（2026-12-16 核对：超时收敛为计划 900s / JD 600s / 队列 20min；`interview_plan_job_logs` 生成事件日志与历史记录管理；`interview_archives` 独立资料档案表；面试页助手上下文上限 12000 字、其他页 2200 字；新增出题结果缓存 7 天、统一对象缓存 `cache_store`、版本口径与 `system_event_logs` 事件日志）
+> 状态：现行（最后校对 2026-12-17。补充：模型退避与上游限流预算、聊天/面试快捷模型选型、硅基流动 embedding / rerank RPM+TPM 与 429 退避；前序 2026-12-16 口径保留）
 
 这份文档沉淀一个项目上线后**反复调整的不是业务逻辑，而是配置和阈值**的经验。重点不是背数字，而是知道有哪些旋钮、旋钮之间怎么互相约束、P2 现在实际设成了什么。
 
@@ -12,12 +12,12 @@
 | 后台任务与队列 | 单任务 timeout、最大 attempts、重试退避、同用户去重、worker 数量、队列隔离、轮询间隔、流式进度刷新频率/保留长度、stale 判据、对账间隔、结果保留 TTL、历史保留/删除策略 | `interview_plan.py` 的 900s/930s、600s/630s；`interview_plan_jobs.py` 的 20min / 2 次、进度 1.5s/240 字符/24000 字符；前端轮询 2s；`worker.py` 对账 20s；历史列表分页 8 条 | 刷新丢任务、任务卡 running、长任务互相堵塞、重复扣额度、生成中看不到输出、失败无法追溯 |
 | 配额与限流 | 每日 AI 次数、按角色配额、单 IP/账号限流、失败退额度、上传大小、字段长度上限 | `quota.py` 的 `ai_daily`；`schemas.py` 简历 12000 字；简历上传 5MB；`interview_plan.py` 的 `_plan_max_tokens()` | 用户反馈额度、费用敏感、接口被刷、上传解析失败 |
 | 缓存与数据库 | GET 缓存 TTL、写后失效、对象缓存 L1/L2 容量与 TTL、出题结果缓存 TTL 与失效口径、Redis 过期/淘汰、连接池、SQL 超时、慢查询阈值、分页上限、HNSW 参数 | `apiFetch` 默认 GET 缓存 2.5s，轮询接口显式 `cacheTtlMs: 0`；`api_cache` 档案 GET 30s；`cache_store` L1 256 条/16MB/上限 60s + Redis L2；出题缓存 `INTERVIEW_GENERATION_CACHE_TTL=604800`、联网搜索 600s、画像 300s、题库 600–3600s；检索配置在 `configs/`；`DB_POOL_*` | 轮询看到旧状态、同输入重复生成浪费额度、缓存放旧版本、缓存击穿、慢查询、邻居表膨胀 |
-| 检索 / RAG | top_k、候选数、chunk 大小与 overlap、rerank 阈值、RRF 权重、上下文预算、embedding batch/维度 | `docs/retrieval-tuning.md`、`configs/retrieval.yaml`、`docs/retrieval-metadata-design.md` | 答非所问、上下文超长、召回变差、延迟变高 |
+| 检索 / RAG | top_k、候选数、chunk 大小与 overlap、rerank 阈值、RRF 权重、上下文预算、embedding batch/维度、embedding/rerank RPM/TPM 与重试退避 | `docs/retrieval-tuning.md`、`configs/retrieval.yaml`、`docs/retrieval-metadata-design.md`、`services/upstream_rate_limit.py`（`EMBEDDING_*` / `RERANK_*`） | 答非所问、上下文超长、召回变差、延迟变高、上游 429 |
 | 网关与前端 | 前端 fetch/上传超时、nginx `proxy_read_timeout`、请求体上限、轮询重试次数、防抖、自动保存频率 | `infra/nginx.conf`（`/api` 3600s、上传 300s / 50m）；`interviewApi.ts` 提交 60s；`InterviewPlanTab.tsx` 轮询 2s / 失败最多重试 5 次 | 前端先报超时但后台还在跑、大文件上传 413、移动网络抖动 |
 | 存储、转写与运维 | whisper 模型与分段、转写并发、缓存清理、缩略图批量、日志轮转、容器内存、备份保留、trace 采样率 | `audio-prep` 的并发/轮询；`thumbnail_worker.py`；`docker-compose.tencent.yml`；`ops/scripts/backup.sh` | 磁盘满、OOM、转写排队、日志噪音、成本 |
 | 产品规则 | 面试题数估算、风格权重、每题追问数、JD/简历字符上限、默认简历模板、每日额度 | `interview_plan.py`（basic=4 / scenario=7 / project=6 / advanced=6 / handwrite=10 分钟估算）；`planDefaults.ts` | 用户反馈题量多少、难度、生成时长、额度不够用 |
 
-## 二、P2 当前关键预算（2026-12-16 核对）
+## 二、P2 当前关键预算（2026-12-17 核对）
 
 ### 2.1 LLM 超时分层
 
@@ -64,7 +64,22 @@
 | 版本口径 | `core/versions.py`：`API/OBJECT_CACHE_SCHEMA=v1`、`EVENT/JOB_LOG_SCHEMA=v1`、提示词 `ip-plan-2026.12.16.1` / `ip-jd-2026.12.16.1`、结果结构 `1` | 缓存 key / 日志行结构 / 出题版本追踪统一入口 |
 | 管理接口 | `/api/admin/cache/stats`、`/api/admin/cache/clear`、`/api/admin/versions`、`/api/admin/event-logs` | 管理员查看统计、清缓存（不可恢复）、核对版本与事件 |
 
-## 三、十条硬经验
+### 2.4 模型退避与上游限流预算
+
+完整策略与算法见专项文档 [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md)，这里只列调参时必须知道的数字。
+
+| 项 | 当前值 / 规则 | 落点 | 调整注意 |
+| --- | --- | --- | --- |
+| LLM 错误分类 | `network / auth / not_found / rate_limit / quota / upstream / bad_response / config / unknown`；仅 `network / rate_limit / upstream` 可重试 | `services/llm.py` | 余额/配额文案优先于状态码；401/403/404/402/参数错误不重试；SDK 内层 `max_retries=0`，禁止内外重试叠加 |
+| LLM provider 节流 | 外部最小间隔 `0.3s`；本地 `serialize=True` 串行；共享冷却单次上限 `10s` | `llm.py` `ProviderThrottle` | 本地 35B 不要开并发；冷却上限与 429 计算上限是两层参数 |
+| LLM 尝试与退避 | 本地 2 次 / 外部 3 次（含首次）；普通指数退避 `1.0→8.0s`，无 jitter；429 计算 `max(5s, Retry-After, 指数)` 封顶 `30s` 并写共享冷却；支持 `budget_s` 总预算 | `assistant_runtime_settings` + `llm.py` | 当前生产库实测本地 600s/2 次、外部 120s/3 次、基数 1.0s、上限 8.0s、策略 `local_only`；显式快捷选型严格单通道不跨通道 |
+| 业务重试差异 | 聊天按通道设置；面试计划/JD 本地 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s）；模拟面试评估本地 1 次 / 预算 330s；job 级最多 2 次（20 分钟/次） | `chat_agent.py`、`interview_plan.py`、`interview_ai.py`、`interview_plan_jobs.py` | 模型层成功之前不要叠 job 重试；job 重试是新 RQ job，独立计预算 |
+| Embedding 限流 | `EMBEDDING_RPM=300`、`EMBEDDING_TPM=150000`、`EMBEDDING_TIMEOUT_S=120`、`EMBEDDING_MAX_RETRIES=5`、`EMBEDDING_RETRY_BASE_S=1.0`、`EMBEDDING_RETRY_MAX_S=30.0` | `.env` / compose / `database.py` / `upstream_rate_limit.py` | 429 优先 `Retry-After`，无头时指数退避 ±20% jitter；5xx/408/409/425/网络重试，其他 4xx 不重试；Session 锁只包单次 POST |
+| Rerank 限流 | `RERANK_RPM=300`、`RERANK_TPM=100000`、`RERANK_TIMEOUT_S=12`、`RERANK_MAX_RETRIES=4`、`RERANK_RETRY_BASE_S=1.0`、`RERANK_RETRY_MAX_S=20.0` | 同上 + `rerank_client.py` | 429 处理同 embedding；耗尽或配置错误返回 `None`，回退 LLM listwise |
+| 检索降级 | embedding 抛 `EmbeddingError` → 纯词法检索；rerank `None` → LLM listwise | `hybrid_search.py` | 降级是最终兜底，不要把慢 LLM listwise 当默认路径；观察检索结果里的 `cross_encoder` / `degraded` |
+| 每日用量（2026-12-17 实测库 98,473 块） | 全量重灌 50M–56M token ≈ 5.6–6.2 小时（按 150k TPM）；新视频约 14 万 token/天；50–100 搜索/天约 0.5M–1.1M rerank token/天 | `docs/2026-12-16-siliconflow-rate-limit.md` 第四节 | 官方免费档可能动态限流；客户端上限只是保护线，不是官方承诺 |
+
+## 三、十一条硬经验
 
 1. **预算要对齐，不是单点调大**
    `单次 LLM timeout ≤ 功能总预算 ≤ 队列 job timeout`；`前端超时 ≥ 网关超时 ≥ 后端响应`。之前出现前端报 `local: Request timed out`、后台其实仍在跑，就是各层超时分散写死、没有对齐。
@@ -86,6 +101,8 @@
    测试期为看生成把计划/队列 timeout 放大到 1800s/40min，验证通过后按实测（304.1s）收敛回 900s/20min，并同步文档，避免长期占用 worker 与掩盖真实超时故障。
 10. **缓存 key 必须带版本，命中路径要补退额度**
    出题缓存 key 至少包含用户、规范化输入、提示词版本、结果结构版本、题库数据版本和模型路由指纹；否则改提示词或模型后会复用旧结果。缓存命中分两处：提交时命中不扣额度，worker 抢单后命中要退回提交时已扣的额度并置 `quota_refunded`，同时补写 `cache_hit` 事件日志。模型路由指纹只读调用方传入的 `db` 会话快照与环境变量，不要在建指纹时反查数据库或构建模型客户端。
+11. **重试要分层、要能停，降级要有业务出口**
+   模型层（`call_with_retry`）、队列层（job 重试）和前端轮询重试各自独立，禁止 SDK 内层再开重试叠乘；每次重试都要受 `budget_s` 与最大尝试次数约束，并优先服从 `Retry-After` / 共享冷却。错误分类必须先于重试（`quota` 与 4xx 快速失败），最终降级要有可用出口：LLM 跨通道按策略且显式选型严格单通道、embedding 退纯词法、rerank 退 LLM listwise。调优前先看 `llm_error_kind`、429 `reason`、`degraded` 日志，再决定调次数还是调限速。
 
 ## 四、轮询与刷新类功能的三个专项结论
 
@@ -108,5 +125,7 @@
 - 本次超时放宽、队列化与流式修复的完整经过：`docs/2026-12-16-interview-plan-ai.md` 第十至十二节
 - 后台任务与 worker 分工：`docs/background-tasks.md`
 - 双通道模型与参数版本：`docs/2026-12-13-dual-llm-runtime.md`、`docs/2026-12-16-local-llm-presets-report.md`
+- 模型退避策略总章：`docs/2026-12-17-model-backoff-strategy.md`
+- 硅基流动 embedding / rerank 限流与用量估算：`docs/2026-12-16-siliconflow-rate-limit.md`
 - 数据库迁移口径：`docs/migrations.md`
 - 出题缓存、对象缓存、版本口径与事件日志：`docs/2026-12-16-cache-version-logging.md`

@@ -32,7 +32,7 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 
 本机同时运行 P5 / P6 时，Lite 用 `12315` / `12715`，Lite Demo 用 `12316` / `12716`。端口只改各自本地 `.env`，不动 Compose 默认值。
 
-数据基线（2026-11-20 扫描）：`videos` 14,380；`content_chunks` 98,271（向量覆盖 100%）；`subtitle_segments` 5,667,374（约 566 万）；有字幕视频 14,160。
+数据基线（2026-12-17 实测）：`videos` 14,369；`content_chunks` 98,473（缺向量 0）；`subtitle_segments` 5,664,806。
 
 ## 界面预览
 
@@ -54,15 +54,15 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 - **日常工作台**：待办、月历 / 周历、番茄钟、时间中心、便签与 Markdown 笔记；左侧插件导航可按工作流展开。
 - **灵境小助手**：LangGraph ReAct Agent，SSE 流式输出，支持中止生成；20 个受治理工具覆盖检索片段、搜视频、看画像、查路径、推荐视频、搜索和保存笔记、安排日历、创建 Todo、面试题库/知识库/项目状态/个人面试档案。面试页助手能读取当前生成计划的题目清单，直接定位“第二题咋回事”这类指代。
 - **面试 Agent**：题库拆成常规题（294）/ 我的项目追问（56，按 18 个项目归组）/ 手撕代码（78），共 428 题；支持模拟面试、AI 生成 JD 与模拟面试计划（联网检索 + 个人题库参考 + 本地上传简历解析），长任务走 RQ 后台队列，刷新页面可恢复进度与结果；计划/JD 生成历史按账号隔离保存，可查看结果、复用参数、展开持久化生成日志与删除；新增「资料档案」面板，JD、生成的题库（模拟面试计划）与考生简历三类独立存档：生成成功/上传简历自动归档，也可手动存入，支持按类筛选、载入表单/题库、删除；面试助手接入项目状态知识库与个人档案检索，能结合真实项目证据和边界作答。新增「面试安排」标签页：关联 JD 与轮次（含高层领导/老板出席标记）、自动联动周历、面试后写复盘并一键安排下一轮，附确定性规则版复盘助手（不耗 AI 额度）。
-- **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM（Strata Qwen4）与外部 DeepSeek 双通道可按策略兜底切换，支持按通道隔离的参数版本，工具契约和权限边界不变。
+- **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM（Strata `qwen4-35b-a3b-compact`）与外部 LLM（默认端砚 `deepseek-v4.1-flash-1017`）双通道可按策略兜底切换，聊天与面试出题支持快捷选择本地/外部及具体模型（显式选型严格单通道），支持按通道隔离的参数版本，工具契约和权限边界不变。统一错误分类、指数退避、429/`Retry-After`、总预算与跨通道降级见 [模型退避策略](docs/2026-12-17-model-backoff-strategy.md)。
 - **写动作可确认、可撤回**：保存笔记、日历事件和 Todo 由 LangGraph `interrupt` 弹出确认卡，确认后才写库；每轮最多 1 个写动作，写入后生成回执，可在消息里撤回。
-- **记忆与检索**：四层记忆（原始消息、会话摘要、长期记忆、用户档案 KV）；检索走词法 `pg_trgm + ILIKE`、HNSW 向量和视频级元数据三路召回，加权 RRF 融合后再重排。
+- **记忆与检索**：四层记忆（原始消息、会话摘要、长期记忆、用户档案 KV）；检索走词法 `pg_trgm + ILIKE`、HNSW 向量（SiliconFlow `BAAI/bge-m3`，1024 维）和视频级元数据三路召回，加权 RRF 融合后再用 SiliconFlow `BAAI/bge-reranker-v2-m3` 重排；embedding / rerank 有客户端 RPM+TPM 滑动窗口、429 退避与共享冷却，失败分别降级纯词法或 LLM listwise，详见 [硅基流动限流配置](docs/2026-12-16-siliconflow-rate-limit.md)。
 - **配置与治理**：提示词、检索、向量、LLM 路由、数据库策略和工具治理共 7 个配置资产纳入 PostgreSQL 原生版本库，支持提交、分支、标签、diff、合并、回滚、发布与审计。
 - **Lite / Lite Demo**：独立 profile，不导入视频、分类、AI 任务、检索、学习路径、观看事件和 ops 七组路由；不建向量表、不启动视频扫描与 embedding 预热，适合 2GB 级共享数据底座。
 
 ## 系统架构
 
-前端是 React 单页应用，由 nginx 提供静态资源并把 `/api` 同源反代到 FastAPI。后端负责鉴权、业务 API、SSE、Agent 编排、Ops 控制面和 MCP；PostgreSQL 17 + pgvector 同时承载业务数据与向量；Redis + RQ 承担异步任务，主 worker 执行转写、分块、向量化与总结，独立 `interview-worker` 消费面试计划/JD 队列。模型侧支持本地 Strata（OpenAI-compatible）与外部 DeepSeek 通道，按超时、重试、预算和熔断策略切换。
+前端是 React 单页应用，由 nginx 提供静态资源并把 `/api` 同源反代到 FastAPI。后端负责鉴权、业务 API、SSE、Agent 编排、Ops 控制面和 MCP；PostgreSQL 17 + pgvector 同时承载业务数据与向量；Redis + RQ 承担异步任务，主 worker 执行转写、分块、向量化与总结，独立 `interview-worker` 消费面试计划/JD 队列。模型侧支持本地 Strata（OpenAI-compatible）与外部 DeepSeek 通道，统一做错误分类、provider 节流、指数退避、预算控制与按策略跨通道降级；检索侧 embedding / rerank 走 SiliconFlow 并由独立的上游限流器保护。
 
 | 组件 | 职责 |
 |---|---|
@@ -73,9 +73,9 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 | `audio-prep` | 常驻音频预处理 poller（ffmpeg 抽 WAV），把 CPU 预处理与 GPU/Whisper 转写分工 |
 | `worker` | 复用后端镜像的 `SimpleWorker`；转写、分块、向量化、总结等 `ai_jobs` / `background` 任务 |
 | `interview-worker` | 面试计划 / JD 专用队列消费者，单独消费 `interview_plan`，与转写长任务互不堵塞 |
-| 模型通道 | 本地 Strata Qwen4 / 外部 DeepSeek；本地优先或外部优先按策略切换，参数版本按通道隔离 |
+| 模型通道 | 本地 Strata Qwen4 / 外部 DeepSeek V4.1 Flash；聊天/面试出题可快捷选型，`auto` 按策略切换、显式选型严格单通道；参数版本按通道隔离 |
 
-**P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略和部署形态见 [7.2 产品线拆分](docs/2026-11-20-p2-7.2-media-split.md)、[检索与元数据设计](docs/retrieval-metadata-design.md) 与 [部署文档](docs/deploy.md)。
+**P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略、模型退避与部署形态见 [7.2 产品线拆分](docs/2026-11-20-p2-7.2-media-split.md)、[检索与元数据设计](docs/retrieval-metadata-design.md)、[模型退避策略](docs/2026-12-17-model-backoff-strategy.md) 与 [部署文档](docs/deploy.md)。
 
 ## 技术栈
 

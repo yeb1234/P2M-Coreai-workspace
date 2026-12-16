@@ -1,6 +1,6 @@
 # P2 · 测试与评估记录
 
-> 状态：部分现行（2026-12-13 实测快照；2026-12-16 新基线见文末增补，旧快照保留不重写）
+> 状态：部分现行（2026-12-13 实测快照；2026-12-16 新基线见文末增补，旧快照保留不重写；2026-12-17 模型选型与限流测试见第 8.4 节）
 >
 > 记录日期：2026-12-13｜HEAD `1d313d7`｜双 LLM 验收见 `docs/2026-12-13-dual-llm-runtime.md`
 
@@ -141,7 +141,7 @@
 - **回归数字**：后端 **184 passed，2 skipped**（31 个 `test_*.py`，隔离测试库 `p2learning_test` + Redis DB 1）；前端 **60 个文件 / 454 个用例**（`src/__tests__` 59 + `tests/contracts` 1）；新增 `interviewPlanQueue.test.tsx` 5 例与 `interviewScheduleTab.test.tsx` 3 例（安排列表与周历联动、读取最近 JD 创建、复盘后预填下一轮）。`npm run build` 通过。E2E 目录 4 个 spec 本轮未重跑。
 - **API 级用例不再是空白**：`backend/tests/test_interview_plan_jobs.py` 用 FastAPI 路由直接断言 202 入队、`latest`、同用户同类型去重、额度不足、跨用户 404、非法参数 422；`test_interview_schedules.py` 覆盖安排 CRUD、`schedule_items` 联动复用、复盘 upsert 与跨用户 404/非法参数 422；但整体仍以 service 直连为主，不能吹成全量端点鉴权测试。
 - **真实链路实测（本地通道）**：20 分钟 3 题队列任务 66s 完成；120 分钟约 20 题 296s 完成、输出 19 题、`attempts=1`，刷新后浏览器自动恢复任务并渲染结果；此前同配置报 `local: Request timed out`。
-- **超时参数现行值**：本地单次下限 300s、`local_timeout_s` 默认 600s（可调 30–1800）；面试计划本地 900s / 预算 930s，JD 600s / 630s；队列作业超时 25 分钟、最多 2 次；`max_tokens` 按题量算（20 题 10200，上限 12000）。旧第 5 节的 180s/45s 为 12-13 时点值。
+- **超时参数（12-16 中间值，已被 12-17 口径覆盖）**：本地单次下限 300s、`local_timeout_s` 默认 600s（可调 30–1800）；面试计划本地 900s / 预算 930s，JD 600s / 630s；队列作业在 v7.4.0 收敛为 20 分钟、最多 2 次（每次重试是新 RQ job）；`max_tokens` 按题量算（20 题 10200，上限 12000）。旧第 5 节的 180s/45s 为 12-13 时点值。
 - **队列化**：面试计划/JD 从同步 HTTP 改为 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，按 `user_id + kind` 隔离，刷新恢复；细节见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节与 `docs/background-tasks.md`。
 - **仍不能吹的**：本轮真实链路是内置浏览器手工验收，不是自动化 E2E；面试安排/复盘已重建容器并应用迁移，但尚未做登录态浏览器端到端验收；`local_timeout` 放宽属测试期策略，生产需收紧；没有 token 成本报表、没有全量端点鉴权测试、12 路以上并发未压测。
 
@@ -165,3 +165,11 @@
 - **新增用例覆盖**：`cache_store` 读写 / TTL 过期 / 统计 / 超 2MB 不缓存；出题指纹空白规范化、风格顺序无关、用户隔离、提示词 / 模型路由变化失效；提交命中缓存不扣额度、不入队、自动归档、日志 `cache_hit, done`；worker 命中缓存退额度且不调用生成；版本与 `frontend/package.json` 防漂移；事件日志敏感键脱敏与落库；管理端 `/api/admin/versions`、`/api/admin/event-logs`；运行时设置快照读取。
 - **线上与迁移**：生产库 `alembic_version=f6a7b8c9d0e1`，`system_event_logs` 与 `interview_plan_jobs` 新列存在，`ix_*` 索引 114 → 98；`backend / worker / interview-worker` 新镜像部署，`/health` 返回 `version=7.6.1`。
 - **仍不能吹的**：本轮未对缓存命中率做生产流量统计（只有单元 / 路由断言与 `object_cache` 计数器）；全量后端测试未重跑；缓存命中测试基于 SQLite 与假 Redis；模型路由变化依赖设置页保存后重新构建指纹，手动改库或绕过保存接口需清缓存。
+
+### 8.4 2026-12-17 增补（模型快捷选型、退避策略与检索限流）
+
+- **测试口径**：后端测试文件增至 **35 个**（新增 `test_upstream_rate_limit.py` 14 例，覆盖 RPM/TPM 滑动窗口等待、429 原因分类、`Retry-After` header/body 解析、±20% jitter 边界、共享冷却、embedding/rerank 4xx 不重试与 5xx/网络重试耗尽）；14 例通过。模型快捷选型定向验证：后端 **49 passed**、前端 Vitest **22 passed**。最近一次全量基线仍是 2026-12-16 v7.6.1（后端 191 passed / 2 skipped、前端 61 文件 / 463 用例）；12-17 全量未重跑。
+- **检索链路真实校验**：后端镜像重建重启后真实检索返回 `cross_encoder`、无降级；SiliconFlow `BAAI/bge-m3` 1024 维 + `BAAI/bge-reranker-v2-m3` 已生效。
+- **模型选型验收（Playwright 路由拦截 Mock，不产生真实外部费用）**：聊天助手可切本地/外部与具体模型，外部默认 `deepseek-v4.1-flash-1017`，改选 `qwen3.8-27b` 请求体正确；面试计划三枚推荐 chips 可见，快捷外部出题提交 `llm_provider=external`、`llm_model=deepseek-v4.1-flash-1017`；设置页外部常用模型 chips 可见；桌面与 390px 无横向溢出、无 pageerror。截图 `.ui-audit/chat-model-picker.png`、`.ui-audit/settings-external-chips.png`、`.ui-audit/plan-model-presets.png`。
+- **参数现况（2026-12-17 生产库）**：本地 600s / 2 次，外部 120s / 3 次，退避基数 1.0s、上限 8.0s，`llm_usage_policy=local_only`；面试计划 / JD 与模拟面试评估本地 `max_attempts=1`（计划 900s/930s、JD 600s/630s、评估预算 330s）。
+- **仍不能吹的**：14 项限流测试是单测/假客户端，不是硅基流动真实 429 压测；没有做并发压测证明 300 RPM / 150k TPM 下的持续吞吐；模型选型 UI 验收为路由 Mock；12-17 未重跑前后端全量套件。

@@ -1,10 +1,10 @@
 # 文档索引
 
-> 状态：现行（最后校对 2026-12-16）
+> 状态：现行（最后校对 2026-12-17）
 
 这份索引管全项目的文档：哪个文件讲什么、现在还可不可信、最后一次对照代码是哪天。写新文档或改老文档前，先在这里定位，不要另起一套。
 
-代码基线：`main` 已合并 7.0（`v7.0.0`）、7.1（`v7.1.0`）与 P2 7.2 Media / Transcribe / Lite（2026-11-20 收尾合并）；2026-12-16 此前已提交基线 `5f7b065`（7.3.0：集中版本号显示 + 面试安排/复盘助手），其前为 `e5cde73`（面试计划 RQ 队列化）、`dda9ec7`（本地超时放宽）、`04d6b5e`（项目追问与面试计划助手）。7.3.1 追加面试计划本地流式输出、120 分钟验收与窄栏 `PageTitle` 修复；7.4.0 追加生成历史、持久化日志（`interview_plan_job_logs`，迁移 `d4e5f6a7b8c9`）与超时收敛（计划 900s / JD 600s / 队列 20min）；7.5.0 追加面试资料档案（JD / 生成题库 / 考生简历独立存档，`interview_archives`，迁移 `e5f6a7b8c9d0`，见 `docs/2026-12-16-interview-plan-ai.md` 第十四节）；7.6.0 追加面试助手读屏与知识库接入（当前生成计划题目清单进入页面上下文、第 N 题定位、`get_project_status` / `search_my_interview_archives` 工具、面试教练 1.2.0，见同文档第十五节）；7.6.1 追加桌面端 P2M Desktop 1.0.1 刷新与断网白屏修复（离线页自动重连、`will-navigate`/延迟加载/`did-finish-load` 修复、前端 `AppErrorBoundary` + `preloadRecovery`）。最新工程基线 `d5de91f`：统一出题结果缓存、对象缓存 `cache_store`、版本口径 `core/versions.py`、统一事件日志 `system_event_logs`，Alembic head 推进到 `f6a7b8c9d0e1`（见 `docs/2026-12-16-cache-version-logging.md`）。6.0 对照线 `P2U-3.0-LangChain` 冻结在 `cae8d1b` / `v6.0.0`。
+代码基线：`main` 已合并 7.0（`v7.0.0`）、7.1（`v7.1.0`）与 P2 7.2 Media / Transcribe / Lite（2026-11-20 收尾合并）；2026-12-16 此前已提交基线 `5f7b065`（7.3.0：集中版本号显示 + 面试安排/复盘助手），其前为 `e5cde73`（面试计划 RQ 队列化）、`dda9ec7`（本地超时放宽）、`04d6b5e`（项目追问与面试计划助手）。7.3.1 追加面试计划本地流式输出、120 分钟验收与窄栏 `PageTitle` 修复；7.4.0 追加生成历史、持久化日志（`interview_plan_job_logs`，迁移 `d4e5f6a7b8c9`）与超时收敛（计划 900s / JD 600s / 队列 20min）；7.5.0 追加面试资料档案（JD / 生成题库 / 考生简历独立存档，`interview_archives`，迁移 `e5f6a7b8c9d0`，见 `docs/2026-12-16-interview-plan-ai.md` 第十四节）；7.6.0 追加面试助手读屏与知识库接入（当前生成计划题目清单进入页面上下文、第 N 题定位、`get_project_status` / `search_my_interview_archives` 工具、面试教练 1.2.0，见同文档第十五节）；7.6.1 追加桌面端 P2M Desktop 1.0.1 刷新与断网白屏修复（离线页自动重连、`will-navigate`/延迟加载/`did-finish-load` 修复、前端 `AppErrorBoundary` + `preloadRecovery`）。最新工程基线 `d5de91f`：统一出题结果缓存、对象缓存 `cache_store`、版本口径 `core/versions.py`、统一事件日志 `system_event_logs`，Alembic head 推进到 `f6a7b8c9d0e1`（见 `docs/2026-12-16-cache-version-logging.md`）；其后 `e344afb` 增加聊天/面试出题快捷模型选型与外部模型预设，`aa59ca7` 增加硅基流动 embedding / rerank 共享限流、429/5xx 退避与用量估算（见 `docs/2026-12-17-model-backoff-strategy.md`）。6.0 对照线 `P2U-3.0-LangChain` 冻结在 `cae8d1b` / `v6.0.0`。
 
 ## 状态怎么读
 
@@ -54,15 +54,15 @@
 | 有字幕视频 | 14,160 |
 | SpringBoot 视频 | 22 个（第 5 章 8 / 第 6 章 14） |
 
-引用这些数字时带上「截至 2026-11-20」，重新统计后回来改这一张表。旧文档里的 `60,259` / `3,593,723` / `8,785` 是 2026-11-16 的历史快照，不要再当作当前基线。
+引用这些数字时带上「截至 2026-11-20」，重新统计后回来改这一张表。旧文档里的 `60,259` / `3,593,723` / `8,785` 是 2026-11-16 的历史快照，不要再当作当前基线。2026-12-17 复查更新：`videos` 14,369、`content_chunks` 98,473（缺向量 0，平均约 566 字/块，总字符 55,733,853）、`subtitle_segments` 5,664,806；模型退避文档中的向量用量估算以此为准。
 
 ### 结构计数（口径写在括号里）
 
 - 前端页面：完整版 29 个 + Lite-only 3 个静态产品页（`ALL_PAGES` 32 个；Lite profile 保留 15 个）
 - zustand store 15 个（`src/stores/` 不含 `index.ts`）；hook 14 个（`src/hooks/` 不含 `index.ts`）
 - dashboard 插件 5 个（`src/plugins/`，`registry.ts` + `registerAllPlugins`）
-- 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 74 个（`backend/app/services/*.py`，不含 `__init__.py`，新增 `cache_store.py` / `interview_generation_cache.py`）；ORM 模型 40 个（`models.py` 的 `__tablename__` 计数，新增 `SystemEventLog`）；Alembic 14 个 revision（head `f6a7b8c9d0e1`）
-- 测试（2026-12-16 v7.6.1 + `d5de91f` 核对）：`src/__tests__` 60 个文件 + `tests/contracts` 1 个 = 61 个文件 / 463 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 34 个 `.py` 文件（新增 `test_interview_generation_cache.py` 9 例）。全量基线为 191 passed / 2 skipped（隔离测试库 + Redis DB 1，v7.6.0 时点），本轮缓存 / 日志 / 版本 / 面试相关定向回归 85 项通过，全量未重跑。后端已有部分 API 路由用例（`test_interview_plan_jobs.py`、`test_interview_schedules.py`、`test_interview_archives.py`、`test_interview_generation_cache.py`）及助手上下文用例（`test_interview_assistant_context.py`），多数仍 service 直连；`pytest` 未加入运行镜像。
+- 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 76 个（`backend/app/services/*.py`，不含 `__init__.py`，2026-12-17 实测，含 `upstream_rate_limit.py`）；ORM 模型 40 个（`models.py` 的 `__tablename__` 计数，新增 `SystemEventLog`）；Alembic 14 个 revision（head `f6a7b8c9d0e1`）
+- 测试（2026-12-17 核对）：`src/__tests__` 60 个文件 + `tests/contracts` 1 个 = 61 个文件 / 463 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 35 个 `.py` 文件（新增 `test_interview_generation_cache.py` 9 例、`test_upstream_rate_limit.py` 14 例）。全量基线为 191 passed / 2 skipped（隔离测试库 + Redis DB 1，v7.6.0 时点），其后缓存 / 日志 / 版本定向回归 85 项通过、上游限流单测 14 项通过，全量未重跑。后端已有部分 API 路由用例（`test_interview_plan_jobs.py`、`test_interview_schedules.py`、`test_interview_archives.py`、`test_interview_generation_cache.py`）及助手上下文用例（`test_interview_assistant_context.py`），多数仍 service 直连；`pytest` 未加入运行镜像。
 - Compose 服务 7 个：`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`；队列三条：`ai_jobs`、`background`、`interview_plan`。
 - 面试题库 428 题：常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78；前后端题库 JSON SHA256 前 12 位 `e4396203b49a`。
 
@@ -70,13 +70,13 @@
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
-| [README.md](../README.md) | 中文主页：能力清单、四形态入口、端口、启动方式、技术栈；顶部导航为中文 / English / 架构与拆分 / 文档索引 | 现行 | 2026-12-16 |
-| [README_EN.md](../README_EN.md) | 英文主页，与 README.md 同结构 | 现行 | 2026-12-16 |
+| [README.md](../README.md) | 中文主页：能力清单、四形态入口、端口、启动方式、技术栈；已补模型快捷选型、模型退避与检索限流口径 | 现行 | 2026-12-17 |
+| [README_EN.md](../README_EN.md) | 英文主页，与 README.md 同结构；同步 7.6.1 口径、模型通道与退避 / 限流链接 | 现行 | 2026-12-17 |
 | [README_cn.md](../README_cn.md) | 历史长版中文说明（2026-11-20）：保留 3.0 架构 / 安全 / 会话 / 部署 callout 与 6.0 工具沿革；现行入口见 README.md | 历史留档 | 2026-11-30 |
-| [backend/README.md](../backend/README.md) | 后端入口：19 路由前缀、服务分组、三队列与双 worker、迁移双机制（Alembic 14 revision，head `f6a7b8c9d0e1`）、对象缓存 / 出题缓存 / 版本与事件日志、环境变量、安全要点 | 现行 | 2026-12-16 |
-| [CHANGELOG.md](../CHANGELOG.md) | 面向用户的版本变化（现行记录以这份为准；已按时间倒序整理 7.0、12-13 双 LLM、12-16 面试计划条目） | 现行 | 2026-12-16 |
-| [BUGFIXES.md](BUGFIXES.md) | 缺陷修复台账，带 commit 溯源；已补 12-16 面试计划超时、刷新丢失、JD 薪资与简历上传 | 现行 | 2026-12-16 |
-| [PERFORMANCE.md](PERFORMANCE.md) | 性能与规模实测记录、检索延迟、库量；检索基线保留 11-16，已补 12-16 面试计划队列实测与出题缓存 / 索引清理收益 | 现行 | 2026-12-16 |
+| [backend/README.md](../backend/README.md) | 后端入口：19 路由前缀、服务分组（76 模块）、三队列与双 worker、模型退避与限流摘要、迁移双机制、环境变量、测试（35 文件） | 现行 | 2026-12-17 |
+| [CHANGELOG.md](../CHANGELOG.md) | 面向用户的版本变化（现行记录以这份为准；已补 12-17 模型快捷选型、上游限流退避与文档同步） | 现行 | 2026-12-17 |
+| [BUGFIXES.md](BUGFIXES.md) | 缺陷修复台账，带 commit 溯源；已补 12-17 embedding / rerank 限流修复 | 现行 | 2026-12-17 |
+| [PERFORMANCE.md](PERFORMANCE.md) | 性能与规模实测记录、检索延迟、库量；已补 12-17 embedding 锁粒度与限流退避收益 | 现行 | 2026-12-17 |
 | [ai-job-center-refactor-report.md](ai-job-center-refactor-report.md) | AI 任务中心那轮重构的方案与过程 | 历史参考 | 2026-11-16 |
 
 ## docs/ 目录
@@ -86,7 +86,7 @@
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
 | [run.md](run.md) | 本机怎么起：启动菜单、端口、dev 代理、常见起不来；已补 `interview-worker` 与启动脚本缺口 | 事实已核实 | 2026-12-16 |
-| [testing-workflow.md](testing-workflow.md) | 测试怎么跑、当前测试盘点与覆盖缺口（12-16 v7.6.1 基线：前端 61/463、后端 33 文件 191 passed 2 skipped；`d5de91f` 后新增 `test_interview_generation_cache.py` 9 例，定向回归 85 项通过，全量未重跑） | 部分现行 | 2026-12-16 |
+| [testing-workflow.md](testing-workflow.md) | 测试怎么跑、当前测试盘点与覆盖缺口（12-16 v7.6.1 基线：前端 61/463、后端 191 passed 2 skipped；12-17 后端 35 文件，新增 `test_upstream_rate_limit.py` 14 例通过，全量未重跑） | 部分现行 | 2026-12-17 |
 | [frontend-build-issue.md](frontend-build-issue.md) | 一次前端构建失败的完整排查留档（坑已不存在） | 历史留档 | 2026-11-16 |
 
 ### 部署与运维
@@ -134,9 +134,9 @@
 | [PR-design-system.md](PR-design-system.md) | 设计系统重构 PR 记录，颜色变量化方案仍现行 | 历史 PR 记录 | 2026-11-16 |
 | [2026-11-15-3.0-architecture.md](2026-11-15-3.0-architecture.md) | 3.0 架构重构快照与决策过程 | 历史架构快照 | 2026-11-16 |
 | [mcp.md](mcp.md) | 笔记 AI 与 MCP HTTP/stdio 接入、工具清单（含只读 `web_search`）、写操作确认约定 | 现行 | 2026-12-16 |
-| [config-tuning-playbook.md](config-tuning-playbook.md) | 配置与阈值调优手册：8 类可调参数、P2 当前超时/重试/队列/缓存/检索/存储预算表、出题缓存与对象缓存旋钮、10 条硬经验、上线检查清单 | 现行 | 2026-12-16 |
+| [config-tuning-playbook.md](config-tuning-playbook.md) | 配置与阈值调优手册：8 类可调参数、P2 当前超时/重试/队列/缓存/检索/存储预算表、**模型退避与上游限流预算**、出题缓存与对象缓存旋钮、11 条硬经验、上线检查清单 | 现行 | 2026-12-17 |
 | [versioning.md](versioning.md) | 产品版本号规则：`frontend/package.json` 单一来源、`core/versions.py` 统一版本口径（产品 / 缓存 schema / 日志 / 出题提示词 / 结果结构）、semantic version 升级约定、构建戳与页面显示位置 | 现行 | 2026-12-16 |
-| [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题结果缓存、统一对象缓存 `cache_store`、出题指纹与命中退额度、数据库索引清理与 `system_event_logs`、版本口径与管理端 `/versions` / `/event-logs` / `/cache/*` | 现行 | 2026-12-16 |
+| [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题结果缓存、统一对象缓存 `cache_store`、出题指纹与命中退额度、数据库索引清理与 `system_event_logs`、版本口径与管理端 `/versions` / `/event-logs` / `/cache/*`；12-17 补记模型路由指纹含快捷选型 `llmProvider / llmModel` | 现行 | 2026-12-17 |
 | [adr/0002-note-ai-and-mcp.md](adr/0002-note-ai-and-mcp.md) | 笔记 AI 无状态边界、动作确认、MCP 注册表与双传输决策 | 现行 | 2026-11-19 |
 
 ### 2.x 历史报告与路线
@@ -190,14 +190,14 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
-| [interview/index.html](interview/index.html) | 单文件面试页：12 节、4 张实拍截图 base64 内嵌、明暗主题、打印自动展开、手机端架构图横滑 | 现行 | 2026-11-30 |
+| [interview/index.html](interview/index.html) | 单文件面试页：12 节、4 张实拍截图 base64 内嵌、明暗主题、打印自动展开、手机端架构图横滑；正文为 12-13 冻结快照，顶部已加 12-17 模型退避与检索限流更新提示 | 现行 | 2026-12-17 |
 | [interview/demo-prep.html](interview/demo-prep.html) | 单文件演示面试准备页：8 分钟计时路线、逐场景动作与话术、16 条追问、数字口径与翻车预案（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen3-8b.html](interview/demo-prep-qwen3-8b.html) | Qwen 重制版演示准备页（模型标注 qwen3-8b）：纸感飞行检查单风格，计时台 / 检查单 / 8·3·1 路线 / 16 追问搜索（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen4-max.html](interview/demo-prep-qwen4-max.html) | 演示准备页 · qwen4-max 标注版：暗色 mission-control runbook，八段计时、检查单、路线、16 追问、雷区与预案（内部使用，不投屏） | 现行 | 2026-11-30 |
-| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-39：结论、证据、文件行号、可讲边界；文末有 12-16 增补（当前 40 ORM / 74 services / 14 Alembic revision、出题缓存与统一日志/版本） | 部分现行 | 2026-12-16 |
-| [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid：从入口到检索、Agent、部署与测试 | 现行 | 2026-11-30 |
-| [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备 | 现行 | 2026-11-30 |
-| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照（55 文件 / 428、后端 134）+ 文末 12-16 增补（v7.6.1 基线 61/463、191 passed 2 skipped；`d5de91f` 后后端 34 文件、定向 85 项通过，新增缓存/版本/日志测试） | 部分现行 | 2026-12-16 |
+| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-39：结论、证据、文件行号、可讲边界；文末有 12-16 增补与 12-17 增补（76 services / 35 测试文件、模型快捷选型、退避策略与 SiliconFlow 限流） | 部分现行 | 2026-12-17 |
+| [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid：从入口到检索、Agent、部署与测试；3.4/3.5/4.3/6 节已同步 12-17 模型退避、快捷选型与 SiliconFlow 检索限流 | 现行 | 2026-12-17 |
+| [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备；已同步 12-17 模型退避、当前生产值、测试口径与边界 | 现行 | 2026-12-17 |
+| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照 + 文末 12-16 增补 + 12-17 第 8.4 节（35 测试文件、限流单测 14 例、模型选型 49+22、检索 `cross_encoder` 校验） | 部分现行 | 2026-12-17 |
 | [interview/05-hardening-plan.md](interview/05-hardening-plan.md) | 安全现状、已知缺口与按优先级的加固计划 | 现行 | 2026-11-30 |
 
 ### 评估与专项报告
@@ -207,20 +207,23 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [eval/](eval/) | 检索评估资产：`p2_retrieval_cases.json`、`p2_retrieval_eval.py`、结果 JSON 与 2.94 评估报告 | 现行 | 2026-11-16 |
 | [2026-12-13-qwen4-local-offline-eval.md](2026-12-13-qwen4-local-offline-eval.md) | P2 切本机 Strata Qwen4 的离线评估：16K 稳定性、延迟、工具路由、RAG 退化与测试结果 | 现行 | 2026-12-13 |
 | [2026-12-13-lmstudio-qwen4-3070ti-report.md](2026-12-13-lmstudio-qwen4-3070ti-report.md) | P2 切 LM Studio Qwen4 + bge-m3 的 3070 Ti 8G / 48G 实测（12-13 时点；12-16 已切回 Strata 47832） | 历史参考 | 2026-12-16 |
-| [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收；第十一节补 12-16 超时与队列变化 | 部分现行 | 2026-12-16 |
-| [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试与双通道参数版本：字段隔离、密钥策略、验收与风险；第 9 节更正测试数为 180/451、超时默认 600 | 部分现行 | 2026-12-16 |
+| [2026-12-13-dual-llm-runtime.md](2026-12-13-dual-llm-runtime.md) | P2 双 LLM 网络：本地 Qwen4 + 外部 DeepSeek V4.1 的切换、独立参数、降级提示与验收；第十一节补 12-16 超时与队列变化；第十二节补 12-17 快捷选型、生产库实测值（`local_only` / 外部 `deepseek-v4.1-flash-1017`）与退避链接 | 部分现行 | 2026-12-17 |
+| [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试与双通道参数版本：字段隔离、密钥策略、验收与风险；第 9 节更正测试数与超时默认 600；第 10 节补 12-17 检索模型、快捷选型与退避 | 部分现行 | 2026-12-17 |
 | [2026-12-16-interview-question-bank-refresh.md](2026-12-16-interview-question-bank-refresh.md) | 面试题库拆成三条线的过程记录（390→422→428）；现行分布见第 9 节：428 题 / 18 项目组 / SHA `e4396203b49a` | 部分现行 | 2026-12-16 |
 | [2026-12-16-interview-bank-blog-update.md](2026-12-16-interview-bank-blog-update.md) | 面试题库并入博客 32 题和新项目追问的记录；文末更正为 428 题与最新测试口径 | 部分现行 | 2026-12-16 |
-| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节 v7.5.0 资料档案；第十五节 v7.6.0 助手读屏与知识库；第十六节出题缓存与退额度、统一版本/事件日志与索引清理 | 现行 | 2026-12-16 |
-| [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题缓存指纹与 TTL、`cache_store` 接口与容量/降级、`interview_plan_jobs` 新列与 `system_event_logs`、冗余索引清理、`versions.py` 口径、事件日志与管理接口、验证部署 | 现行 | 2026-12-16 |
+| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节 v7.5.0 资料档案；第十五节 v7.6.0 助手读屏与知识库；第十六节出题缓存与退额度、统一版本/事件日志与索引清理；第十八至二十节模型快捷选型、显式单通道与 12-17 退避口径 | 现行 | 2026-12-17 |
+| [2026-12-16-cache-version-logging.md](2026-12-16-cache-version-logging.md) | 出题缓存指纹与 TTL、`cache_store` 接口与容量/降级、`interview_plan_jobs` 新列与 `system_event_logs`、冗余索引清理、`versions.py` 口径、事件日志与管理接口、验证部署 | 现行 | 2026-12-17 |
+| [2026-12-16-ai-interview-platform-architecture.md](2026-12-16-ai-interview-platform-architecture.md) | AI 全自动面试平台的产品计划与技术架构：简历收集、飞书排期、双机位、动态题库、评分分析、数据模型、ADR 与风险；12-17 同步模型退避 / LLM Gateway 口径 | 方案评审稿 | 2026-12-17 |
 | [2026-12-16-interview-schedule.md](2026-12-16-interview-schedule.md) | 面试安排与复盘助手：两条新表与迁移 `b2c3d4e5f6a7`、7 个接口、`schedule_items` 周历联动、复盘与下一轮预填、规则版复盘助手与验证基线 | 现行 | 2026-12-16 |
-| [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md) | 硅基流动 embedding / reranker 官方限流口径、客户端 RPM/TPM 滑动窗口、429/5xx 退避与共享冷却、环境变量与每日用量估算 | 现行 | 2026-12-16 |
+| [2026-12-16-siliconflow-rate-limit.md](2026-12-16-siliconflow-rate-limit.md) | 硅基流动 embedding / reranker 官方限流口径、客户端 RPM/TPM 滑动窗口、429/5xx 退避与共享冷却、环境变量与每日用量估算；第 6 节对照整体模型退避策略 | 现行 | 2026-12-17 |
+| [2026-12-17-model-backoff-strategy.md](2026-12-17-model-backoff-strategy.md) | **模型退避策略总章**：LLM 九类错误分类、provider 节流与共享冷却、指数退避 / 429 `Retry-After` / 总预算、跨通道与显式单通道规则、各业务调用矩阵、embedding / rerank 上游限流、配置 / 日志 / 已知边界 | 现行 | 2026-12-17 |
 | [reports/](reports/) | 2026-11-17 专项报告 12 份：DB 索引清理、多用户架构复核、性能审计、字幕清洗 / 重转写、向量版本 | 历史参考 | 2026-11-17 |
 
 ### 变更与校对记录
 
 | 文件 | 用途 | 状态 |
 |---|---|---|
+| [docs-refresh-2026-12-17.md](docs-refresh-2026-12-17.md) | 2026-12-17 文档同步：模型快捷选型、模型退避策略总章、SiliconFlow embedding/rerank 限流、解释材料更新与口径依据 | 现行 |
 | [docs-refresh-2026-12-16.md](docs-refresh-2026-12-16.md) | 2026-12-16 全量文档校对：调优手册新建、双 LLM/题库/面试计划/队列文档更新、仍未改动的历史文件与已知缺口；同日晚补充缓存/版本/日志优化后的文档同步 | 现行 |
 | [docs-refresh-2026-11-30.md](docs-refresh-2026-11-30.md) | 2026-11-30 全仓校对：断链、工具计数、端口口径、索引缺口与历史标记的逐文件清单 | 现行 |
 | [docs-refresh-2026-11-16.md](docs-refresh-2026-11-16.md) | 2026-11-16 全量文档校正的变更清单：逐文件改了什么、依据哪行代码、哪些留待确认 | 历史参考 |

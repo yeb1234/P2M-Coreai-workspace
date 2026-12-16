@@ -1,6 +1,6 @@
 # BUGFIXES
 
-> 状态：现行（最后校对 2026-12-16）
+> 状态：现行（最后校对 2026-12-17）
 
 > **用途**：记录修过的缺陷，按等级 + 时间倒序。每条都要能对应到一次提交。
 >
@@ -322,6 +322,12 @@
 ---
 
 ## P2 一般
+
+### 2026-12-17
+
+- **[P2] 硅基流动 embedding / rerank 遇 429 直接降级，批量回填阻塞实时检索** —— 检索高峰期上游限流时，embedding 旧实现固定退避、不读 `Retry-After`，连 4xx 参数错误也会重试，而且锁住整个批量请求导致实时查询排队；rerank 一次 429 就直接返回 `None`，掉到更慢的 LLM listwise（5000ms 量级），搜索明显变慢。
+  根因：`embeddings.py` / `rerank_client.py` 没有客户端 RPM/TPM 限流与共享冷却，重试策略不区分 429、5xx 与 4xx；embedding 的 Session 锁粒度过大。注意两层等待不要混为一谈：LLM 429 的计算等待上限是 30s（`RATE_LIMIT_MAX_WAIT_S`），`ProviderThrottle` 共享冷却单次封顶 10s；embedding/rerank 的退避上限分别是 30s / 20s（带 ±20% jitter）。
+  修法：新增 `services/upstream_rate_limit.py`（共享 RPM+TPM 60s 滑动窗口、429 原因分类、`Retry-After` header/body 解析、指数退避 ±20% jitter、共享冷却）；embedding 总尝试 5 次、rerank 4 次，429/5xx/408/409/425/网络异常重试，其余 4xx 快速失败；Session 锁只包单次 POST；耗尽后维持纯词法 / LLM listwise 降级。`aa59ca7`
 
 ### 2026-12-16
 

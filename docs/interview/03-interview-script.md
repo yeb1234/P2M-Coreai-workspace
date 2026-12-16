@@ -1,10 +1,10 @@
 # P2 面试文稿
 
-> 状态：现行（2026-12-13，代码基线 HEAD `1d313d7`）
+> 状态：现行（2026-12-17 同步模型退避与检索限流；起始基线 2026-12-13 `1d313d7`，12-16/17 新口径见第 3 题及文末注记）
 >
 > 用途：面试口述版。代码细节见 `02-project-walkthrough.md`，证据清单见 `01-project-evidence.md`，测试口径见 `04-test-and-evaluation.md`。
 >
-> 数字来源：双 LLM 验收报告 `docs/2026-12-13-dual-llm-runtime.md`；回归为后端 134 passed / 1 deselected，前端 55 文件 / 428 用例，真实后端 E2E 1 passed。
+> 数字来源：模型与测试数字以 2026-12-17 文档为准——完整策略见 `docs/2026-12-17-model-backoff-strategy.md`，硅基流动限流见 `docs/2026-12-16-siliconflow-rate-limit.md`；最近一次全量测试基线为 2026-12-16 v7.6.1（后端 191 passed / 2 skipped，前端 61 文件 / 463 用例），12-17 新增 `test_upstream_rate_limit.py` 14 例通过、全量未重跑。
 
 ## 30 秒电梯版
 
@@ -12,9 +12,9 @@
 >
 > 我**独立设计并实现**了 P2 灵境工作台，一条链路从“上传视频”走到“助手按你的库回答并生成学习路径”。
 >
-> 关键设计是**三路混合检索 + 受治理工具层 + 双 LLM 兜底**：检索片段必须能回跳到视频时间点，写操作必须人工确认后才落库；外部 DeepSeek 不可用时切本地 Qwen4，本地不可用时切外部。
+> 关键设计是**三路混合检索 + 受治理工具层 + 双 LLM 兜底**：检索片段必须能回跳到视频时间点，写操作必须人工确认后才落库；`auto` 策略下外部 DeepSeek 失败可切本地 Qwen4、本地失败可切外部，快捷显式选型则严格单通道。
 >
-> 目前用 **14,380 个视频、98,271 个语义块**验证了检索链路；前端 **428** 个用例、后端 **134** 项测试通过。重任务有明确边界：本地面试评估 45 秒超时会切外部或返回可读 502，不把页面挂死。
+> 目前用 **14,369 个视频、98,473 个语义块**验证了检索链路；最近全量测试（2026-12-16 v7.6.1）前端 **463** 个用例、后端 **191 passed / 2 skipped**，12-17 新增限流单测 14 例。重任务有明确边界：本地计划 900s / 预算 930s、评估预算 330s，本地只试 1 次，失败后走独立队列重试，不把页面挂死。
 
 ## 2 分钟 STAR
 
@@ -34,17 +34,17 @@
 
 Agent 层用 LangGraph ReAct，但工具不是全开放：前端规则先判意图，意图决定本轮工具白名单与预算；执行时再过超时、重试、熔断。写操作走两段式：`interrupt` 出确认卡，用户点确认后 hook 才发一次性写许可，工具消费后失效；写入落审计表，可在消息里撤回。
 
-LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4，四条策略 `local_first / external_first / local_only / external_only`。每条通道独立超时、重试、退避、no reasoning、提示追加和降级文案；SDK 不自己重试，统一由业务层控制。
+LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，四条策略 `local_first / external_first / local_only / external_only`；聊天和面试出题还能快捷选具体通道/模型，显式选型严格单通道，`auto` 才按策略兜底。每条通道独立超时、重试、退避、no reasoning、提示追加和降级文案；错误先分类再重试，SDK 不自己重试，统一由业务层控制。
 
-异步侧 RQ 三条队列，worker 启动会 requeue 中断任务、对账 DB 队列，运行期 30 秒校对一次。
+异步侧 RQ 三条队列，worker 启动会 requeue 中断任务、对账 DB 队列，运行期 20 秒校对一次。
 
 **R（25 秒）**
 
-当前库 14,380 个视频、98,271 个语义块、566 万条字幕。前端 55 个文件 428 个用例、后端 134 项测试在本机跑通，真实后端 E2E 1 条通过，Media/Lite `/health` 都是 200。
+当前库（2026-12-17 实测）14,369 个视频、98,473 个语义块、566 万条字幕。最近全量测试基线（2026-12-16 v7.6.1）后端 191 passed / 2 skipped，前端 61 个文件 463 个用例；2026-12-17 新增 embedding/rerank 限流单测 14 例通过，全量未重跑。
 
-双 LLM 实测：外部简单对话 0.7–1.4 秒，本地 2.53 秒；外部面试题讲解 1.43 秒，本地 40.37 秒；外部面试评估 13.8–19.9 秒，本地 45 秒超时 502。双向 SSE 兜底都验证过：外部坏地址切本地 16.455 秒，本地坏地址切外部 1.068 秒。
+2026-12-16/17 口径：本地 120 分钟 20 题面试计划 304.1 秒完成；真实检索返回 `cross_encoder`、无降级；模型快捷选型定向测试后端 49 passed、前端 22 passed。
 
-限制我也说清楚：外部 discovery 网关 429 很密；本地 35B 只适合轻量功能；本地策略会跳过外部 rerank，排序质量下降；检索评估还停在旧版本，是下一步要补的。
+限制我也说清楚：外部 discovery 网关 429 很密，现在靠错误分类 + 退避 + 预算兜底；当前生产策略是 `local_only`，本地挂了不会自动切外部；本地策略会跳过外部 rerank，排序质量下降；检索评估还停在旧版本，是下一步要补的。
 
 ## 五个必答问题
 
@@ -70,9 +70,9 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
    - 每个视频最多贡献一条候选，避免同一门课占满名额。
 
 4. **向量通道：保语义**
-   - pgvector HNSW，embedding 用本地 `text-embedding-bge-m3`，1024 维。
+   - pgvector HNSW，embedding 走 SiliconFlow `BAAI/bge-m3`，1024 维。
    - 查询向量 LRU 256 条 / TTL 1 小时；只缓存 query 向量，不缓存整页检索结果。
-   - embedding 失败重试 3 次、指数退避；仍失败抛 `EmbeddingError`，检索降级为纯词法，绝不返回零向量。
+   - embedding 客户端按 URL 共享 RPM+TPM 60 秒窗口（默认 300 RPM / 150k TPM）；429 优先 `Retry-After`、否则指数退避 ±20% jitter（1→30s），总尝试 5 次；5xx/408/409/425/网络异常重试，其余 4xx 直接失败；Session 锁只包单次 POST。仍失败抛 `EmbeddingError`，检索降级为纯词法，绝不返回零向量。
 
 5. **并行与融合**
    - 词法、元数据、query embedding 三路固定 3 线程池并行；向量检索等 embedding 完成后再跑。
@@ -80,7 +80,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
    - 元数据权重最高，因为“整个视频在讲这个”是强证据；但路径只能证明课程对、不能证明片段对，所以后面还要用 rerank 拿正文纠正。
 
 6. **重排与收口**
-   - 先试专用 cross-encoder rerank API；不可用、没 key、限流、超时就退 LLM listwise rerank。
+   - 先试 SiliconFlow cross-encoder rerank（`BAAI/bge-reranker-v2-m3`，默认 300 RPM / 100k TPM，4 次尝试、1→20s 退避、429 读 `Retry-After`、共享冷却）；耗尽/配置错误返回 `None`，再退 LLM listwise rerank。
    - LLM rerank 超时 8 秒，失败返回原序，不能让检索挂掉。
    - `local_only / local_first` 会跳过外部 rerank，避免本地优先时白等外部超时；代价是排序质量下降。
    - 重排前 `dedupe_overlapping()`，同一视频最多 2 条，时间重叠超过阈值的丢掉；重排后再去重一次。
@@ -121,23 +121,25 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
 
 ### 3. 外网/本地出问题怎么切换兜底
 
-**一句话：不是 try/except 一句话，而是通道级配置、错误分类、独立重试、SSE 不重放、降级可观测和前端提示的组合。**
+**一句话：不是 try/except 一句话，而是错误分类、provider 节流、指数退避/预算、跨通道（或显式单通道）策略、SSE 不重放、降级可观测和前端提示的组合；检索侧 embedding/rerank 还有独立的 RPM/TPM 限流与降级出口。**
 
 **配置模型**
 
 - 两条 OpenAI 兼容通道同时保存在 `app_settings.assistant_runtime_settings`。
-- 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，DeepSeek V4.1 Flash。
+- 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，默认 DeepSeek V4.1 Flash（`deepseek-v4.1-flash-1017`）。
 - 每条通道独立保存：超时、最大尝试、首次退避/退避上限、no reasoning、系统提示追加、报错提示、降级提示（支持 `{from}` / `{to}`）。
-- 四种策略：`local_first`、`external_first`、`local_only`、`external_only`。主站默认 `external_first`；Lite 默认 `local_only`，但外部配置已写入。
-- 主站当前值：本地 180s / 2 次；外部 120s / 3 次；退避 1.0→8.0s；两通道 no reasoning=true。
+- 四种策略：`local_first`、`external_first`、`local_only`、`external_only`；2026-12-17 生产库实测为 `local_only`。聊天/面试出题快捷显式选本地或外部时严格单通道，不跨通道；只有 `auto` 才按 `fallback_order` 兜底。
+- 当前值（2026-12-17 生产库）：本地 600s / 2 次；外部 120s / 3 次；退避 1.0→8.0s；两通道 no reasoning=true。
 
 **调用与重试**
 
 - `ProviderRuntime` / `provider_runtime()` 按 provider 读取参数；`resolve_config()` 解析 base/model/key/timeout/thinking/retry。
 - `build_chat_model()` 构造 `ChatOpenAI`；**SDK 的 `max_retries` 固定为 0**，重试只由业务层 `call_with_retry` / `call_with_fallback` 控制。
 - 这一条是踩坑后的设计：之前 SDK 内层重试 + 业务外层重试叠加，设置页写 2 次实际可能打 4–9 次，面试评估从 75 秒拖到 300 秒以上。
-- 错误分类：429/5xx/网络超时可重试；401/403/404 不重试；402/额度不足不重试；429 至少等 5 秒，尊重 `Retry-After`，封顶 30 秒。
-- 每个 provider 有限流冷却，避免多请求同时猛撞。
+- 错误分类九类：只有 `network / rate_limit / upstream` 可重试；401/403/404、402/额度不足（`insufficient_quota` 文案优先于状态码）、参数错误不重试。
+- 429 单独处理：`max(5s, Retry-After, 指数退避)` 计算封顶 30 秒；写入 `ProviderThrottle` 共享冷却时单次封顶 10 秒；支持 `Retry-After` 头与 `try again in Ns`；`budget_s` 超预算不再重试。
+- 每个 provider 有节流：外部最小间隔 0.3s、本地串行；429/5xx 整个 provider 一起冷却，避免多请求同时猛撞。
+- 检索侧另一套限流：embedding 300 RPM / 150k TPM，rerank 300 RPM / 100k TPM；429 优先 `Retry-After`，无头时指数退避 ±20% jitter；embedding 5 次、rerank 4 次；失败分别降级纯词法 / LLM listwise。
 
 **流式场景**
 
@@ -147,26 +149,25 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
 
 **重任务的特殊边界**
 
-- 面试答案评估是长结构化输出，本地 35B 在 8G 卡上单次可能 2–4 分钟。
-- 本地设 45 秒、1 次尝试；外部 75 秒。
-- `local_only` 下 45 秒返回可读 502；`local_first` 下 45 秒后切外部。
-- 修复前实测 302 秒/384 秒才返回 502，页面会长时间挂住。
+- 面试计划/JD 是长结构化输出：本地计划单次 900s / 总预算 930s，JD 600s / 630s，本地 `max_attempts=1`；模拟面试评估本地预算 330s / 1 次尝试；外部按设置 3 次。
+- 模型重试耗尽后才走 `interview_plan_jobs` 最多 2 次 job 级重试，每次 20 分钟、重新入队；当前策略 `local_only` 下本地失败不自动切外部。
+- 修复前本地评估可能等 302/384 秒才 502；现在用功能预算与本地不重试控制边界，面试计划实测 120 分钟 / 20 题 304.1 秒完成。
 
-**实测数字（本机 3070Ti / 48G）**
+**历史实测快照（2026-12-13，3070Ti / 48G）**
 
 | 功能 | 外部 DeepSeek | 本地 Qwen4 |
 |---|---|---|
 | 主站简单对话 | 0.7–1.4s（429 时 12s+） | 2.53s |
 | 主站面试题讲解 | 1.43s | 40.37s |
 | 笔记 AI 总结 | 1.04s（连续 429 后 20.98s） | 12.96s |
-| 面试答案评估 | 13.8–19.9s，score=62 | 45.12s 超时，502 |
+| 面试答案评估 | 13.8–19.9s，score=62 | 45.12s 超时，502（当时本地 45s 超时） |
 | 混合检索 | 0.77–1.63s，3 条 | 0.55s，3 条 |
 
-- 双向 SSE 兜底：外部坏地址 → 本地 16.455s，`provider=local`、`degraded_from=external`；本地坏地址 → 外部 1.068s，`provider=external`、`degraded_from=local`。
+- 双向 SSE 兜底在 12-13 验证过：外部坏地址 → 本地 16.455s，`provider=local`、`degraded_from=external`；本地坏地址 → 外部 1.068s，`provider=external`、`degraded_from=local`。12-17 起当前生产策略为 `local_only`，显式快捷选型不走跨通道。
 
 **面试可以这样收：**
 
-> “外部优先时本地是离线兜底；本地优先时外部是能力兜底。重任务还要有单独的短超时，不能拿通用 180 秒去等本地 35B。”
+> “外部优先时本地是离线兜底；本地优先时外部是能力兜底；显式选型则严格单通道，避免偷偷计费。重任务靠独立队列和 900s/930s 预算，同时错误先分类、遵守 Retry-After、每层都有预算和降级出口。”
 
 ### 4. 视频的 Trace ID 怎么溯源
 
@@ -235,9 +236,9 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
 
 **要诚实讲的边界：**
 
-- 外部 discovery 网关 429 很密，办公生产不能假设“云端永远可用”，要有队列、退避、熔断和本地/备用模型。
-- 本地 35B 在 8G 卡上不适合长结构化任务，面试评估 45 秒超时就是证据；办公里长文总结/合同审阅不能拿消费级本地模型硬扛。
-- 本地策略跳过 rerank 会让检索排序退化；办公里如果要求高准确率，重排要么用专用 reranker，要么接受外部调用成本。
+- 外部 discovery 网关 429 很密，办公生产不能假设“云端永远可用”，要有队列、退避、熔断和本地/备用模型；P2 现在已有统一错误分类、`Retry-After`、共享冷却与跨通道策略。
+- 本地 35B 现在能完成 20 题计划（304.1 秒），但不是高可用集群；当前 `local_only` 下本地失败不自动切外部，显式选型也严格单通道。办公里关键长任务要接受“人工切换/队列重试”，不能假装本地和云端等价。
+- 本地策略跳过 rerank 会让检索排序退化；办公里如果要求高准确率，重排要么用专用 reranker（SiliconFlow 免费档已有 RPM/TPM 保护与 429 退避），要么接受外部调用成本。
 - 多租户权限、数据隔离、审计合规是 P2 个人项目没有完全覆盖的，面试时要主动说“这是个人项目边界，不是企业级已经做完”。
 
 ## 高频追问速答
@@ -288,10 +289,11 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
 - **架构**：单体 FastAPI + 单库双用（OLTP + 向量）；Lite 是同代码库裁剪 profile。
 - **检索**：词法 + 向量 + 元数据，RRF + rerank；引用回跳 `video_id + start_sec`。
 - **意图**：前端规则分流，意图决定工具集与视频卡片；写操作 HITL + 一次性写许可。
-- **双 LLM**：外部 DeepSeek / 本地 Qwen4，四条策略；SDK 不重试，SSE 已吐字不重放。
+- **双 LLM**：外部 DeepSeek / 本地 Qwen4，四条策略 + 快捷选型；错误分类、退避、预算；显式选型严格单通道，SDK 不重试，SSE 已吐字不重放。
+- **检索上游**：SiliconFlow embedding / rerank 共享 RPM+TPM 限流、429 退避 + 共享冷却；失败退纯词法 / LLM listwise。
 - **观测**：`request_id` → `run_id` → Langfuse trace → `segment_id/video_id`；worker 用 `job_id` 关联。
-- **评估**：134 后端 / 428 前端 / 1 E2E；检索评估仍是旧版本，不要吹成最新。
-- **边界**：外部 429 密、本地 35B 重任务超时、本地策略跳过 rerank、无多租户 ACL。
+- **评估**：最近全量 2026-12-16 v7.6.1 后端 191 passed / 2 skipped、前端 61 文件 / 463 用例；12-17 新增限流单测 14 例通过、全量未重跑；检索评估仍是旧版本，不要吹成最新。
+- **边界**：外部 429 密、当前 `local_only` 不自动切外部、本地策略跳过 rerank、无多租户 ACL。
 
 ## 职责边界
 
@@ -306,5 +308,5 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 LM Studio 的 Qwen4�
 3. HITL checkpoint 非持久化，重启靠审计兜底。
 4. 没有 token 成本聚合与告警。
 5. 硬沙箱没做，现有只是应用层策略约束。
-6. 外部网关 429 密，本地 35B 只适合轻量功能；本地策略跳过 rerank 会降排序质量。
+6. 外部网关 429 密；当前生产策略 `local_only`，本地挂了不会自动切外部；本地策略跳过 rerank 会降排序质量。
 7. Trace 没有做跨进程 W3C 传播，worker 是独立根 trace。
