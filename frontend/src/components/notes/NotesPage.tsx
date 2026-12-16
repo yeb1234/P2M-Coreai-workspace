@@ -149,7 +149,8 @@ export const NotesPage: React.FC = () => {
       const result = await apiFetch<{ title: string; content: string }>('/api/notes/ai-daily', {
         method: 'POST',
         body: JSON.stringify({ local_notes: localNotes }),
-        timeoutMs: 75000,
+        // 测试阶段本地模型等待放宽，AI 日报后端可达 300s
+        timeoutMs: 360000,
       });
       const id = upsertTodayAiNote({ title: result.title, content: result.content });
       const note = useNotesStore.getState().notes.find((item) => item.id === id);

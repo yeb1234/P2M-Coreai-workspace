@@ -99,7 +99,7 @@ class Settings(BaseSettings):
     openai_api_key: str = "lm-studio"
     openai_model: str = "qwen3-4b"
     assistant_llm_provider: str = "openai"
-    local_llm_timeout_s: int = 180
+    local_llm_timeout_s: int = 600
     local_llm_max_attempts: int = 2
     local_llm_retry_base_delay_s: float = 1.0
     local_llm_retry_max_delay_s: float = 8.0

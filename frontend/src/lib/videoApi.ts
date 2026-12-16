@@ -811,8 +811,8 @@ export async function testAssistantConnection(options: {
       system_prompt: options.systemPrompt ?? '',
       temperature: options.temperature ?? 0.2,
     }),
-    // 后端单个请求就是 120s 超时，前端至少得比它长，否则本地大模型永远「超时」
-    timeoutMs: 150000,
+    // 后端单个请求就是 300s 超时，前端至少得比它长，否则本地大模型永远「超时」
+    timeoutMs: 360000,
   });
 }
 

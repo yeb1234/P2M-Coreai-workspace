@@ -284,3 +284,16 @@ def test_jd_prompt_empty_salary_uses_generic_guidance():
     assert "面议" in prompt
     assert "10–20K" not in prompt
     assert "未填写明确薪资" in prompt
+
+
+def test_local_plan_timeouts_and_tokens_cover_120_minutes():
+    # 120 分钟（约 20 题）本地计划的输出预算要明显高于旧的 4600，避免 JSON 被截断
+    assert plan._plan_max_tokens("local", 20) >= 9000
+    assert plan._plan_max_tokens("local", 9) >= 4600
+    assert plan._plan_max_tokens("local", 60) == 12000
+    assert plan._plan_max_tokens("external", 20) == 6400
+    # 测试阶段本地等待被大幅放宽（旧值 230s / 90s）
+    assert plan.LOCAL_PLAN_TIMEOUT_S >= 900
+    assert plan.LOCAL_PLAN_BUDGET_S > plan.LOCAL_PLAN_TIMEOUT_S
+    assert plan.LOCAL_JD_TIMEOUT_S >= 600
+    assert plan.LOCAL_JD_BUDGET_S > plan.LOCAL_JD_TIMEOUT_S

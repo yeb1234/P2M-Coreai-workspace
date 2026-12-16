@@ -274,10 +274,9 @@ def _invoke(provider: str, prompt: str) -> tuple[dict, str]:
     config = resolve_config(provider, 0.1)  # type: ignore[arg-type]
     if not config.base_url or not config.api_key:
         raise InterviewAIError(f"{provider} 通道没有配置")
-    # 面试评估是长结构化输出：本地 35B 在 8G 卡上单次要 2–4 分钟，
-    # 不适合按通用 180s 超时硬等。本地压到 45s 单次，失败后由上层
-    # 按兜底顺序切外部；local_only 时 45s 内给可读错误，不把页面挂住。
-    timeout_s = 45 if provider == "local" else 75
+    # 测试阶段放宽本地模型等待：本地 35B 在低显存卡上单次评估要 2–4 分钟，
+    # 旧的 45s 基本必超时；放宽到 300s，失败仍按兜底顺序切换。
+    timeout_s = 300 if provider == "local" else 75
     model = build_chat_model(provider, temperature=0.1, max_tokens=1800, timeout_s=timeout_s)  # type: ignore[arg-type]
     suffix = provider_prompt_suffix(provider)
     if suffix:
@@ -340,7 +339,7 @@ def evaluate_answer(
                 provider=provider,
                 model=f"interview:{provider}",
                 max_attempts=1 if provider == "local" else None,
-                budget_s=50 if provider == "local" else None,
+                budget_s=330 if provider == "local" else None,
             )
             return {
                 **data,

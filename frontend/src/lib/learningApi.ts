@@ -167,14 +167,14 @@ export function updatePathStatus(
   });
 }
 
-/** 轮询规划任务直到结束。生成一次约 20-40 秒，超时给 3 分钟。 */
+/** 轮询规划任务直到结束。测试阶段本地模型单次调用可等到 300s，整体给 15 分钟。 */
 export async function waitForRun(
   runId: string,
   onTick?: (elapsedSec: number) => void,
   options?: { intervalMs?: number; timeoutMs?: number }
 ): Promise<RunState> {
   const intervalMs = options?.intervalMs ?? 2500;
-  const timeoutMs = options?.timeoutMs ?? 180_000;
+  const timeoutMs = options?.timeoutMs ?? 900_000;
   const started = Date.now();
 
   while (Date.now() - started < timeoutMs) {

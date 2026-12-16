@@ -47,7 +47,8 @@ export async function generateInterviewJD(input: {
       salary: input.salary,
       extra: input.extra ?? '',
     }),
-    timeoutMs: 240000,
+    // 测试阶段本地模型放宽等待：后端 JD 生成可到 600s，前端多留余量
+    timeoutMs: 720000,
   });
 }
 
@@ -72,7 +73,8 @@ export async function generateInterviewPlan(input: {
       duration_minutes: input.durationMinutes,
       styles: input.styles,
     }),
-    timeoutMs: 285000,
+    // 120 分钟计划约 20 题，本地模型可能要生成 10 分钟以上；后端 900s + 联网检索
+    timeoutMs: 1200000,
   });
 }
 
@@ -100,7 +102,8 @@ export async function evaluateInterviewAnswer(input: {
       group_key: input.groupKey,
       project_context: input.projectContext ?? '',
     }),
-    timeoutMs: 120000,
+    // 后端本地评估超时 300s，前端留余量
+    timeoutMs: 360000,
   });
 }
 
@@ -112,7 +115,8 @@ export async function compareKnowledgeBase(profile: string): Promise<KbCompareRe
   return apiFetch<KbCompareResult>('/api/interview/kb-compare', {
     method: 'POST',
     body: JSON.stringify({ profile }),
-    timeoutMs: 150000,
+    // 后端本地对标超时 300s
+    timeoutMs: 360000,
   });
 }
 

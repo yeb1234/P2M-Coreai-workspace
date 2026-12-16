@@ -45,7 +45,8 @@ export async function runNoteAi(input: {
   return apiFetch<NoteAiResponse>('/api/notes/ai', {
     method: 'POST',
     body: JSON.stringify(input),
-    timeoutMs: 90000,
+    // 测试阶段本地模型等待放宽，后端本地单次可达 300s
+    timeoutMs: 360000,
   });
 }
 

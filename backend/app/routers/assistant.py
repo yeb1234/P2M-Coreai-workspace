@@ -712,7 +712,8 @@ def assistant_connection_test(
         raise HTTPException(status_code=422, detail="请先选择模型名，或点「扫描模型」拉取列表")
     api_key = _resolve_api_key(base_url, payload.api_key)
     provider = _which_provider(base_url) or "external"
-    client = OpenAICompatibleClient(base_url=base_url, api_key=api_key, timeout_s=120)
+    # 测试阶段本地大模型首 token 可能要等更久：客户端 120s -> 300s，预算同步放宽。
+    client = OpenAICompatibleClient(base_url=base_url, api_key=api_key, timeout_s=300)
 
     def run() -> str:
         return client.chat_completion(
@@ -725,7 +726,7 @@ def assistant_connection_test(
         )
 
     # 连通性测试要的是「现在到底通不通」：429 值得再试一次，
-    # 但一次已经跑了 120 秒就不再重试（预算卡住），免得用户干等。
+    # 但一次已经跑满 300 秒就不再重试（预算卡住），免得用户干等。
     try:
         answer = call_with_retry(
             run,
@@ -733,7 +734,7 @@ def assistant_connection_test(
             model=payload.model,
             max_attempts=2,
             base_delay_s=1.0,
-            budget_s=100,
+            budget_s=300,
         )
     except Exception as exc:  # noqa: BLE001
         _raise_llm_error(exc, base_url=base_url, action="连通性测试")

@@ -52,6 +52,12 @@ logger = logging.getLogger(__name__)
 Provider = Literal["external", "local"]
 T = TypeVar("T")
 
+# 测试阶段：本地模型单次调用至少等这么久（秒）。
+# 各业务里写死的短超时（45s / 90s / 230s 等）在本地通道会被抬到这个下限，
+# 避免 120 分钟面试计划这类长输出跑到一半就被 ReadTimeout 掐断；
+# 业务显式给了更大的超时（如面试计划的 900s）或设置页 local_timeout_s 更大时按大的来。
+LOCAL_TEST_TIMEOUT_FLOOR_S = 300
+
 # ── 错误分类 ──
 # 这些是给前端做分支用的稳定标识，不要随手改字符串。
 ERR_NETWORK = "network"           # DNS 失败 / 连接被拒 / 超时
@@ -353,7 +359,7 @@ def provider_runtime(provider: Provider | str) -> ProviderRuntime:
         data = {}
     if name == "local":
         return ProviderRuntime(
-            timeout_s=max(1, int(data.get("local_timeout_s") or 180)),
+            timeout_s=max(1, int(data.get("local_timeout_s") or 600)),
             max_attempts=max(1, min(5, int(data.get("local_max_attempts") or 2))),
             retry_base_delay_s=max(0.2, float(data.get("local_retry_base_delay_s") or 1.0)),
             retry_max_delay_s=max(1.0, float(data.get("local_retry_max_delay_s") or 8.0)),
@@ -915,12 +921,18 @@ def build_chat_model(
             "external LLM 未配置：缺少 API Key。请先在设置页填写 DeepSeek Key。"
         )
 
+    if config.provider == "local":
+        # 测试阶段放宽本地模型等待：显式超时与设置页 local_timeout_s 取大者，
+        # 同时不低于本地测试下限，业务层写死的小超时不再生效。
+        effective_timeout_s = max(int(timeout_s or 0), int(config.timeout_s or 0), LOCAL_TEST_TIMEOUT_FLOOR_S)
+    else:
+        effective_timeout_s = int(timeout_s or config.timeout_s)
     kwargs: dict = {
         "model": config.model,
         "base_url": config.base_url,
         "api_key": config.api_key,
         "temperature": config.temperature,
-        "timeout": timeout_s or config.timeout_s,
+        "timeout": effective_timeout_s,
         # 重试只由 call_with_retry / call_with_fallback 控制。
         # SDK 自己也按通道重试会把“2 次”放大成 4–9 次，面试评估曾因此
         # 从 75s 拖到 300s+；这里固定关掉 SDK 内层重试，账才算得清。

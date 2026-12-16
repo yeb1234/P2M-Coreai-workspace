@@ -87,7 +87,7 @@ def default_provider_runtime_settings(provider: str) -> dict:
 def coerce_provider_runtime_settings(data: dict) -> dict:
     """把两条通道的数值收敛到安全区间，避免保存一个 0 秒超时把服务锁死。"""
     data.update({
-        "local_timeout_s": _clamp_int(data.get("local_timeout_s"), settings.local_llm_timeout_s, 30, 900),
+        "local_timeout_s": _clamp_int(data.get("local_timeout_s"), settings.local_llm_timeout_s, 30, 1800),
         "external_timeout_s": _clamp_int(data.get("external_timeout_s"), settings.external_llm_timeout_s, 10, 900),
         "local_max_attempts": _clamp_int(data.get("local_max_attempts"), settings.local_llm_max_attempts, 1, 5),
         "external_max_attempts": _clamp_int(data.get("external_max_attempts"), settings.external_llm_max_attempts, 1, 5),

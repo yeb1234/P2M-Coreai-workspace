@@ -329,7 +329,9 @@ def _invoke(provider: str, prompt: str) -> tuple[dict, str]:
     config = resolve_config(provider, 0.1)  # type: ignore[arg-type]
     if not config.base_url or not config.api_key:
         raise KBCompareError(f"{provider} 通道没有配置")
-    model = build_chat_model(provider, temperature=0.1, max_tokens=2200, timeout_s=75)  # type: ignore[arg-type]
+    # 测试阶段本地模型等待放宽到 300s（与面试评估一致）
+    timeout_s = 300 if provider == "local" else 75
+    model = build_chat_model(provider, temperature=0.1, max_tokens=2200, timeout_s=timeout_s)  # type: ignore[arg-type]
     message = model.invoke(prompt)
     text = _content_to_text(getattr(message, "content", ""))
     if not text.strip():

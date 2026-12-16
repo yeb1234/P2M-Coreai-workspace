@@ -76,7 +76,7 @@ function emptySettings(): AssistantRuntimeSettingsDto {
     external_api_key: '',
     external_model: '',
     llm_usage_policy: 'local_first',
-    local_timeout_s: 180,
+    local_timeout_s: 600,
     external_timeout_s: 120,
     local_max_attempts: 2,
     external_max_attempts: 3,
@@ -636,7 +636,7 @@ export function AISettings() {
                 <input
                   type="number"
                   min={isLocal ? 30 : 10}
-                  max={900}
+                  max={isLocal ? 1800 : 900}
                   value={form[`${prefix}_timeout_s` as keyof AssistantRuntimeSettingsDto] as number}
                   onChange={(e) => updateForm({ [`${prefix}_timeout_s`]: Number(e.target.value) } as Partial<AssistantRuntimeSettingsDto>)}
                   className="mt-1 w-full rounded-lg border border-[var(--border-light)] bg-[var(--bg-card)] px-2 py-1.5 text-sm"

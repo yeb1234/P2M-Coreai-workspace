@@ -102,6 +102,14 @@ _TYPE_ALIASES = {
 MAX_JD_CHARS = 6000
 MAX_RESUME_CHARS = 8000
 
+# 测试阶段：本地模型等待时间整体放宽。
+# 120 分钟模拟面试约 20 题，本机 35B 模型跑完常常要 5–10 分钟，
+# 旧的 230s 会在问题列表输出到一半时被 ReadTimeout 打断。
+LOCAL_PLAN_TIMEOUT_S = 900
+LOCAL_PLAN_BUDGET_S = 930
+LOCAL_JD_TIMEOUT_S = 600
+LOCAL_JD_BUDGET_S = 630
+
 
 class InterviewPlanError(RuntimeError):
     pass
@@ -668,7 +676,7 @@ def _invoke_jd(provider: str, prompt: str) -> tuple[str, str]:
     config = resolve_config(provider, 0.35)
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
-    timeout_s = 90 if provider == "local" else 60
+    timeout_s = LOCAL_JD_TIMEOUT_S if provider == "local" else 60
     model = build_chat_model(provider, temperature=0.35, max_tokens=1800, timeout_s=timeout_s)  # type: ignore[arg-type]
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
@@ -717,7 +725,7 @@ def generate_jd(
                 provider=provider,
                 model=f"interview-plan-jd:{provider}",
                 max_attempts=1 if provider == "local" else None,
-                budget_s=100 if provider == "local" else None,
+                budget_s=LOCAL_JD_BUDGET_S if provider == "local" else None,
             )
             jd = ensure_requested_salary(jd, salary)
             return {
@@ -740,12 +748,29 @@ def generate_jd(
     raise InterviewPlanError("JD 生成服务暂时不可用：" + "；".join(errors[-2:]))
 
 
-def _invoke_plan(provider: str, prompt: str) -> tuple[dict[str, Any], str]:
+def _plan_max_tokens(provider: str, target_question_count: int) -> int:
+    """按目标题量估算面试计划的输出 token 上限。
+
+    紧凑模式每题约 300–400 token；固定 4600 对 120 分钟（约 20 题）会在
+    题目列表中途截断 JSON，所以本地通道按题量线性放宽，上限 12000。
+    外部通道仍沿用 6400。
+    """
+    if provider != "local":
+        return 6400
+    return max(4600, min(12000, 1800 + max(0, int(target_question_count)) * 420))
+
+
+def _invoke_plan(
+    provider: str,
+    prompt: str,
+    *,
+    target_question_count: int = 0,
+) -> tuple[dict[str, Any], str]:
     config = resolve_config(provider, 0.4)
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
-    timeout_s = 230 if provider == "local" else 120
-    max_tokens = 4600 if provider == "local" else 6400
+    timeout_s = LOCAL_PLAN_TIMEOUT_S if provider == "local" else 120
+    max_tokens = _plan_max_tokens(provider, target_question_count)
     model = build_chat_model(provider, temperature=0.4, max_tokens=max_tokens, timeout_s=timeout_s)  # type: ignore[arg-type]
     final_prompt = prompt
     suffix = provider_prompt_suffix(provider)
@@ -817,11 +842,13 @@ def generate_plan(
         )
         try:
             raw_plan, model_name = call_with_retry(
-                lambda: _invoke_plan(provider, prompt),
+                lambda: _invoke_plan(
+                    provider, prompt, target_question_count=target_question_count
+                ),
                 provider=provider,
                 model=f"interview-plan:{provider}",
                 max_attempts=1 if provider == "local" else None,
-                budget_s=240 if provider == "local" else None,
+                budget_s=LOCAL_PLAN_BUDGET_S if provider == "local" else None,
             )
             plan = normalize_plan(
                 raw_plan,
