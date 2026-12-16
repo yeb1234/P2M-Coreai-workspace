@@ -90,6 +90,18 @@ describe('聊天意图识别', () => {
     expect(detectIntent('第 2 题为什么这么问', planResultContext)).toBe('interview-question');
   });
 
+  it('笔记保存与其它任务混在一起时，不被 note-save 吞掉领域意图', () => {
+    expect(detectIntent('把今天这些都记录到我的笔记里')).toBe('note-save');
+    // Q1/Q2/Q3 多题反馈 + 记录到笔记：面试页仍走面试教练，保留题库/项目状态工具
+    const mixed = 'Q1. 我有额外理解，早期模型会不会好好输出json格式\nQ2. 这些答案再加一个\nQ3. 第三题不错哎，把今天这些都记录到我的笔记里';
+    expect(detectIntent(mixed, 'interview')).toBe('interview-question');
+    expect(detectIntent('你先点评我的答案，然后再继续写入', 'interview')).toBe('interview-question');
+    // 技术概念 + 先做任务再写入：走问题解答，写工具由个人动作工具组兜底
+    expect(detectIntent('闭包是什么原理，然后帮我记录到我的笔记里')).toBe('question-answer');
+    // 纯总结笔记后保存仍是 note-save
+    expect(detectIntent('总结这篇笔记然后保存')).toBe('note-save');
+  });
+
   it('面试计划意图也有对应提示词模板', () => {
     expect(DEFAULT_PROMPT_TEMPLATES.some((template) => template.id === 'interview-plan')).toBe(true);
   });

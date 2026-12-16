@@ -116,6 +116,21 @@ def test_stale_cancel_does_not_write(run_db):
         assert run.steps[-1]["ok"] is False
 
 
+def test_stale_custom_feedback_does_not_swallow_request(run_db):
+    _make_run(run_db)
+    tool = FakeTool("save_note", "已保存")
+    events = _events({"selected": "custom", "text": "你先生成答案然后一起写进去"}, [tool])
+
+    assert [e["type"] for e in events] == ["token", "done"]
+    assert "确认状态已过期" in events[0]["text"]
+    assert "没有写入" in events[0]["text"]
+    assert tool.calls == []
+    with run_db() as db:
+        run = db.query(AgentRun).filter(AgentRun.id == "stale-run").one()
+        assert run.status == "completed"
+        assert run.steps[-1]["ok"] is False
+
+
 def test_completed_run_rejects_duplicate_confirm(run_db):
     _make_run(run_db, status="completed")
     tool = FakeTool("save_note", "已保存")

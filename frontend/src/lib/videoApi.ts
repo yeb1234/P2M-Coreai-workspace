@@ -595,6 +595,7 @@ export type ChatStreamEvent =
   | { type: 'token'; text: string }
   | { type: 'tool_start'; tool: string }
   | { type: 'tool_end'; tool: string; ok: boolean | null }
+  | { type: 'tool_rejected'; tool: string; reason?: string }
   | {
       /** HITL 暂停点：任务停下来等用户选 A/B/C 或补充信息 */
       type: 'interrupt';

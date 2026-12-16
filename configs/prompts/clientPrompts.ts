@@ -113,10 +113,13 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplatePreset[] = [
     name: '保存笔记',
     hint: '把当前笔记存进个人笔记库',
     content:
-      '当前页面有便签或 Markdown 笔记，用户明确要求保存。只保存原文时调用 save_note；' +
+      '当前页面有便签或 Markdown 笔记，用户明确要求保存。纯保存原文时调用 save_note；' +
       '用户要求「总结后保存」时调用 summarize_and_save_note。写权限由运行时确认卡发放，' +
-      '不要自己传 confirm=true。content 留空让工具读取页面上的完整正文（便签页当前正文也会随请求带上）。' +
-      '不要改写原文，也不要把聊天回答当成笔记保存。' +
+      '不要自己传 confirm=true。纯原文保存时 content 留空让工具读取页面上的完整正文（便签页当前正文也会随请求带上）。' +
+      '如果同一条消息里还要求点评、回答、分析或修改，先用正文逐项完成那些任务，' +
+      '再把最终完整内容（含各题答案与点评）写进 save_note 的 content 并重新确认；' +
+      '不要跳过前面的任务提前弹保存卡，也不要把旧稿或半成品当最终内容。' +
+      '纯保存原文时不要改写原文，也不要把聊天回答冒充页面原文保存。' +
       '保存后用一句话告诉用户标题和结果，不要重复整篇正文。',
   },
 ];
@@ -187,10 +190,11 @@ export const LITE_PROMPT_TEMPLATES: PromptTemplatePreset[] = [
     name: '保存笔记',
     hint: '把当前笔记存进个人笔记库',
     content:
-      '当前页面有便签或 Markdown 笔记，用户明确要求保存。只保存原文时调用 save_note；' +
+      '当前页面有便签或 Markdown 笔记，用户明确要求保存。纯保存原文时调用 save_note；' +
       '用户要求「总结后保存」时调用 summarize_and_save_note。写权限由运行时确认卡发放，不要自己传 confirm=true。' +
-      'content 留空让工具读取页面上的完整正文（便签页当前正文也会随请求带上）。' +
-      '保存成功后前端会自动把服务端笔记回填到当前页面，直接回答已保存即可。不要改写原文，也不要把聊天回答当成笔记保存。',
+      '纯原文保存时 content 留空让工具读取页面上的完整正文（便签页当前正文也会随请求带上）。' +
+      '如果同一条消息还包含点评、回答、分析或修改，先用正文完成这些任务，再把最终完整内容写进 content 重新确认，不要提前弹保存卡。' +
+      '保存成功后前端会自动把服务端笔记回填到当前页面，直接回答已保存即可。纯原文保存时不要改写原文，也不要把聊天回答冒充页面原文保存。',
   },
 ];
 
@@ -271,10 +275,34 @@ const TECH_QUESTION_RE =
 const VIDEO_SEEKING_RE =
   /(?:视频|课程|教程|网课|哪一?节|第几[节课集]|哪一?集|(?:这|那)一集|讲过|有讲)/;
 
-// 「保存刚才笔记 / 总结后存到笔记」：这是写操作，必须优先于普通总结与任务拆解。
+// 「保存刚才笔记 / 总结后存到笔记 / 记录到我的笔记里」：写操作优先于普通总结与任务拆解。
 // 只认明确的笔记保存说法，避免把「保存设置」「保存代码」误判成写笔记。
 const NOTE_SAVE_RE =
-  /(?:(?:保存|存到|存入|写进|写入|记到|放到|归档).{0,10}(?:笔记|md|markdown)|(?:笔记|md|markdown).{0,10}(?:保存|存到|存入|归档))/i;
+  /(?:(?:保存|存到|存入|写进|写入|写到|记到|记录到|放到|归档).{0,10}(?:笔记|md|markdown)|(?:笔记|md|markdown).{0,10}(?:保存|存到|存入|归档|记录))/i;
+
+// 一条消息里同时有「点评/回答/分析/修改」与「写入笔记」时，不能把整轮当成纯 note-save：
+// 那会把面试/知识工具包换掉，还会让模型跳过前面的任务直接弹保存确认卡。
+const WRITE_OTHER_TASK_RE =
+  /(?:点评|批改|评分|打分|评价|分析|回答|解答|讲解|解释|修改|润色|补充|重写|检查|生成答案|给答案|给思路)/;
+const MULTI_PART_RE = /(?:^|[\n\r；;。])\s*(?:Q\s*\d+|第\s*[一二三四五六七八九十\d]+\s*(?:题|问)|\d+\s*[\.、])/gi;
+
+function isMixedWriteRequest(raw: string, text: string): boolean {
+  const asksSave = NOTE_SAVE_RE.test(raw)
+    || (/(?:总结|摘要)/.test(text) && /(?:保存|存起来|存到|归档|记录)/.test(raw));
+  if (!asksSave) return false;
+  const multiParts = raw.match(MULTI_PART_RE) || [];
+  if (multiParts.length >= 2) return true;
+  if (WRITE_OTHER_TASK_RE.test(raw)) return true;
+  // 前半段是知识/原理/面试题疑问，顺带要求记录到笔记：先答疑，再写入
+  if (/(?:是什么|为什么|怎么|如何|区别|原理|怎么写|怎么答|答案)/.test(raw)) {
+    return true;
+  }
+  // 「先…然后/再写入（笔记）」这类顺序要求，前半段是非写入任务
+  if (/(?:先|首先).{0,80}(?:然后|再|最后).{0,30}(?:写|保存|记录|存|归档)/.test(raw)) {
+    return true;
+  }
+  return false;
+}
 
 // 面试题号：B-1-1 / X-PROJ-01 / C-2-3。用户在书库或知识库页直接报题号时，
 // 也要把面试工具包挂上，否则页面上下文里没有题目就会误判成“没有题库能力”。
@@ -310,8 +338,12 @@ export function detectIntent(input: string, pageContext?: DetectIntentContext): 
   const raw = (input || '').trim();
   if (!text) return null;
 
-  // 写笔记：先判，避免「保存刚才笔记」被「总结/复盘」或兜底意图吃掉工具。
-  if (NOTE_SAVE_RE.test(raw) || (/(?:总结|摘要)/.test(text) && /(?:保存|存起来|存到|归档)/.test(raw))) {
+  // 写笔记：纯保存请求优先判，避免「保存刚才笔记」被「总结/复盘」或兜底意图吃掉工具。
+  // 但如果同一条消息还包含点评/回答/分析或多题反馈，就继续走所在领域意图，
+  // 保留面试/知识工具包，让模型先完成任务再写（个人写工具任何意图下都可用）。
+  const asksNoteSave = NOTE_SAVE_RE.test(raw)
+    || (/(?:总结|摘要)/.test(text) && /(?:保存|存起来|存到|归档|记录)/.test(raw));
+  if (asksNoteSave && !isMixedWriteRequest(raw, text)) {
     return 'note-save';
   }
 
@@ -321,7 +353,7 @@ export function detectIntent(input: string, pageContext?: DetectIntentContext): 
     const asksCurrentQuestion =
       INTERVIEW_QUESTION_ID_RE.test(raw) ||
       INTERVIEW_QUESTION_ORDINAL_RE.test(raw) ||
-      /(?:这题|这道题|当前题|本页|这页|题目|题干|题号|同组|按组|题库|刷题|练题|知识库|知识文章|专题文章|查知识|检索知识|原理|版本演进|版本差异|演进路线|设计取舍|参考答案|标准答案|怎么答|答题|讲讲|展开|继续讲|追问|考点|评分点|评分|下一题|再来一题|同类题|相关视频|视频推荐)/.test(raw) ||
+      /(?:这题|这道题|当前题|本页|这页|题目|题干|题号|同组|按组|题库|刷题|练题|知识库|知识文章|专题文章|查知识|检索知识|原理|版本演进|版本差异|演进路线|设计取舍|参考答案|标准答案|我的答案|我答的|答案怎么样|点评|批改|评分|打分|怎么答|答题|讲讲|展开|继续讲|追问|考点|评分点|评分|下一题|再来一题|同类题|相关视频|视频推荐)/.test(raw) ||
       /^(?:继续|展开|再讲|再讲讲|为什么|怎么说|还有呢|然后呢|这题呢|不会|没思路|给点提示|提示一下)[？?！!。.\s]*$/.test(raw);
 
     // 正在 AI 计划页且没有明确指向某道题时，JD/简历/时长/导出等请求走计划教练；

@@ -379,16 +379,121 @@ def _is_write_approved(selected: str, label_text: str, text: str) -> bool:
 
     不能只做 `"确认" in text`：用户回“不确认”“取消确认”时同样包含
     “确认”两个字，会被误判成批准。这里先排除否定词，再要求确认语义。
+    “确认，但先把答案点评一下 / 标题改一下”这类带补充要求的回复不是
+    对当前草稿的批准，必须退回模型继续处理，不能直接落库。
     """
     if selected == "B":
         return False
-    if selected == "A" or "确认" in label_text:
+    if selected == "A" or "确认执行" in label_text:
         return True
     candidate = text.strip()
-    negative = ("不确认", "不要", "不用", "取消", "否", "别")
-    return bool(candidate) and "确认" in candidate and not any(
-        word in candidate for word in negative
+    if not candidate:
+        return False
+    negative = ("不确认", "不要", "不用", "取消", "否", "别", "先别", "暂不", "算了")
+    adjustments = (
+        "但是", "不过", "但", "然后", "先", "再", "改", "调整", "换成",
+        "标题", "正文", "内容", "加上", "补充", "去掉", "重写", "点评",
+        "生成", "写进去", "继续写入", "继续写",
     )
+    if any(word in candidate for word in negative):
+        return False
+    if any(word in candidate for word in adjustments):
+        return False
+    if "确认" in candidate:
+        return True
+    # 其它自然短确认（「可以」「好的」「保存吧」）只在没有补充要求时放行
+    return bool(
+        re.fullmatch(
+            r"(?:好的?|可以|行|没问题)[，,、\s]*(?:执行|保存|写入|继续)?[吧啊呀了。.!！\s]*",
+            candidate,
+        )
+    )
+
+
+def _is_explicit_write_cancel(selected: str, label_text: str, text: str) -> bool:
+    """是否是明确的「取消/不写」；其余自由输入都当作调整意见继续对话。"""
+    if selected == "B" or "取消" in label_text:
+        return True
+    candidate = text.strip()
+    return candidate in {
+        "取消", "不写", "不保存", "算了", "不用了", "先别写", "别写", "不要写", "不写入",
+    }
+
+
+_WRITE_DEFER_MARKER = "【写入延后】"
+_WRITE_FEEDBACK_MARKER = "【用户未确认，写入延后】"
+_OTHER_TASK_RE = re.compile(
+    r"(?:点评|批改|评分|打分|评价|分析|回答|解答|讲解|解释|修改|润色|补充|重写|检查|生成答案|给答案|给思路)"
+)
+
+
+def _last_human_text(messages) -> str:
+    """取本轮原始用户输入（去掉 _with_turn_time 包装）。"""
+    for item in reversed(list(messages or ())):
+        if not isinstance(item, HumanMessage):
+            continue
+        content = item.content if isinstance(item.content, str) else str(item.content)
+        marker = "## 用户问题\n"
+        index = content.find(marker)
+        if index >= 0:
+            content = content[index + len(marker):]
+        content = re.sub(r"\n\n## 本轮问题\n.*$", "", content, flags=re.S)
+        return content.strip()
+    return ""
+
+
+def _should_defer_write(state, last_message, name: str) -> bool:
+    """复合请求先把「非写入任务」做完，再弹写确认卡。
+
+    典型场景：用户一次性贴了 Q1/Q2/Q3 的反馈并说「把今天这些都记录到笔记里」，
+    或明确说「你先点评我的答案，然后再继续写入」。模型如果跳过点评直接调用
+    save_note，用户看到的是一张基于半成品的确认卡，还会误以为前面的问题被忽略。
+    """
+    if name != "save_note":
+        return False
+    messages = state.get("messages") or ()
+    human = _last_human_text(messages)
+    if not human:
+        return False
+    # 已经提示过一次就让流程继续，避免模型反复只调工具时死循环
+    for item in list(messages)[-8:]:
+        if isinstance(item, ToolMessage) and _WRITE_DEFER_MARKER in str(item.content or ""):
+            return False
+    current_text = last_message.content if isinstance(last_message.content, str) else ""
+    if len(current_text.strip()) >= 60:
+        return False
+    # 多个题号/多条编号：Q1 Q2 Q3 / 第1题 第2题 / 1. 2. 3.
+    multi_parts = re.findall(
+        r"(?:^|[\n\r；;。])\s*(?:Q\s*\d+|第\s*[一二三四五六七八九十\d]+\s*(?:题|问)|\d+\s*[\.、])",
+        human,
+        flags=re.I,
+    )
+    if len(multi_parts) >= 2:
+        return True
+    if not _OTHER_TASK_RE.search(human):
+        return False
+    # 同时含写入和点评/回答等任务，或明确「先…再/然后…写入」
+    return bool(
+        re.search(r"(?:先|首先|然后|最后|再|继续|一起|顺便|并且|同时)", human)
+    )
+
+
+def _defer_write_tool_message(state, last_message, call: dict) -> dict:
+    name = _tool_call_name(call)
+    call_id = str(call.get("id") or call.get("tool_call_id") or "")
+    human = _last_human_text(state.get("messages") or ())
+    content = (
+        f"{_WRITE_DEFER_MARKER} 现在还不能弹确认卡：本轮用户还要求了点评/回答/分析等非写入任务，"
+        "你还没有在正文里完成它们。\n"
+        f"用户原话：{human[:800]}\n"
+        f"本次 {name} 没有执行，也没有保存任何内容。请先在正文完整完成所有非写入任务，"
+        f"然后再调用一次 {name}，把最终完整内容写进参数（一次只调用一个写工具）。"
+    )
+    return {
+        "messages": [
+            ToolMessage(content=content, tool_call_id=call_id, name=name)
+        ]
+    }
 
 
 def _pending_write_step(steps: list[dict] | None) -> dict | None:
@@ -459,6 +564,12 @@ def _write_confirmation_hook(state):
 
     name = _tool_call_name(write_calls[0])
     args = _tool_call_args(write_calls[0])
+
+    # 复合请求：用户既让点评/回答/分析，又让写入。模型如果跳过前面的正文任务
+    # 直接发起写调用，不弹确认卡，先把工具调用退回去要求补齐正文再写。
+    if _should_defer_write(state, last, name):
+        return _defer_write_tool_message(state, last, write_calls[0])
+
     label = _WRITE_TOOL_LABELS.get(name, name)
     preview = _write_call_preview(name, args)
     answer = interrupt(
@@ -497,14 +608,43 @@ def _write_confirmation_hook(state):
         grant_write(name, current_run_id())
         return {}
 
-    suffix = f" 你的补充：{text}" if text else ""
-    return {
-        "messages": [
-            AIMessage(
-                content=f"已取消写入，没有保存任何内容。{suffix} 需要调整标题、正文或保存位置时，直接告诉我。"
-            )
-        ]
-    }
+    if _is_explicit_write_cancel(selected, label_text, text):
+        suffix = f" 你的补充：{text}" if text else ""
+        return {
+            "messages": [
+                AIMessage(
+                    content=(
+                        f"好的，已取消写入，没有保存任何内容。{suffix} "
+                        "需要调整标题、正文或保存位置时，直接告诉我；也可以让我先完成别的内容再写。"
+                    )
+                )
+            ]
+        }
+
+    # 自由输入不是简单取消，而是调整意见/排序要求（如「你先生成答案然后一起写进去」）。
+    # 把它作为被拒的 tool 结果喂回模型，图会继续回到 agent 节点：先完成用户
+    # 要求的其它任务，或改好参数后重新发起写调用，而不是留下一句冷冰冰的「已取消」。
+    call_id = str(write_calls[0].get("id") or write_calls[0].get("tool_call_id") or "")
+    feedback = text or label_text or "用户没有确认当前写入"
+    if not call_id:
+        return {
+            "messages": [
+                AIMessage(
+                    content=(
+                        f"好的，这次先不写入，没有保存任何内容。你的补充：{feedback}。"
+                        "我先按这个要求继续，完成后再重新向你确认写入。"
+                    )
+                )
+            ]
+        }
+    content = (
+        f"{_WRITE_FEEDBACK_MARKER} 用户没有确认当前的写操作，而是补充了要求：{feedback}\n"
+        f"本次 {name} 没有执行，也没有保存任何内容。\n"
+        "请把这条补充当作本轮继续执行的指令：先完成用户要求的点评、回答、生成答案或正文调整；"
+        f"涉及保存/记录时，把最终完整内容整合进一次 {name} 调用并重新向用户确认。"
+        "不要重复问同一个问题，也不要声称已经保存。"
+    )
+    return {"messages": [ToolMessage(content=content, tool_call_id=call_id, name=name)]}
 
 
 def _schedule_memory_extract(
@@ -571,6 +711,13 @@ def build_system_prompt(ctx: AgentContext) -> str:
         "  或「已创建 Todo」。只有工具返回了成功结果，才能说已经写入。\n"
         "- 用户说「可以 / 好 / 行」承接上一轮保存/排期建议时，按上一轮的具体对象执行，\n"
         "  不要把确认卡当成已经发生过的事实。\n"
+        "- 复合请求先做非写入任务、最后写入：同一条消息里既有点评/回答/分析/修改/生成答案，\n"
+        "  又有保存/记录等写动作时，必须先用正文逐项完成前面的任务，再调用一次写工具；\n"
+        "  用户说「先…然后/再写入」时严格按顺序，不能跳过点评直接弹确认卡。\n"
+        "  保存时把本轮最终完整内容（如各题答案、点评、修改后的结论）整合进 content，\n"
+        "  不要保存旧稿、半成品或只保存标题。\n"
+        "- 确认卡上用户选「其它」提出补充要求时，代表先别按旧参数写、按补充继续：\n"
+        "  先完成补充要求的任务，再把调整后的完整内容重新提交确认，不要只回一句「已取消」。\n"
         "- 承接上一轮「保存这份清单/这段回答」时，把要保存的正文完整写进 content；\n"
         "  只传标题不传正文，工具会在确认后报「没有可保存的内容」。"
     )
@@ -690,8 +837,10 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "## 当前笔记（保存目标）\n"
             f"标题：{title}\n正文长度：{length} 字（完整正文已随请求传给工具，不在提示词里展开）\n"
             "用户本轮要求保存笔记。工具选择：\n"
-            "- 只保存原文：调用 save_note，content 留空；\n"
+            "- 纯保存当前原文：调用 save_note，content 留空；\n"
             "- 总结后保存：调用 summarize_and_save_note，content 留空，工具会读取完整正文并生成总结；\n"
+            "- 如果本轮同时还要求点评、回答、分析或修改，先用正文完成这些任务，再把最终完整内容"
+            "（含各题答案与点评）写进 save_note 的 content，不要只保存页面原文，也不要提前调用；\n"
             "- 两个工具都只在用户明确要求保存时直接调用；confirm 由运行时人工确认闸门补上，\n"
             "  不要在回答里假装已经保存；\n"
             "- 不要用回答正文冒充笔记保存，也不要把原文改写后再保存。"
@@ -701,6 +850,8 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "## 本轮意图：保存笔记\n"
             "当前没有打开笔记正文。如果用户在本轮给出了要保存的内容，或明确要求保存"
             "上一轮回答，把完整正文写进 save_note 的 content 再调用；"
+            "如果用户同时要求先点评/回答/分析或调整内容，先完成这些任务，再把最终完整内容"
+            "写入 content 重新确认，不要提前调用；"
             "如果用户既没给正文也没说要保存什么，先让用户提供内容，不要空调用。"
         )
 
@@ -1137,8 +1288,38 @@ def _recover_stale_write(
         text = str(resume.get("text") or "").strip()
         approved = _is_write_approved(selected, "", text)
 
+        if not approved and not _is_explicit_write_cancel(selected, "", text) and text:
+            # 执行会话虽已过期，但用户的补充不是取消（例如「先点评答案再写入」），
+            # 不能直接吞掉；明确告知未写入并引导重新发起，让新会话按新顺序继续。
+            result = (
+                f"收到你的补充：{text}。刚才的确认状态已过期，本次没有写入。"
+                "请把这条要求和原问题一起重新发送，我会先完成你要求的步骤，再重新发起写入确认。"
+            )
+            pending["ok"] = False
+            pending["result_preview"] = "确认状态过期，已退回补充要求"
+            latency_ms = round((time.perf_counter() - started) * 1000)
+            run.status = "completed"
+            run.output_text = result[:4000]
+            run.steps = steps
+            run.latency_ms = latency_ms
+            run.error = None
+            db.commit()
+            yield {"type": "token", "text": result}
+            yield {
+                "type": "done",
+                "run_id": run_id,
+                "session_id": ctx.session_id,
+                "latency_ms": latency_ms,
+                "steps": steps,
+                "actions": [],
+                "references": [],
+                "mentioned_videos": [],
+                "provider": "hitl-recovery",
+            }
+            return
+
         if not approved:
-            result = "已取消写入，没有保存任何内容。需要调整标题、正文或保存位置时，直接告诉我。"
+            result = "好的，已取消写入，没有保存任何内容。需要调整标题、正文或保存位置时，直接告诉我。"
             pending["ok"] = False
             pending["result_preview"] = "用户取消"
             latency_ms = round((time.perf_counter() - started) * 1000)
@@ -1499,6 +1680,49 @@ async def _stream_chat_impl(
                                     steps.append(matched)
                                 else:
                                     matched["args"] = full_args
+
+                    # post_model_hook 会合成 ToolMessage：写入延后（先做其它任务）
+                    # 或用户未确认的补充意见。这里把对应写步骤标记为未执行，
+                    # 避免审计里一直挂着 ok=None，也避免确认卡过期兜底误取旧参数。
+                    if "post_model_hook" in payload:
+                        hook_payload = payload.get("post_model_hook") or {}
+                        hook_messages = (
+                            hook_payload.get("messages", []) or []
+                            if isinstance(hook_payload, dict)
+                            else []
+                        )
+                        for hook_message in hook_messages:
+                            if not isinstance(hook_message, ToolMessage):
+                                continue
+                            call_id = str(
+                                getattr(hook_message, "tool_call_id", "") or ""
+                            )
+                            content = str(getattr(hook_message, "content", "") or "")
+                            matched = next(
+                                (
+                                    item for item in steps
+                                    if item.get("tool_call_id") == call_id
+                                ),
+                                None,
+                            )
+                            if (
+                                matched is not None
+                                and matched.get("ok") is None
+                                and matched.get("tool") in _WRITE_TOOL_NAMES
+                            ):
+                                matched["ok"] = False
+                                if _WRITE_DEFER_MARKER in content:
+                                    matched["result_preview"] = "写入延后：先完成非写入任务"
+                                    reason = "deferred"
+                                else:
+                                    matched["result_preview"] = "用户未确认，按补充要求继续"
+                                    reason = "feedback"
+                                # 让前端把这一次「只发起、未执行」的写工具从调用计数里撤回
+                                yield {
+                                    "type": "tool_rejected",
+                                    "tool": str(matched.get("tool") or hook_message.name or ""),
+                                    "reason": reason,
+                                }
 
                     if "tools" in payload:
                         tool_messages = payload.get("tools", {}).get("messages", [])

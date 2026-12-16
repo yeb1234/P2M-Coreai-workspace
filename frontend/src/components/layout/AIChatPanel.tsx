@@ -900,6 +900,13 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
             case 'tool_end':
               setToolHint('');
               break;
+            case 'tool_rejected': {
+              // 写入被延后/退回调整时，这次调用没有真正执行，不计入「调用 N 次工具」
+              setToolHint('');
+              const idx = usedTools.lastIndexOf(event.tool);
+              if (idx >= 0) usedTools.splice(idx, 1);
+              break;
+            }
             case 'interrupt':
               interrupted = true;
               setToolHint('');
@@ -1089,6 +1096,13 @@ export const AIChatPanel: React.FC<{ mobile?: boolean }> = ({ mobile = false }) 
             case 'tool_end':
               setToolHint('');
               break;
+            case 'tool_rejected': {
+              // 写入被延后/退回调整时，这次调用没有真正执行，不计入「调用 N 次工具」
+              setToolHint('');
+              const idx = usedTools.lastIndexOf(event.tool);
+              if (idx >= 0) usedTools.splice(idx, 1);
+              break;
+            }
             case 'interrupt':
               interrupted = true;
               setToolHint('');
