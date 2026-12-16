@@ -202,7 +202,7 @@ export const Header: React.FC = () => {
   const favCount = favoriteCategoryIds.length + favoriteVideos.length;
 
   return (
-    <header className="rounded-t-2xl border-b border-[var(--border-light)] px-4 py-3 backdrop-blur-sm md:px-6" style={{ background: 'var(--header-bg)' }}>
+    <header className="app-top-header rounded-t-2xl border-b border-[var(--border-light)] px-4 py-3 backdrop-blur-sm md:px-6" style={{ background: 'var(--header-bg)' }}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-bold tabular-nums text-[var(--text-primary)]">

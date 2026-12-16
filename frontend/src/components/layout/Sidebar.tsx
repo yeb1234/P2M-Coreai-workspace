@@ -127,7 +127,7 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className="theme-sidebar border-r relative shrink-0"
+      className="app-sidebar theme-sidebar border-r relative shrink-0"
       style={{ width: sidebarOpen ? liveSidebarWidth : COLLAPSED_WIDTH }}
     >
       <div className="flex flex-col h-full">

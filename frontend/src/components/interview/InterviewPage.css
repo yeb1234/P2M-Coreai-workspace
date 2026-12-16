@@ -587,12 +587,12 @@
   transform: translateY(-1px);
 }
 .iv-q-card.is-mastered { background: linear-gradient(160deg, color-mix(in srgb, var(--success-bg) 38%, var(--bg-card)), var(--bg-card) 52%); }
-.iv-q-card[data-source='书B'] { border-left-color: #2563eb; }
-.iv-q-card[data-source='书C'] { border-left-color: #0f766e; }
-.iv-q-card[data-source='书D'] { border-left-color: #b45309; }
-.iv-q-card[data-source='补充'] { border-left-color: #64748b; }
-.iv-q-card[data-source='项目'] { border-left-color: #b91c1c; }
-.iv-q-card[data-source='个人项目'] { border-left-color: #047857; }
+.iv-q-card[data-source='书B'] { border-left-color: color-mix(in srgb, #2563eb 72%, var(--iv-line-strong)); }
+.iv-q-card[data-source='书C'] { border-left-color: color-mix(in srgb, #0f766e 72%, var(--iv-line-strong)); }
+.iv-q-card[data-source='书D'] { border-left-color: var(--iv-warn); }
+.iv-q-card[data-source='补充'] { border-left-color: var(--iv-line-strong); }
+.iv-q-card[data-source='项目'] { border-left-color: var(--iv-danger); }
+.iv-q-card[data-source='个人项目'] { border-left-color: var(--iv-success); }
 .iv-q-card-top { display: flex; align-items: center; gap: 5px; min-height: 20px; }
 .iv-source {
   display: inline-flex;
@@ -604,11 +604,26 @@
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
-.iv-source-书B { color: #1d4ed8; background: #eff6ff; }
-.iv-source-书C { color: #0f766e; background: #f0fdfa; }
-.iv-source-书D { color: #b45309; background: #fffbeb; }
-.iv-source-补充 { color: #475569; background: #f8fafc; }
-.iv-source-项目 { color: #b91c1c; background: #fef2f2; }
+.iv-source-书B {
+  color: color-mix(in srgb, #2563eb 72%, var(--text-primary));
+  background: color-mix(in srgb, #2563eb 12%, var(--bg-card));
+}
+.iv-source-书C {
+  color: color-mix(in srgb, #0f766e 72%, var(--text-primary));
+  background: color-mix(in srgb, #0f766e 12%, var(--bg-card));
+}
+.iv-source-书D {
+  color: var(--iv-warn);
+  background: color-mix(in srgb, var(--iv-warn) 12%, var(--bg-card));
+}
+.iv-source-补充 {
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+}
+.iv-source-项目 {
+  color: var(--iv-danger);
+  background: color-mix(in srgb, var(--iv-danger) 12%, var(--bg-card));
+}
 .iv-q-type, .iv-q-difficulty {
   color: var(--text-muted);
   font-size: 9px;
@@ -806,12 +821,12 @@
 .iv-context-note {
   margin: -4px 0 14px;
   padding: 11px 13px;
-  border: 1px solid color-mix(in srgb, #d99a3a 34%, var(--iv-line));
-  border-left: 3px solid #d99a3a;
+  border: 1px solid color-mix(in srgb, var(--iv-warn) 34%, var(--iv-line));
+  border-left: 3px solid var(--iv-warn);
   border-radius: 7px;
-  background: color-mix(in srgb, #d99a3a 8%, var(--bg-elevated));
+  background: color-mix(in srgb, var(--iv-warn) 8%, var(--bg-elevated));
 }
-.iv-context-note strong { display: block; margin-bottom: 4px; color: #a86a12; font-size: 11px; }
+.iv-context-note strong { display: block; margin-bottom: 4px; color: var(--iv-warn); font-size: 11px; }
 .iv-context-note p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.7; }
 .iv-project-context {
   margin: -4px 0 14px;
@@ -993,11 +1008,11 @@
   border-radius: 7px;
   background: var(--bg-elevated);
 }
-.iv-mock-question-card[data-source='书B'] { border-top-color: #2563eb; }
-.iv-mock-question-card[data-source='书C'] { border-top-color: #0f766e; }
-.iv-mock-question-card[data-source='书D'] { border-top-color: #b45309; }
-.iv-mock-question-card[data-source='补充'] { border-top-color: #64748b; }
-.iv-mock-question-card[data-source='项目'] { border-top-color: #b91c1c; }
+.iv-mock-question-card[data-source='书B'] { border-top-color: color-mix(in srgb, #2563eb 72%, var(--iv-line-strong)); }
+.iv-mock-question-card[data-source='书C'] { border-top-color: color-mix(in srgb, #0f766e 72%, var(--iv-line-strong)); }
+.iv-mock-question-card[data-source='书D'] { border-top-color: var(--iv-warn); }
+.iv-mock-question-card[data-source='补充'] { border-top-color: var(--iv-line-strong); }
+.iv-mock-question-card[data-source='项目'] { border-top-color: var(--iv-danger); }
 .iv-mock-question-card h3 { margin: 9px 0 6px; font-size: 13.5px; line-height: 1.45; }
 .iv-mock-question-card > p { color: var(--text-secondary); font-size: 11.5px; line-height: 1.68; }
 .iv-mock-question-meta { display: flex; flex-wrap: wrap; gap: 5px; margin: 9px 0 7px; color: var(--text-muted); font-size: 9.5px; }

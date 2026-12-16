@@ -71,6 +71,7 @@ import {
   downloadTextFile,
   estimatePlanQuestionCount,
   normalizePlanStyles,
+  resolveInterviewPlanExportPalette,
 } from '../../lib/interviewPlanExport';
 import { userScopedStorage } from '../../lib/userScopedStorage';
 import { useInterviewContextStore } from '../../stores/interviewContextStore';
@@ -1150,7 +1151,7 @@ export const InterviewPlanTab: React.FC = () => {
     if (!plan) return;
     downloadTextFile(
       buildPlanFilename(plan, 'html'),
-      buildInterviewPlanHtml(plan),
+      buildInterviewPlanHtml(plan, resolveInterviewPlanExportPalette()),
       'text/html',
     );
   };
@@ -1158,7 +1159,7 @@ export const InterviewPlanTab: React.FC = () => {
   const handlePreviewHtml = () => {
     if (!plan) return;
     // 用应用内弹层 iframe 预览，避免 blob 新标签页在部分浏览器被拦截成空白页。
-    setPreviewHtml(buildInterviewPlanHtml(plan));
+    setPreviewHtml(buildInterviewPlanHtml(plan, resolveInterviewPlanExportPalette()));
   };
 
   const handleResetExample = () => {
@@ -2014,7 +2015,7 @@ export const InterviewPlanTab: React.FC = () => {
         <section className="ip-plan" id="ip-plan-result" aria-label="模拟面试计划结果">
           <header className="ip-plan-hero">
             <div className="ip-plan-hero-copy">
-              <span className="ip-plan-eyebrow">MOCK INTERVIEW PLAN · 淡蓝计划面板</span>
+              <span className="ip-plan-eyebrow">MOCK INTERVIEW PLAN · 模拟面试计划</span>
               <h2>{plan.title}</h2>
               <div className="ip-plan-meta">
                 <span><Building2 size={12} /> {plan.company || '未指定公司'}</span>

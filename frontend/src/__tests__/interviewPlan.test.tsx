@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { InterviewPlanTab } from '../components/interview/InterviewPlanTab';
@@ -7,6 +9,7 @@ import {
   buildPlanFilename,
   estimatePlanQuestionCount,
   normalizePlanStyles,
+  resolveInterviewPlanExportPalette,
 } from '../lib/interviewPlanExport';
 import type { InterviewPlan } from '../data/interview/types';
 import {
@@ -232,10 +235,13 @@ describe('面试计划导出', () => {
     expect(md).toContain('## 八、个人题库参考（命中 1 / 共 1 题）');
   });
 
-  it('HTML 自包含、淡蓝样式并转义用户内容与危险链接', () => {
+  it('HTML 自包含、跟随站点主题配色并转义用户内容与危险链接', () => {
     const html = buildInterviewPlanHtml(samplePlan);
     expect(html.startsWith('<!doctype html>')).toBe(true);
-    expect(html).toContain('#f3f9ff');
+    expect(html).toContain('--accent: #1b6a4c');
+    expect(html).toContain('--accent-bg: #d3e6d9');
+    expect(html).not.toContain('#2b84d6');
+    expect(html).not.toContain('#f3f9ff');
     expect(html).toContain('示例&lt;公司&gt;');
     expect(html).toContain('Agent JD &lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert(1)</script>');
@@ -246,6 +252,42 @@ describe('面试计划导出', () => {
     expect(html).toContain('P2-01');
     expect(html).toContain('class="reference-answer"');
     expect(html).toContain('先按租户注册工具白名单');
+  });
+
+  it('HTML 导出读取当前主题并过滤会逃出样式块的非法值', () => {
+    document.documentElement.style.setProperty('--accent', '#a8661f');
+    document.documentElement.style.setProperty('--accent-bg', '#fef7ed');
+    try {
+      const palette = resolveInterviewPlanExportPalette();
+      expect(palette.accent).toBe('#a8661f');
+      expect(palette.accentBg).toBe('#fef7ed');
+      const html = buildInterviewPlanHtml(samplePlan, palette);
+      expect(html).toContain('--accent: #a8661f');
+      expect(html).toContain('--accent-bg: #fef7ed');
+
+      const unsafe = buildInterviewPlanHtml(samplePlan, {
+        ...palette,
+        accent: 'red; } body { display:none',
+      });
+      expect(unsafe).not.toContain('display:none');
+      expect(unsafe).toContain('--accent: #1b6a4c');
+    } finally {
+      document.documentElement.style.removeProperty('--accent');
+      document.documentElement.style.removeProperty('--accent-bg');
+    }
+  });
+
+  it('计划页样式跟随主题变量，主题 Header/Sidebar 规则不劫持内容区 header/aside', () => {
+    const planCss = readFileSync(resolve(process.cwd(), 'src/components/interview/InterviewPlanTab.css'), 'utf8');
+    expect(planCss).not.toMatch(/--ip-blue-|#2b84d6|#1d6fb8|#f3f9ff/);
+    expect(planCss).toContain('var(--accent)');
+    expect(planCss).toContain('var(--bg-card)');
+
+    const globalCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    expect(globalCss).not.toMatch(/\[data-theme="[^"]+"\]\s+header\s*\{/);
+    expect(globalCss).not.toMatch(/\[data-theme="[^"]+"\]\s+aside\s*\{/);
+    expect(globalCss).toContain('header.app-top-header');
+    expect(globalCss).toContain('aside.app-sidebar');
   });
 
   it('文件名清理非法字符且保留扩展名', () => {
