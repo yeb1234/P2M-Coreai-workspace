@@ -95,7 +95,7 @@
 | E-07 | 三路检索并行提交 | `backend/app/services/hybrid_search.py:436,449,456` | 代码 | 已验证 |
 | E-08 | RRF K=60，权重 lexical .8 / vector 1.2 / meta 1.5 | `backend/app/services/hybrid_search.py:38,591-593` | 代码 | 已验证 |
 | E-09 | 查询向量 LRU 256 / TTL 1h | `backend/app/services/hybrid_search.py:48-85` | `tests/test_retrieval_cache.py` | 已验证 |
-| E-10 | 重排失败降级为原序，不 500 | `backend/app/services/hybrid_retriever.py:457-466` | 代码 | 已验证 |
+| E-10 | 重排失败降级为原序，不 500 | `backend/app/services/hybrid_search.py:304-306`（LLM 重排异常返回原序）、`:368-412`（cross-encoder 失败返回 None 交给上游回退） | 代码 | 已验证 |
 | E-11 | LLM 错误分类；401/403/404 不重试 | `backend/app/services/llm.py:69,134,173` | 代码 | 已验证 |
 | E-12 | provider 兜底顺序可配 | `backend/app/services/llm.py:678` | 代码 | 已验证 |
 | E-13 | Agent 递归上限 12，防工具死循环 | `backend/app/agents/chat_agent.py:730,1105` | 代码 | 已验证 |
@@ -171,7 +171,7 @@
 - **输入理解**：岗位、JD、简历、薪资多写法、目标公司/团队地址、多岗位融合判断；不是单字段模板填空。
 - **上下文与生成**：428 题题库 + 知识库 + 项目档案 + 可选联网搜索；生成面试计划 / JD / 追问 / rubric；本地 `qwen4-35b-a3b-compact` 与外部 `deepseek-v4.1-flash-1017` 可快捷选型，显式单通道，`local_first` 只用于 `auto` 兜底。
 - **工程化**：计划/JD 走 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，有任务日志、刷新恢复、worker 启动对账与 job 重试；同输入 + 提示词 + 题库版本 + 模型路由指纹命中缓存时不联网、不调模型、不扣额度；结果自动归档到资料档案，可继续 Mock、安排、复盘。
-- **规模更新**：当前仓库统计 40 个 ORM 模型、20 个后端路由模块、20 个受治理 Agent 工具、36 个后端测试文件、62 个前端测试文件 / 472 用例；不要再用 12-13 的 34 模型 / 19 路由 / 18 工具。
+- **规模更新**：当前仓库统计 40 个 ORM 模型、20 个后端路由模块、21 个受治理 Agent 工具、37 个后端测试文件、62 个前端测试文件 / 476 用例；不要再用 12-13 的 34 模型 / 19 路由 / 18 工具。
 - **验证口径**：出题任务与缓存见 `docs/2026-12-16-interview-plan-ai.md`、`docs/2026-12-16-cache-version-logging.md`；模型退避与 7800 XT 实测见 `docs/2026-12-17-model-backoff-strategy.md`、`docs/2026-12-17-local-llm-full-test-7800xt.md`。
 
 ### 7.2 题库建表方案（讨论稿，尚未实施）

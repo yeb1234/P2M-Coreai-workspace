@@ -95,6 +95,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_learning_goal: '读取学习目标',
   recommend_next_videos: '推荐下一步',
   search_notes: '检索笔记',
+  web_search: '联网搜索',
   save_note: '保存到笔记库',
   summarize_and_save_note: '总结并保存笔记',
   create_calendar_event: '安排日历',

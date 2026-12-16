@@ -371,8 +371,13 @@ NATIVE_TOOLS: list[McpToolSpec] = [
 
 
 def _build_existing_tools() -> list[McpToolSpec]:
+    # web_search 等工具已经以 MCP 原生形态声明在 NATIVE_TOOLS 中；
+    # 注册表里同名 Agent 工具不能再复制一份，否则 MCP 清单会出现重复工具名。
+    native_names = {tool.name for tool in NATIVE_TOOLS}
     tools: list[McpToolSpec] = []
     for name in DEFAULT_REGISTRY.names():
+        if name in native_names:
+            continue
         spec = DEFAULT_REGISTRY.spec(name)
         if not spec.enabled or not spec.read_only:
             continue

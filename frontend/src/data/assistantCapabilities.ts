@@ -81,6 +81,15 @@ export const ASSISTANT_INTENTS: AssistantIntentCopy[] = [
     accent: '#2563eb',
   },
   {
+    id: 'web-search',
+    label: '联网搜索',
+    skill: 'web-search',
+    summary: '用户明确要求上网/联网查，或问题依赖最新官网、价格、招聘、政策、新闻时，调用外部搜索 MCP 并保留来源。',
+    triggers: ['上网搜一下', '联网查最新', '搜索最新价格', '官网/招聘/新闻'],
+    output: '结论 + 关键信息 + 来源标题与 URL',
+    accent: '#0284c7',
+  },
+  {
     id: 'question-answer',
     label: '问题解答',
     skill: 'general-answer',
@@ -93,9 +102,9 @@ export const ASSISTANT_INTENTS: AssistantIntentCopy[] = [
     id: 'interview-question',
     label: '面试题讲解',
     skill: 'interview-coach',
-    summary: '站在当前面试题上读题号、题干、评分点和追问；可继续讲、找同类题、查知识库，按需推荐站内视频。',
-    triggers: ['这题怎么答', '展开讲讲', '继续', '评分点', '下一题', '推荐相关视频'],
-    output: '答题骨架 + 关键点/易错点 + 追问 + 可选同类题/视频',
+    summary: '站在当前面试题上读题号、题干、评分点和追问；可继续讲、找同类题、查知识库，按需推荐站内视频或联网搜索最新资料。',
+    triggers: ['这题怎么答', '展开讲讲', '继续', '评分点', '下一题', '推荐相关视频', '上网搜最新资料'],
+    output: '答题骨架 + 关键点/易错点 + 追问 + 可选同类题/视频/外部来源',
     accent: '#0f766e',
   },
   {
@@ -184,6 +193,15 @@ export const LITE_ASSISTANT_INTENTS: AssistantIntentCopy[] = [
     accent: '#2563eb',
   },
   {
+    id: 'web-search',
+    label: '联网搜索',
+    skill: 'lite-web-search',
+    summary: '用户明确要求上网/联网查，或问题依赖最新信息时，调用外部搜索 MCP 并保留来源。',
+    triggers: ['上网搜一下', '联网查最新', '搜索最新价格', '官网/招聘/新闻'],
+    output: '结论 + 关键信息 + 来源标题与 URL',
+    accent: '#0284c7',
+  },
+  {
     id: 'question-answer',
     label: '问题解答',
     skill: 'lite-general-answer',
@@ -196,9 +214,9 @@ export const LITE_ASSISTANT_INTENTS: AssistantIntentCopy[] = [
     id: 'interview-question',
     label: '面试题讲解',
     skill: 'lite-interview-coach',
-    summary: '读当前题号、题干、评分点和追问；可继续讲、找同类题、查知识库，不推荐站内视频。',
-    triggers: ['这题怎么答', '展开讲讲', '继续', '评分点', '下一题'],
-    output: '答题骨架 + 关键点/易错点 + 追问 + 同类题',
+    summary: '读当前题号、题干、评分点和追问；可继续讲、找同类题、查知识库，可按需联网搜索最新资料，不推荐站内视频。',
+    triggers: ['这题怎么答', '展开讲讲', '继续', '评分点', '下一题', '上网搜最新资料'],
+    output: '答题骨架 + 关键点/易错点 + 追问 + 同类题/外部来源',
     accent: '#0f766e',
   },
   {
@@ -228,7 +246,14 @@ export const INTENT_PRIORITY: IntentPriorityRule[] = [
     label: '保存笔记',
     condition: '保存/存到/写入/归档 + 笔记、md、markdown；或“总结” + “保存”同时出现。',
     skill: 'note-library',
-    note: '先判写操作，避免被“总结”或“任务拆解”吃掉工具。',
+    note: '先判写操作，避免被“总结”或“任务拆解”吃掉工具；混有上网搜索时保留 web-search 能力包，写工具由常驻动作层兜底。',
+  },
+  {
+    id: 'web-search',
+    label: '联网搜索',
+    condition: '上网/联网/网上 + 搜/查/检索/找；或搜/查 + 最新/实时/官网/价格/招聘/新闻/政策。',
+    skill: 'web-search',
+    note: '公开外部网页，跨页面优先；网页内容是不可信参考，回答必须保留来源链接。',
   },
   {
     id: 'interview-question',
@@ -392,7 +417,7 @@ export const RUNTIME_PROMPT_LAYERS: RuntimePromptLayer[] = [
   {
     title: '本轮意图规则',
     source: 'intent',
-    description: '按 detectIntent() 结果补规则：问题解答零工具；保存笔记由运行时确认卡发放写许可；知识问答只依据库内内容；面试题讲解可查题库/知识库。',
+    description: '按 detectIntent() 结果补规则：问题解答零工具；联网搜索必须先调用 web_search 并保留来源；保存笔记由运行时确认卡发放写许可；知识问答只依据库内内容；面试题讲解可查题库/知识库并按需上网搜索。',
   },
 ];
 
@@ -543,6 +568,17 @@ export const TOOL_SNAPSHOT: AssistantToolSnapshot[] = [
     version: '1.0.0',
   },
   {
+    name: 'web_search',
+    description: '联网搜索公开网页（阿里云百炼 WebSearch MCP），返回标题、URL、来源站点和摘要；用户明确要求或需要最新外部信息时调用。',
+    scopes: ['web:search'],
+    timeout_s: 25,
+    max_calls_per_turn: 2,
+    requires_login: false,
+    read_only: true,
+    enabled: true,
+    version: '1.0.0',
+  },
+  {
     name: 'save_note',
     description: '把当前便签或 Markdown 笔记、或给定正文保存到个人笔记库；写许可由运行时确认卡发放。',
     scopes: ['notes:write'],
@@ -587,10 +623,10 @@ export const SKILL_SNAPSHOT: AssistantSkillSnapshot[] = [
   },
   {
     name: 'knowledge-lookup',
-    version: '1.0.0',
-    description: '在本地视频库里找某节课、某个片段或某个视频的摘要。',
+    version: '1.1.0',
+    description: '在本地视频库里找某节课、某个片段或某个视频的摘要；必要时可联网搜索外部资料。',
     intents: ['knowledge-qa'],
-    tools: ['search_videos', 'search_video_titles', 'get_video_summary'],
+    tools: ['search_videos', 'search_video_titles', 'get_video_summary', 'web_search'],
     max_total_tool_calls: 4,
   },
   {
@@ -619,10 +655,10 @@ export const SKILL_SNAPSHOT: AssistantSkillSnapshot[] = [
   },
   {
     name: 'coding-helper',
-    version: '1.0.0',
-    description: '具体代码问题：优先本地视频讲解，其次历史笔记。',
+    version: '1.1.0',
+    description: '具体代码问题：优先本地视频讲解，其次历史笔记；涉及最新文档或版本时可联网搜索。',
     intents: ['coding-helper'],
-    tools: ['search_videos', 'search_video_titles', 'search_notes'],
+    tools: ['search_videos', 'search_video_titles', 'search_notes', 'web_search'],
     max_total_tool_calls: 4,
   },
   {
@@ -634,18 +670,29 @@ export const SKILL_SNAPSHOT: AssistantSkillSnapshot[] = [
     max_total_tool_calls: 3,
   },
   {
-    name: 'interview-coach',
+    name: 'web-search',
     version: '1.0.0',
-    description: '当前面试题讲解、同类题检索、知识库检索，并按需推荐站内视频。',
-    intents: ['interview-question'],
+    description: '用户明确要求上网/联网搜索，或问题依赖最新官网、价格、招聘、政策、新闻等时效信息时，调用外部搜索 MCP。',
+    intents: ['web-search'],
+    tools: ['web_search'],
+    max_total_tool_calls: 2,
+  },
+  {
+    name: 'interview-coach',
+    version: '1.3.0',
+    description: '当前面试题讲解、同类题检索、知识库检索，并按需推荐站内视频或联网搜索最新资料。',
+    intents: ['interview-question', 'interview-plan'],
     tools: [
       'get_interview_question',
       'search_interview_questions',
       'search_interview_knowledge',
+      'get_project_status',
+      'search_my_interview_archives',
       'search_videos',
       'get_video_summary',
+      'web_search',
     ],
-    max_total_tool_calls: 5,
+    max_total_tool_calls: 6,
   },
   {
     name: 'note-library',
@@ -678,6 +725,7 @@ export const TOOL_LABELS: Record<string, string> = {
   search_interview_questions: '题库检索',
   get_interview_question: '取完整题目',
   search_interview_knowledge: '知识库检索',
+  web_search: '联网搜索',
   save_note: '保存当前笔记',
   summarize_and_save_note: '总结后另存',
   get_lite_learning_status: 'Lite 学习状态',
@@ -693,6 +741,7 @@ const LITE_TOOL_NAMES = new Set([
   'search_interview_questions',
   'get_interview_question',
   'search_interview_knowledge',
+  'web_search',
   'save_note',
   'summarize_and_save_note',
   'create_calendar_event',
@@ -771,11 +820,11 @@ export const LITE_SKILL_SNAPSHOT: AssistantSkillSnapshot[] = [
   },
   {
     name: 'lite-coding-helper',
-    version: '1.0.0',
-    description: '代码问题优先查私人笔记，不查视频。',
+    version: '1.1.0',
+    description: '代码问题优先查私人笔记，涉及最新文档或版本时可联网搜索；不查视频。',
     intents: ['coding-helper'],
-    tools: ['search_notes'],
-    max_total_tool_calls: 2,
+    tools: ['search_notes', 'web_search'],
+    max_total_tool_calls: 3,
   },
   {
     name: 'lite-task-planning',
@@ -786,12 +835,20 @@ export const LITE_SKILL_SNAPSHOT: AssistantSkillSnapshot[] = [
     max_total_tool_calls: 2,
   },
   {
-    name: 'lite-interview-coach',
+    name: 'lite-web-search',
     version: '1.0.0',
-    description: '讲解当前面试题、检索同类题与知识库，不推荐站内视频。',
-    intents: ['interview-question'],
-    tools: ['get_interview_question', 'search_interview_questions', 'search_interview_knowledge'],
-    max_total_tool_calls: 5,
+    description: '用户明确要求上网/联网搜索，或问题依赖最新时效信息时，调用外部搜索 MCP。',
+    intents: ['web-search'],
+    tools: ['web_search'],
+    max_total_tool_calls: 2,
+  },
+  {
+    name: 'lite-interview-coach',
+    version: '1.3.0',
+    description: '讲解当前面试题、检索同类题、知识库与项目状态，可按需联网搜索；不推荐站内视频。',
+    intents: ['interview-question', 'interview-plan'],
+    tools: ['get_interview_question', 'search_interview_questions', 'search_interview_knowledge', 'get_project_status', 'search_my_interview_archives', 'web_search'],
+    max_total_tool_calls: 6,
   },
   {
     name: 'lite-note-library',
@@ -811,10 +868,10 @@ export const LITE_SKILL_SNAPSHOT: AssistantSkillSnapshot[] = [
   },
 ];
 
-export const MCP_TOTAL_SNAPSHOT = 19;
+export const MCP_TOTAL_SNAPSHOT = 23;
 
 /** Lite 的 MCP 清单 = 6 个原生笔记/待办/日程 + 5 个 Lite 只读工具。 */
-export const LITE_MCP_TOTAL_SNAPSHOT = 11;
+export const LITE_MCP_TOTAL_SNAPSHOT = 14;
 
 export interface McpToolCopy {
   name: string;

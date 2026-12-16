@@ -32,6 +32,10 @@ describe('聊天意图识别', () => {
     // 明确在找站内视频/课程时，仍然交给库内问答或课程推荐
     ['讲过 watch_events 吗', 'knowledge-qa'],
     ['有没有好的视频推荐', 'course-recommend'],
+    // 显式联网搜索请求走 web-search，不再回答“没有联网能力”
+    ['你现在能上网搜搜这个问题么', 'web-search'],
+    ['帮我联网查一下 DeepSeek V4.1 最新价格', 'web-search'],
+    ['搜一下最新的 FastAPI 官方文档', 'web-search'],
     ['你好', null],
     ['', null],
   ];
@@ -100,6 +104,11 @@ describe('聊天意图识别', () => {
     expect(detectIntent('闭包是什么原理，然后帮我记录到我的笔记里')).toBe('question-answer');
     // 纯总结笔记后保存仍是 note-save
     expect(detectIntent('总结这篇笔记然后保存')).toBe('note-save');
+  });
+
+  it('面试页上的上网搜索仍走 web-search，不被面试教练吞掉', () => {
+    expect(detectIntent('你现在能上网搜搜这个问题么', 'interview')).toBe('web-search');
+    expect(detectIntent('上网查一下 DeepSeek 最新价格，然后记到我的笔记里', 'interview')).toBe('web-search');
   });
 
   it('面试计划意图也有对应提示词模板', () => {

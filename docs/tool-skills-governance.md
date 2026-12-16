@@ -1,6 +1,6 @@
 # 工具与 Skill 治理层
 
-> 状态：现行（最后校对 2026-12-16；工具表按 `tool_registry.py` 的 20 个 `ToolSpec` 重抄）
+> 状态：现行（最后校对 2026-12-17；工具表按 `tool_registry.py` 的 21 个 `ToolSpec` 重抄，新增 `web_search`）
 
 这份文档对应 `backend/app/agents/` 下的五个文件：
 
@@ -16,7 +16,7 @@
 
 每个工具必须有 `ToolSpec`，启动时校验一一对应。新增一个 `@tool` 却忘了补元数据，应用会在导入阶段直接报错，而不是悄悄多挂一个工具。
 
-当前注册的 20 个工具：
+当前注册的 21 个工具：
 
 | 工具 | 超时 | 单轮上限 | 重试 | 登录 |
 |---|---:|---:|---:|---|
@@ -39,6 +39,7 @@
 | `search_interview_knowledge` | 8s | 2 | 0 | 否 |
 | `get_project_status` | 8s | 3 | 0 | 否（项目档案只读） |
 | `search_my_interview_archives` | 8s | 3 | 0 | 是（按用户隔离） |
+| `web_search` | 25s | 2 | 0 | 否（外部 MCP，公开网页） |
 | `ask_user` | 1s | 1 | 0 | 否（HITL 澄清 / 确认） |
 
 `ToolSpec` 还带：
@@ -60,22 +61,23 @@
 - 声明单轮工具总预算；
 - 有名称、版本、启用开关。
 
-当前能力包（完整版 10 个）：
+当前能力包（完整版 11 个）：
 
 | Skill | 意图 | 工具 |
 |---|---|---|
 | `general-answer` | `question-answer` | 无 |
-| `knowledge-lookup` | `knowledge-qa` | `search_videos` / `search_video_titles` / `get_video_summary` |
+| `web-search` | `web-search` | `web_search`（单轮总预算 2） |
+| `knowledge-lookup` | `knowledge-qa` | `search_videos` / `search_video_titles` / `get_video_summary` / `web_search` |
 | `course-discovery` | `course-recommend` | `recommend_next_videos` / `search_videos` / `search_video_titles` / `get_video_summary` |
 | `learning-review` | `study-summary` | 画像 / 最近活动 / 路径 / 目标 |
 | `learning-planning` | `learning-path` | 目标 / 路径 / 推荐 / 检索 |
-| `coding-helper` | `coding-helper` | 检索 / 标题 / 笔记 |
+| `coding-helper` | `coding-helper` | 检索 / 标题 / 笔记 / `web_search` |
 | `task-planning` | `task-planning` | 目标 / 路径 / 笔记 |
-| `interview-coach` | `interview-question` / `interview-plan` | `get_interview_question` / `search_interview_questions` / `search_interview_knowledge` / `get_project_status` / `search_my_interview_archives` / `search_videos`（单轮总预算 6） |
+| `interview-coach` | `interview-question` / `interview-plan` | `get_interview_question` / `search_interview_questions` / `search_interview_knowledge` / `get_project_status` / `search_my_interview_archives` / `search_videos` / `get_video_summary` / `web_search`（单轮总预算 6） |
 | `note-library` | `note-save` | `save_note` / `summarize_and_save_note` |
 | `fallback` | 空/未知 | 只读检索三件套 |
 
-Lite profile 另有一组 7 个 `lite-*` 能力包（`skills.py:166-232`），不挂视频库与转写工具：`lite-general-answer`（零工具）、`lite-study-review`（`get_lite_learning_status`）、`lite-coding-helper` / `lite-task-planning`（`search_notes`）、`lite-interview-coach`（面试五件套：`get_interview_question` / `search_interview_questions` / `search_interview_knowledge` / `get_project_status` / `search_my_interview_archives`）、`lite-note-library`（两个写笔记工具）、`lite-fallback`（只读：笔记 + 面试题）。`interview-coach` 与 `lite-interview-coach` 均升至 1.2.0。因此 Lite 的 MCP 清单返回 11 个工具（6 个原生笔记 / 待办 / 日程 + 5 个只读 Agent 工具），`/api/assistant/capabilities` 按真正挂给模型的能力包算 10 个（含个人动作与 `ask_user`）；完整版注册表仍是 20 个。
+Lite profile 另有一组 8 个 `lite-*` 能力包，不挂视频库与转写工具：`lite-general-answer`（零工具）、`lite-study-review`（`get_lite_learning_status`）、`lite-web-search`（`web_search`）、`lite-coding-helper` / `lite-task-planning`（`search_notes`，其中 `lite-coding-helper` 另含 `web_search`）、`lite-interview-coach`（面试五件套 + `web_search`：`get_interview_question` / `search_interview_questions` / `search_interview_knowledge` / `get_project_status` / `search_my_interview_archives` / `web_search`）、`lite-note-library`（两个写笔记工具）、`lite-fallback`（只读：笔记 + 面试题）。`interview-coach` 与 `lite-interview-coach` 均升至 1.3.0，`knowledge-lookup` / `coding-helper` / `lite-coding-helper` 升至 1.1.0。完整版注册表为 21 个工具。
 
 重要变化：
 
@@ -230,13 +232,14 @@ docker exec p2-siteyeb-backend-1 python scripts/eval_tool_routing.py --probe
 - 数据集：`backend/tests/eval/tool_routing_eval.json`
 - 前端意图：`npx vitest run src/__tests__/toolRoutingEval.test.ts src/__tests__/chatIntent.test.ts`（94 条通过）
 
-## 8. 下一步接 MCP
+## 8. MCP 联网搜索接入（2026-12-17 已落地）
 
-MCP 搜索不要直接塞进 `ALL_TOOLS`。按同一套流程：
+原规划已按同一套流程完成：
 
-1. 新建 `web_search` 工具，返回纯文本；
-2. 补 `ToolSpec`：`scopes=("web:read",)`、`timeout_s=15`、`max_calls_per_turn=1`、`requires_login=False`；
-3. 挂到 `knowledge-lookup` 或单独的 `external-research` Skill；
-4. 在 `execute_tool` 里自动获得预算、超时、重试、脱敏和日志。
+1. `backend/app/agents/tools.py` 新增 `web_search` 工具（复用 `services/web_search_mcp.py` 的百炼 WebSearch MCP 与 600s 缓存），返回纯文本标题 / URL / 站点 / 摘要，并明确标记外部网页为不可信参考；
+2. `ToolSpec`：`scopes=("web:search",)`、`timeout_s=25`、`max_calls_per_turn=2`、`max_retries=0`、`max_result_chars=5000`、`breaker_failures=4`、`breaker_cooldown_s=60`、`requires_login=False`、`read_only=True`；
+3. 独立 `web-search` / `lite-web-search` 能力包绑定显式 `web-search` 意图；`knowledge-lookup`、`coding-helper`、`interview-coach`、`lite-coding-helper`、`lite-interview-coach` 也挂上 `web_search`，支持面试/代码场景按需查最新资料；
+4. 前端 `configs/prompts/clientPrompts.ts` 增加 `web-search` 意图（如“上网搜搜/联网查/搜最新…”）和「联网搜索」模板，跨页面优先于面试页兜底；`chat_agent.py` 的 `_effective_intent` 不吞 `web-search`，并在系统提示里明确：工具可用时不要回答“没有联网能力”，引用必须保留来源标题与 URL，本地检索不能冒充联网搜索；
+5. MCP 清单对 `NATIVE_TOOLS` 同名工具去重，`list_tools()` 中 `web_search` 只出现一次（原生 MCP 实现仍是同一份 `web_search_mcp`）。
 
-这样 MCP 只是注册表里的一个工具，不会破坏现有意图策略。
+实测边界：聊天助手（含 Lite）拿到 `web_search` 后需要所在后端进程能访问百炼 MCP；未配置 `BAILIAN_MCP_API_KEY` 时工具会返回明确失败信息，不会编造搜索结果。面试计划/JD 生成原本的 `web_stage` 联网检索保持不变。相关单测：`tests/test_web_search_tool.py`（3 例）、`tests/test_tool_governance.py`（19 例）、`tests/test_interview_assistant_context.py`（3 例）与前端 `chatIntent.test.ts`（35 例）。

@@ -176,6 +176,6 @@
 
 ### 8.5 2026-12-17 晚增补（视频链接修复、题库与面试线文档）
 
-- **视频推荐链接修复回归**：新增后端 `tests/test_video_mentions.py` 5 例（标题简写/空格全半角/多写法保留/未命中不误连/检索 trace 优先），新增前端 `chatVideoLinks.test.ts` 3 例（只替换文本节点、不碰 `code/pre/a`）；后端相关测试 14 条通过；前端全量 **62 文件 / 472 用例通过**，`npm run build` 通过；真实容器截图验证三条推荐标题均成链接（`video_id` 46366 / 46635 / 49772）。
+- **视频推荐链接修复回归**：新增后端 `tests/test_video_mentions.py` 5 例（标题简写/空格全半角/多写法保留/未命中不误连/检索 trace 优先），新增前端 `chatVideoLinks.test.ts` 3 例（只替换文本节点、不碰 `code/pre/a`）；后端相关测试 14 条通过；前端全量 **62 文件 / 476 用例通过**，`npm run build` 通过；真实容器截图验证三条推荐标题均成链接（`video_id` 46366 / 46635 / 49772）。
 - **测试口径更新**：后端测试文件现为 36 个；本轮未重跑后端全量，最新完整后端基线仍为 12-17 晚 228 passed / 2 skipped（未含本次新增的 5 例）。面试时把“全量基线”和“本次定向回归”分开说。
 - **题库与出题 Agent 证据**：题库建表方案是讨论稿（`docs/2026-12-17-question-bank-new-area-discussion.md`，未建表、未迁移），出题计划/JD 任务与缓存已有实现与单测；架构与真实面试规划图见 `docs/interview/index.html#interview-arch` 的 02B / 02C。`index.html` 本轮用 Playwright 检查：桌面端两张大图渲染正常、无 console error；390px 移动端两张图在 `.arch-wrap` 内可横向滚动（`scrollW≈1132` / `clientW=352`），整页无横向溢出（`docScrollW=390`）。新增卡片内行内代码已允许任意位置换行，修复了长字段名从卡片溢出的问题。

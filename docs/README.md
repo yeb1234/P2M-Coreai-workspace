@@ -62,7 +62,7 @@
 - zustand store 15 个（`src/stores/` 不含 `index.ts`）；hook 14 个（`src/hooks/` 不含 `index.ts`）
 - dashboard 插件 5 个（`src/plugins/`，`registry.ts` + `registerAllPlugins`）
 - 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 76 个（`backend/app/services/*.py`，不含 `__init__.py`，2026-12-17 实测，含 `upstream_rate_limit.py`）；ORM 模型 40 个（`models.py` 的 `__tablename__` 计数，新增 `SystemEventLog`）；Alembic 14 个 revision（head `f6a7b8c9d0e1`）
-- 测试（2026-12-17 晚核对）：`src/__tests__` 61 个文件 + `tests/contracts` 1 个 = 62 个文件 / 472 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 36 个 `.py` 文件（新增 `test_video_mentions.py` 5 例等）。最新完整后端基线为 2026-12-17 晚 RX 7800 XT 实测 228 passed / 2 skipped（后端全量未含随后新增的 5 例）；前端全量 62 文件 / 472 用例通过、`npm run build` 通过。多数单测仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖。
+- 测试（2026-12-17 晚核对）：`src/__tests__` 61 个文件 + `tests/contracts` 1 个 = 62 个文件 / 476 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 37 个 `.py` 文件（新增 `test_video_mentions.py` 5 例等）。最新完整后端基线为 2026-12-17 晚 RX 7800 XT 实测 228 passed / 2 skipped（后端全量未含随后新增的 5 例）；前端全量 62 文件 / 476 用例通过、`npm run build` 通过。多数单测仍 monkeypatch 上游，真实模型链路由独立探活与双向兜底实测覆盖。
 - Compose 服务 7 个：`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`；队列三条：`ai_jobs`、`background`、`interview_plan`。
 - 面试题库 428 题：常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78；前后端题库 JSON SHA256 前 12 位 `e4396203b49a`。
 
@@ -123,7 +123,7 @@
 | [2026-11-21-7.0-framework-overhaul.md](2026-11-21-7.0-framework-overhaul.md) | 7.0 框架级重构：monorepo、配置资产版本库、发布与回退 | 现行发布记录 | 2026-11-21 |
 | [2026-11-20-6.0-smartagents-release.md](2026-11-20-6.0-smartagents-release.md) | 6.0 SmartAgents 发布说明：工具与模型解耦、HITL 写动作、审计与撤回 | 历史发布记录（对照线保留） | 2026-11-20 |
 | [project-structure.md](project-structure.md) | 目录树与结构计数（第一节现状；后面几节是未执行的重构提案） | 部分现行 | 2026-11-16 |
-| [tool-skills-governance.md](tool-skills-governance.md) | 工具与 Skill 治理：18 个 `ToolSpec`、能力包与意图路由、预算/超时/熔断、MCP 升格流程 | 现行 | 2026-11-30 |
+| [tool-skills-governance.md](tool-skills-governance.md) | 工具与 Skill 治理：21 个 `ToolSpec`、11 个完整能力包 / 8 个 Lite 能力包、意图路由（含 `web-search`）、预算/超时/熔断、MCP 联网搜索接入流程 | 现行 | 2026-12-17 |
 | [2026-11-16-端口号段规划.html](2026-11-16-端口号段规划.html) | 五位端口号段规划页：前缀规则、P2 与各项目分配表、已作废写法 | 现行 | 2026-11-16 |
 | [maintainability.md](maintainability.md) | 分层与依赖方向、坏味道清单、已修与未修技术债 | 部分现行 | 2026-11-16 |
 | [security-audit.md](security-audit.md) | 两轮安全审计：Cookie/CSRF、五档限流、安全头、SSRF、遗留项复核表 | 历史审计记录（已复核） | 2026-11-16 |
@@ -195,10 +195,10 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [interview/demo-prep.html](interview/demo-prep.html) | 单文件演示面试准备页：8 分钟计时路线、逐场景动作与话术、16 条追问、数字口径与翻车预案（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen3-8b.html](interview/demo-prep-qwen3-8b.html) | Qwen 重制版演示准备页（模型标注 qwen3-8b）：纸感飞行检查单风格，计时台 / 检查单 / 8·3·1 路线 / 16 追问搜索（内部使用，不投屏） | 现行 | 2026-11-30 |
 | [interview/demo-prep-qwen4-max.html](interview/demo-prep-qwen4-max.html) | 演示准备页 · qwen4-max 标注版：暗色 mission-control runbook，八段计时、检查单、路线、16 追问、雷区与预案（内部使用，不投屏） | 现行 | 2026-11-30 |
-| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-39：结论、证据、文件行号、可讲边界；文末有 12-16 与 12-17 增补（§7：出题 Agent、428 题 JSON 现状与 PostgreSQL 题库建表讨论稿、真实面试规划；规模 40 模型 / 20 路由 / 20 工具 / 62 前端文件 472 用例） | 部分现行 | 2026-12-17 |
+| [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-39：结论、证据、文件行号、可讲边界；文末有 12-16 与 12-17 增补（§7：出题 Agent、428 题 JSON 现状与 PostgreSQL 题库建表讨论稿、真实面试规划；规模 40 模型 / 20 路由 / 20 工具 / 62 前端文件 476 用例） | 部分现行 | 2026-12-17 |
 | [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid（已更新 20 路由 / 40 模型 / 20 工具 / interview_plan 队列）；§9 专讲出题 Agent、题库建表方案（未实施）与真实面试路线 | 现行 | 2026-12-17 |
 | [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备；增设出题 Agent 与真实面试线专节、Q11–Q13，速记与测试口径已同步 12-17 | 现行 | 2026-12-17 |
-| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照 + 12-16 增补 + §8.4 限流/选型 + §8.5 视频链接修复、前端 62 文件 / 472 用例、后端口径与题库/面试线文档口径 | 部分现行 | 2026-12-17 |
+| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照 + 12-16 增补 + §8.4 限流/选型 + §8.5 视频链接修复、前端 62 文件 / 476 用例、后端口径与题库/面试线文档口径 | 部分现行 | 2026-12-17 |
 | [interview/05-hardening-plan.md](interview/05-hardening-plan.md) | 安全现状、已知缺口与按优先级的加固计划 | 现行 | 2026-11-30 |
 
 ### 评估与专项报告
@@ -225,7 +225,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 
 | 文件 | 用途 | 状态 |
 |---|---|---|
-| [docs-refresh-2026-12-17.md](docs-refresh-2026-12-17.md) | 2026-12-17 文档同步：模型快捷选型、模型退避策略总章、SiliconFlow embedding/rerank 限流、解释材料更新与口径依据 | 现行 |
+| [docs-refresh-2026-12-17.md](docs-refresh-2026-12-17.md) | 2026-12-17 文档同步：模型快捷选型、模型退避策略总章、SiliconFlow embedding/rerank 限流、解释材料更新与口径依据；第 7 节为面试材料 P2 口径全量复核（项目档案/默认简历改为三路召回 + 加权 RRF + 重排，去掉 FTS5/五种路由旧描述） | 现行 |
 | [docs-refresh-2026-12-16.md](docs-refresh-2026-12-16.md) | 2026-12-16 全量文档校对：调优手册新建、双 LLM/题库/面试计划/队列文档更新、仍未改动的历史文件与已知缺口；同日晚补充缓存/版本/日志优化后的文档同步 | 现行 |
 | [docs-refresh-2026-11-30.md](docs-refresh-2026-11-30.md) | 2026-11-30 全仓校对：断链、工具计数、端口口径、索引缺口与历史标记的逐文件清单 | 现行 |
 | [docs-refresh-2026-11-16.md](docs-refresh-2026-11-16.md) | 2026-11-16 全量文档校正的变更清单：逐文件改了什么、依据哪行代码、哪些留待确认 | 历史参考 |

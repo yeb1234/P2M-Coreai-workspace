@@ -70,6 +70,19 @@ def test_interview_page_forces_coach_intent_and_keeps_full_plan_context(monkeypa
     )
     assert chat._effective_intent(note_ctx) == "note-save"
 
+    # 显式联网搜索不能被面试页兜底吞掉，提示词要明确要求先调用 web_search
+    web_ctx = chat.AgentContext(
+        session_id="web-search-test",
+        user_id=1,
+        page_context="当前页面：面试题库",
+        intent="web-search",
+    )
+    assert chat._effective_intent(web_ctx) == "web-search"
+    web_prompt = chat.build_system_prompt(web_ctx)
+    assert "本轮意图：联网搜索" in web_prompt
+    assert "必须先调用 web_search" in web_prompt
+    assert "不可信外部" in web_prompt
+
 
 def test_project_status_knowledge_and_question_detail_have_real_project_state():
     assert project_profile_count() >= 23

@@ -40,6 +40,7 @@ def test_lite_skills_replace_video_skills(lite_profile):
     assert resolve_skill("question-answer").name == "lite-general-answer"
     assert resolve_skill("study-summary").name == "lite-study-review"
     assert resolve_skill("interview-question").name == "lite-interview-coach"
+    assert resolve_skill("web-search").name == "lite-web-search"
     assert resolve_skill(None) == LITE_FALLBACK_SKILL
 
 

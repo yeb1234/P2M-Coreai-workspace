@@ -82,6 +82,7 @@ def test_intent_policy_is_not_all_tools():
         "search_videos",
         "search_video_titles",
         "get_video_summary",
+        "web_search",
     }
 
     review = build_governed_toolset("study-summary", user_id=42)
@@ -102,6 +103,7 @@ def test_intent_policy_is_not_all_tools():
         "get_project_status",
         "search_videos",
         "get_video_summary",
+        "web_search",
     }
     # 个人档案检索是登录用户专属能力，匿名请求不能拿到
     assert "search_my_interview_archives" not in interview.tool_names
@@ -113,6 +115,11 @@ def test_intent_policy_is_not_all_tools():
     assert "get_interview_question" in interview_plan.tool_names
     assert "search_interview_questions" in interview_plan.tool_names
     assert "search_interview_knowledge" in interview_plan.tool_names
+    assert "web_search" in interview_plan.tool_names
+
+    web = build_governed_toolset("web-search")
+    assert web.skill.name == "web-search"
+    assert set(web.tool_names) == {"web_search"}
 
 
 def test_unknown_intent_falls_back_to_conservative_search():
@@ -166,6 +173,7 @@ def test_all_known_intents_are_bound_exactly_once():
         "note-save",
         "interview-question",
         "interview-plan",
+        "web-search",
     }
     bound = [intent for skill in SKILLS for intent in skill.intents]
     assert set(bound) == known

@@ -214,6 +214,18 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         max_result_chars=7000,
         tags=("interview", "knowledge-base", "retrieval"),
     ),
+    "web_search": ToolSpec(
+        name="web_search",
+        version="1.0.0",
+        scopes=("web:search",),
+        timeout_s=25.0,
+        max_calls_per_turn=2,
+        max_retries=0,
+        max_result_chars=5000,
+        breaker_failures=4,
+        breaker_cooldown_s=60.0,
+        tags=("retrieval", "web", "external"),
+    ),
     "get_project_status": ToolSpec(
         name="get_project_status",
         version="1.0.0",
