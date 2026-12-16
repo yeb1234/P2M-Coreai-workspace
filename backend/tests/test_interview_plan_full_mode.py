@@ -53,6 +53,9 @@ def test_full_mode_prompt_has_no_fixed_question_count():
     assert "coveragePlan" in prompt
     assert "nextTopics" in prompt
     assert "done" in prompt
+    assert "60–80" in prompt
+    assert "只问一个主问题" in prompt
+    assert "多个小问拆成 followUps" in prompt
 
 
 def test_normalize_plan_full_mode_keeps_all_questions():
@@ -250,3 +253,54 @@ def test_normalize_full_mode_cleans_batch_title_and_keeps_batch_count():
     assert plan["title"] == "制造业 AI Agent FDE 超全学习版面试题库"
     assert plan["fullBatchCount"] == 12
     assert plan["targetQuestionCount"] == 1
+
+
+def test_full_continuation_prompt_has_overlap_and_question_shape_rules():
+    prompt = interview_plan._full_continuation_prompt(
+        chunk_index=2,
+        prior_questions=["RAG 召回数量怎么平衡延迟？", "任务队列重复消费怎么处理？"],
+        coverage_plan=["RAG 检索", "异步任务", "评测体系"],
+        next_topics=["评测体系", "私有化部署"],
+        batch_size=10,
+    )
+    assert "主题避重" in prompt
+    assert "已覆盖主题只能作为新题的背景约束" in prompt
+    assert "60–80" in prompt
+    assert "只问一个主问题" in prompt
+    assert "多个小问拆到 followUps" in prompt
+
+
+def test_normalize_plan_splits_long_multi_question_stem_into_main_and_followups():
+    long_stem = (
+        "在一个高并发制造现场报工系统里，面对网络抖动、设备重复上报和员工重复点击，"
+        "你会怎样设计幂等与去重链路？为什么不能只用唯一索引？如果 Redis 不可用又怎么降级？"
+    )
+    assert len(long_stem) > 80
+    raw = {
+        "title": "多小问拆测试",
+        "questions": [
+            {
+                "question": long_stem,
+                "followUps": ["已有追问：怎么验证去重效果？"],
+            }
+        ],
+        "timeline": [{"phase": "模块一", "minutes": 60, "goal": "测试", "questionCount": 1}],
+    }
+    plan = interview_plan.normalize_plan(
+        raw,
+        company="深圳",
+        role="AI Agent FDE",
+        salary="25-35K",
+        duration_minutes=60,
+        styles=["scenario"],
+        target_question_count=1,
+        web_result={"used": False, "sources": []},
+        bank_refs=[],
+    )
+    question = plan["questions"][0]
+    assert question["question"].endswith("？")
+    assert len(question["question"]) < len(long_stem)
+    assert "为什么不能只用唯一索引？" in question["followUps"]
+    assert "如果 Redis 不可用又怎么降级？" in question["followUps"]
+    assert "已有追问：怎么验证去重效果？" in question["followUps"]
+    assert len(question["followUps"]) <= 4

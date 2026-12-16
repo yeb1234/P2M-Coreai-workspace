@@ -325,7 +325,11 @@ def test_external_plan_segments_long_interview_and_merges_questions(monkeypatch)
                     {"question": f"前段题 {i}", "type": "scenario", "difficulty": "中档", "minutes": 6}
                     for i in range(1, 11)
                 ]
-                payload = {"title": "外部模型分段计划", "questions": questions}
+                payload = {
+                    "title": "外部模型分段计划",
+                    "questions": questions,
+                    "coveredTopics": ["RAG 检索", "任务队列"],
+                }
             else:
                 questions = [
                     {"question": f"后段题 {i}", "type": "project", "difficulty": "高级", "minutes": 6}
@@ -357,8 +361,16 @@ def test_external_plan_segments_long_interview_and_merges_questions(monkeypatch)
     assert model_name == "deepseek-test"
     assert len(calls) == 2
     assert "第 1/2 段" in calls[0]["prompt"] and "第 1–10 题" in calls[0]["prompt"]
+    assert "coveredTopics" in calls[0]["prompt"]
+    assert "为后半段预留" in calls[0]["prompt"]
+    assert "60–80" in calls[0]["prompt"] and "多个小问拆到 followUps" in calls[0]["prompt"]
     assert "第 2/2 段" in calls[1]["prompt"] and "第 11–20 题" in calls[1]["prompt"]
+    assert "RAG 检索、任务队列" in calls[1]["prompt"]
+    assert "后半段避免重复前半段主题" in calls[1]["prompt"]
+    assert "核心考点必须落在新主题上" in calls[1]["prompt"]
+    assert "60–80" in calls[1]["prompt"]
     assert "前段题 1" in calls[1]["prompt"]
+    assert "coveredTopics" not in payload
     assert all(call["kwargs"]["timeout_s"] == plan.EXTERNAL_PLAN_TIMEOUT_S for call in calls)
     assert all(call["kwargs"]["max_tokens"] <= 9000 for call in calls)
     assert payload["title"] == "外部模型分段计划"

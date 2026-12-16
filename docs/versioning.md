@@ -26,7 +26,7 @@
 | `OBJECT_CACHE_SCHEMA_VERSION` | `v1` | `cache_store` 对象缓存 key 结构 |
 | `EVENT_LOG_SCHEMA_VERSION` | `v1` | `system_event_logs` 行结构 |
 | `JOB_LOG_SCHEMA_VERSION` | `v1` | `interview_plan_job_logs` 事件结构 |
-| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.17.2` | 面试计划提示词 / 输入口径（含超全学习版分段续写提示词） |
+| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.17.3` | 面试计划提示词 / 输入口径（含超全学习版分段续写提示词、后半段主题避重与题干/追问写法约束） |
 | `INTERVIEW_JD_PROMPT_VERSION` | `ip-jd-2026.12.16.2` | JD 提示词 / 输入口径 |
 | `INTERVIEW_RESULT_SCHEMA_VERSION` | `1` | 出题结果结构 |
 
@@ -52,8 +52,9 @@
 
 ## 当前口径
 
-- 当前版本：`7.7.0`（2026-12-17：AI 面试计划新增「超全学习版」LLM 决定题数的分段续写；三类内置完整版学习题库（常规 Agent 开发 / 常规 Agent FDE / 制造业 FDE）共 144 题导入静态题库，题库总量 572 题；题库页新增完整版区域与分类筛选）。
-- 上一版本：`7.6.1`（2026-12-16：桌面端 P2M Desktop 1.0.1 刷新/断网白屏修复——F5/Ctrl+R 安全刷新、离线页自动重连、`will-navigate`/延迟加载/`did-finish-load` 三处根因；前端 `AppErrorBoundary` + `vite:preloadError` 单次自动恢复）。
+- 当前版本：`7.7.1`（2026-12-17：出题提示词优化——外部分段后半段强制避让前半段主题并输出 `coveredTopics` 供续写；统一题干 60–80 字、主问只问一个核心问题、多个小问拆成 `followUps`；归一化对过长多问号题干做轻量拆分兜底；提示词版本升至 `ip-plan-2026.12.17.3`）。
+- 上一版本：`7.7.0`（2026-12-17：AI 面试计划新增「超全学习版」LLM 决定题数的分段续写；三类内置完整版学习题库（常规 Agent 开发 / 常规 Agent FDE / 制造业 FDE）共 144 题导入静态题库，题库总量 572 题；题库页新增完整版区域与分类筛选）。
+- 再上一版本：`7.6.1`（2026-12-16：桌面端 P2M Desktop 1.0.1 刷新/断网白屏修复——F5/Ctrl+R 安全刷新、离线页自动重连、`will-navigate`/延迟加载/`did-finish-load` 三处根因；前端 `AppErrorBoundary` + `vite:preloadError` 单次自动恢复）。
 - 再上一版本：`7.6.0`（2026-12-16：面试助手读屏与生成计划第 N 题定位；项目状态知识库工具 `get_project_status`、个人面试档案检索 `search_my_interview_archives`；面试页上下文上限 2200→12000 字、面试页意图兜底；面试教练能力包 1.2.0）。
 - 上一版本：`7.4.0`（2026-12-16：面试计划/JD 生成历史、持久化生成日志（`interview_plan_job_logs`）、历史复用/删除、超时收敛回 900s/20min）。
 - 上一版本：`7.3.1`（2026-12-16：面试计划实时流式输出、本地长任务稳定完成、窄栏统一 `PageTitle` 修复）。

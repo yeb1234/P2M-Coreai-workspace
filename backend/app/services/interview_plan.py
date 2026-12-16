@@ -410,6 +410,32 @@ def normalize_difficulty(value: Any) -> str:
     return "中档"
 
 
+def _split_multi_question_stem(text: str, follow_ups: list[str]) -> tuple[str, list[str]]:
+    """把过长的多小问题干收敛成「一个主问 + 原小问转追问」。
+
+    提示词已经要求题干 60–80 字且多小问拆为 followUps；这里再做一次轻量兜底：
+    仅当题干超过 80 字且包含 2 个以上问号时，保留第一问作为主问，后续问句
+    并入 followUps，避免把整段追问塞在题干里。短题干或无法安全拆分时原样返回。
+    """
+    if len(text) <= 80:
+        return text, follow_ups
+    parts = [part.strip() for part in re.split(r"(?<=[？?])", text) if part.strip()]
+    if len(parts) < 2:
+        return text, follow_ups
+    main = parts[0]
+    extras = [part for part in parts[1:] if len(part) >= 2]
+    if len(main) < 12 or not extras:
+        return text, follow_ups
+    merged: list[str] = []
+    for item in [*extras, *follow_ups]:
+        cleaned = _clean_str(item, 140)
+        if cleaned and cleaned not in merged:
+            merged.append(cleaned)
+        if len(merged) >= 4:
+            break
+    return main, merged
+
+
 def _fallback_timeline(duration: int, question_count: int, has_handwrite: bool) -> list[dict[str, Any]]:
     opening = 5 if duration >= 30 else 3
     closing = 5 if duration >= 30 else 2
@@ -477,6 +503,7 @@ def normalize_plan(
             120,
         )
         follow_ups = _str_list(_pick(raw, "followUps", "follow_ups", "followUpsList"), 4, 140)
+        text, follow_ups = _split_multi_question_stem(text, follow_ups)
         outline = _str_list(
             _pick(raw, "answerOutline", "answer_outline", "answerHints", "answer_hints", "keyPoints"),
             5,
@@ -872,10 +899,17 @@ def _plan_prompt(
         compact_rules = """
 紧凑输出要求（本次由本地模型执行，必须遵守）：
 - candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
-- 每道题：question 不超过 45 字，why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2 条（每条不超过 20 字），answerOutline 3 条（每条不超过 20 字），referenceAnswer 80–140 字（结论+原理+结合本项目的可照读答案，不要只列关键词）。
+- 每道题：question 不超过 60 字，只问一个主问题；多个小问拆到 followUps，不要把追问塞进题干；why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2 条（每条不超过 20 字），answerOutline 3 条（每条不超过 20 字），referenceAnswer 80–140 字（结论+原理+结合本项目的可照读答案，不要只列关键词）。
 - competencyWeights 4 项，timeline 3–4 段，resumeRisks 3 条，tips 4 条，closingQuestions 3 条。
 - 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
 """
+        question_style_rules = "- 题干只问一个主问题；不要把多个小问用问号或顿号串在同一句里，追问放 followUps。"
+    else:
+        question_style_rules = (
+            "- 题干控制：每道题的 question 是主问，控制在 60–80 个汉字（硬上限 90 字），一句话说清「场景 + 一个核心问题」。\n"
+            "- 只考一个核心问题：不要把「是什么、怎么做、为什么、怎么验证、失败怎么办」等多个小问塞进题干。\n"
+            "- 多小问拆成主问 + 追问：需要继续深挖的内容放到 followUps（2–4 条，每条只问一个独立追问），主问和 followUps 不要重复；模型若把追问误写进题干，只保留最关键的一问作主问。"
+        )
     if is_full:
         category_label = FULL_PLAN_CATEGORY_LABELS.get(category, "自定义 JD")
         first_batch = min(8, FULL_PLAN_BATCH_SIZE) if compact else FULL_PLAN_BATCH_SIZE
@@ -894,7 +928,7 @@ def _plan_prompt(
 - 题目要能当学习材料：每题 referenceAnswer 可以写到 180–320 字，讲清结论、机制、边界与面试口径；不要编造简历事实。
 - 第一批只输出完整框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 1 批题目，不要一次输出全部题。
 - 必须输出 coveragePlan、nextTopics、done 三个字段；后续批次会只续写 questions/nextTopics/done。
-- 题型要混合，避免连续多题同一问法；题干尽量 40–100 字，不要把多个大问题塞进一道题。"""
+- 题型要混合，避免连续多题同一问法；题干控制在 60–80 字（最多不超过 90 字），只问一个主问题，多个小问拆成 followUps，不要把多个大问题塞进一道题。"""
         intro = (
             "你是一名严格但务实的技术面试官兼学习导师。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，"
             "设计一套超全学习版题库：不按面试时长硬性限制题数，由你决定覆盖范围与总量，作为长期复习材料。"
@@ -937,13 +971,16 @@ def _plan_prompt(
 风格偏好：{style_names}
 {style_rules}
 
+题干与追问写法：
+{question_style_rules}
+
 硬性要求：
 1. 这是面试计划，不是选择题：questions 里全部是开放式问答、场景题、项目追问或手写编码题，禁止出现 A/B/C/D 选项或“判断题”。
 2. 题目要对齐 JD 和简历：至少 1–2 道结合候选人简历里的具体项目追问；不要出和简历/JD 无关的纯八股。
 2.1 优先使用 <question_bank> 里与 JD/简历匹配的个人题库题：复用或改写后，在 bankQuestionId 里填对应题库 id（如 "P2-..." / "B-..."）；如果题库里没有合适题或完全新写，bankQuestionId 留空，不要编造不存在的 id。尽量让至少一半题目来自个人题库。
 2.2 把岗位判断落实到计划里：jobSummary 开头先说明这是单岗位、同义改写还是多岗位融合（融合岗要写清主岗、兼岗与权重）；competencyWeights 与题目要覆盖融合后的公共能力和各方向差异化能力，不能只按原始岗位名称字面出题。例如 AI 应用开发 + FDE 融合岗，既要考 LLM/RAG/Agent 工程，也要考需求拆解、现场部署与排障。
 2.3 薪资写法只用于校准岗位级别与回答深度：保持用户原文口径（月薪/年薪/×薪/面议），不要改成别的区间，也不要在题目里写与用户填写冲突的薪资。
-3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 个追问）、referenceAnswer（可直接照读的完整参考答案，80–180 字，包含结论、原理和结合简历/项目的答法）、answerOutline（2–4 条回答要点）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
+3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 条追问，每条只问一个独立追问；题干里没展开的小问放这里）、referenceAnswer（可直接照读的完整参考答案，80–180 字，包含结论、原理和结合简历/项目的答法）、answerOutline（2–4 条回答要点）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
 4. {timeline_rule}
 5. 不要编造候选人没写过的经历；简历里没证据的点要放进 resumeRisks。
 6. type 只能用：{allowed_types}。
@@ -1146,8 +1183,9 @@ def _external_chunk_prompt(
     end: int,
     total_questions: int,
     prior_questions: list[str],
+    covered_topics: list[str] | None = None,
 ) -> str:
-    """给外部模型的分段提示：第一段出计划框架 + 前半题，后续段只续写题目。"""
+    """给外部模型的分段提示：第一段出计划框架 + 前半题，后续段只续写题目并避让前半段主题。"""
     if total_chunks <= 1:
         return base_prompt
     count = max(0, end - start + 1)
@@ -1157,14 +1195,25 @@ def _external_chunk_prompt(
 ## 分段生成要求（第 1/{total_chunks} 段，优先于上文“题目数量”要求）
 - 本次先输出完整计划框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 {start}–{end} 题，共 {count} 道题。
 - questions 数组只放这 {count} 道题，不要一次写满 {total_questions} 道；剩余题目下一轮续写。
+- 前半段主题分配：优先覆盖岗位最高频、最核心的主题，但不要把核心主题一次用尽；必须为后半段预留至少 2–3 个互补主题（例如系统设计、排障、项目取舍、评测或工程化），并让题型与难度在后半段有继续展开的空间。
+- 在 JSON 顶层额外输出 "coveredTopics": ["前半段已覆盖的主题关键词", "…"]（3–8 个短词），供后一阶段避让。
+- 题干规则：每题 question 只问一个主问题，控制在 60–80 个字（硬上限 90 字）；不要把多个小问塞进题干，多个小问拆到 followUps。
 - timeline 仍按整场 {total_questions} 道题规划；只输出一个合法 JSON 对象，不要代码围栏。"""
     prior = "\n".join(f"- 第{i + 1}题：{text[:100]}" for i, text in enumerate(prior_questions))
+    topics = "、".join(covered_topics[:16]) if covered_topics else ""
     return f"""{base_prompt}
 
 ## 分段生成要求（第 {chunk_index + 1}/{total_chunks} 段，优先于上文“题目数量”要求）
 - 只输出一个 JSON 对象：{{"questions": [...]}}，包含整场面试的第 {start}–{end} 题，共 {count} 道题；不要再输出 title、timeline 等其它字段。
-- 不要重复前面已经生成的题目，题型、难度和考察方向要互补。已生成题目：
+- 前半段已覆盖主题：{topics or '（未单独标注，请根据下面前半段题干自行归纳）'}
+- 已生成题目：
 {prior or '（无）'}
+- **后半段避重约束（必须执行）**：
+  1. 后半段避免重复前半段主题：不得再以已覆盖主题作为主考点，也不要只换措辞、换项目名或换公司名把前半段题目重出。
+  2. 优先覆盖前半段没有考到的能力维度、场景、题型和难度层次（例如前半段以概念与常规场景为主，后半段转向排障、系统设计、项目取舍或综合方案）。
+  3. 如果确实要提到已覆盖主题，只能把它当作新题的背景约束，核心考点必须落在新主题上。
+  4. 同一段内也不要连续出同主题题；题目之间要保持考点互补。
+- 题干规则：每题 question 只问一个主问题，控制在 60–80 个字（硬上限 90 字）；多个小问拆到 followUps，不要堆进题干。
 - 每道题字段完整，只输出合法 JSON，不要代码围栏和解释。"""
 
 
@@ -1234,6 +1283,7 @@ def _invoke_external_plan_chunked(
     merged: dict[str, Any] = {}
     collected: list[Any] = []
     prior_questions: list[str] = []
+    covered_topics: list[str] = []
     total_chunks = len(ranges)
     for index, (start, end) in enumerate(ranges):
         chunk_count = end - start + 1
@@ -1245,6 +1295,7 @@ def _invoke_external_plan_chunked(
             end=end,
             total_questions=total_questions,
             prior_questions=prior_questions,
+            covered_topics=covered_topics,
         )
         if final_prompt_suffix:
             chunk_prompt = f"{chunk_prompt}\n\n## 当前通道补充要求\n{final_prompt_suffix}"
@@ -1262,8 +1313,21 @@ def _invoke_external_plan_chunked(
             raw_questions = [raw_questions]
         if not isinstance(raw_questions, list) or not raw_questions:
             raise InterviewPlanError(f"外部模型第 {index + 1}/{total_chunks} 段没有生成面试题")
+        raw_topics = parsed.get("coveredTopics") or parsed.get("covered_topics") or []
+        if isinstance(raw_topics, str):
+            raw_topics = [raw_topics]
+        if isinstance(raw_topics, list):
+            for topic in raw_topics:
+                text_topic = _clean_str(topic, 40)
+                if text_topic and text_topic not in covered_topics:
+                    covered_topics.append(text_topic)
+            covered_topics = covered_topics[:16]
         if index == 0:
-            merged = {key: value for key, value in parsed.items() if key != "questions"}
+            merged = {
+                key: value
+                for key, value in parsed.items()
+                if key not in {"questions", "coveredTopics", "covered_topics"}
+            }
         collected.extend(raw_questions)
         for item in raw_questions:
             if isinstance(item, dict):
@@ -1310,8 +1374,9 @@ def _full_continuation_prompt(
 ## 续写要求
 1. 只输出一个 JSON 对象：{{"questions": [...], "nextTopics": [...], "done": false}}，不要代码围栏和解释。
 2. 本批生成约 {batch_size} 道新题，优先覆盖 nextTopics 里的模块和尚未覆盖的高价值空白。
+2.1 **主题避重（必须执行）**：已生成的题目和已覆盖模块都不能换个措辞、换个项目名重出；已覆盖主题只能作为新题的背景约束，主考点必须落在尚未覆盖的新主题上。同一批里也不要有两道题考同一主题。
 3. 每道题字段与第一批一致且完整：question、type、difficulty、minutes、why、bankQuestionId、assess、followUps、referenceAnswer、answerOutline。
-4. 题目要当成长期学习材料写：题干 40–100 字，referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
+4. 题目要当成长期学习材料写：question 只问一个主问题，控制在 60–80 字（最多不超过 90 字），多个小问拆到 followUps（2–4 条，每条一个独立追问），不要把多个问题堆进题干；referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
 5. 如果核心模块已经覆盖完整、没有足够高价值的新题，就返回 "questions": [] 且 "done": true；否则 done 填 false，并在 nextTopics 写下一批还想补的模块。"""
 
 

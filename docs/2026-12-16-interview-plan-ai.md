@@ -563,3 +563,10 @@
 | 浏览器验收（Playwright，真实账号与后端） | 题库页完整版条 3 类各 48 题；点「常规 Agent 开发」显示 48 题并可开抽屉看详情；计划页切超全学习版后选「制造业 FDE」再点「打开内置题库」，自动跳到题库页并筛选该分类 48 题；截图 `.ui-audit/fullbank-list.png`、`fullbank-category.png`、`fullbank-detail.png`、`plan-full-mode.png`、`fullbank-mfg.png` |
 | 部署 | 重建前端 `dist` 与后端镜像，重启 `backend / worker / interview-worker` |
 | 产品版本 | `7.6.1 → 7.7.0`（`frontend/package.json` 与 `FALLBACK_APP_VERSION` 同步） |
+
+### 23.6 2026-12-17 补记：外部分段避重与题干 / 追问写法优化（v7.7.1，提示词 `ip-plan-2026.12.17.3`）
+
+- 外部分段（标准模式两段生成）：第 1 段提示词要求优先覆盖高频核心主题但为后半段预留至少 2–3 个互补主题，并在 JSON 顶层输出 `coveredTopics`（3–8 个主题短词）；第 2 段把 `coveredTopics` 与前半段题干一起注入，并加上「后半段避重约束」——不得以已覆盖主题作为主考点、不得换措辞/项目名重出，优先覆盖前半段没考到的能力维度、场景、题型和难度；若必须提到已覆盖主题，只能作为背景约束，核心考点必须落在新主题上。`coveredTopics` 不进入最终 `normalize_plan` 结果。
+- 题干写法统一：所有非紧凑提示词新增「题干与追问写法」段，要求 `question` 是主问、控制在 60–80 个汉字（硬上限 90 字），只考一个核心问题；原本塞进题干的多个小问拆成 `followUps`（2–4 条、每条一个独立追问）。超全学习版首批提示词、`_full_continuation_prompt` 续写提示词同步更新；本地紧凑模式题干上限从 45 字放宽到 60 字并同样禁止多小问堆砌。
+- 归一化兜底：新增 `_split_multi_question_stem`，当题干超过 80 字且含至少 2 个问号时，保留第一问为主问，后续问句自动并入 `followUps`（去重、最多 4 条）；短题干或无法安全拆分时原样保留。
+- 验证：`test_interview_plan_full_mode.py + test_interview_plan.py + test_interview_library.py + test_interview_generation_cache.py` **64 passed**，覆盖外部分段避重提示词/`coveredTopics` 注入、超全续写避重规则与多问号题干拆分。
