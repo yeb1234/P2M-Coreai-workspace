@@ -327,7 +327,7 @@
 
 - **[P2] 助手推荐视频时，标题简写/少空格就变黑色普通文字不可点** —— 回答里写「《27：对你的上级，做到4点职业准则》」，数据库真实标题是「27：对你的上级，做到4 点职业准则，就一定能成为职场赢家」，旧逻辑用 `Video.title.ilike("%原文%")` 精确包含匹配，省略后半句或空格/标点不同就匹配不到，前端只能渲染成无链接的黑字；同一视频在正文里出现两次不同写法时，旧 `seen_ids` 还会吞掉第二次链接。
   根因：正文《标题》反向映射只做原始字符串 SQL `ILIKE`，没有归一化，也没有优先使用本轮检索命中；前端又直接在渲染后的 HTML 上全局 replace，会误伤代码块里的《...》。
-  修法：新增 `services/video_mentions.py`，先信任本轮 `references`/检索 trace，再按去空白、标点、全半角、大小写归一化后的标题做包含/相似度打分回表兜底；按不同书名号写法分别保留映射，不再按 `video_id` 去重吞二次提及。前端抽出 `lib/chatVideoLinks.ts`，用 DOMParser 只替换正文文本节点，跳过 `code/pre/a`。新增后端 5 条、前端 3 条回归；后端相关 14 条与前端全量 62 文件 472 用例通过，`npm run build` 通过。`20f9bb4`
+  修法：新增 `services/video_mentions.py`，先信任本轮 `references`/检索 trace，再按去空白、标点、全半角、大小写归一化后的标题做包含/相似度打分回表兜底；按不同书名号写法分别保留映射，不再按 `video_id` 去重吞二次提及。前端抽出 `lib/chatVideoLinks.ts`，用 DOMParser 只替换正文文本节点，跳过 `code/pre/a`。新增后端 5 条、前端 3 条回归；后端相关 14 条与前端全量 62 文件 472 用例通过，`npm run build` 通过。历史会话读取 `/api/assistant/sessions/{id}/messages` 时也会按新规则补一次缺失的正文链接，旧消息刷新后同样能点。`20f9bb4`、`5824d60`
 
 - **[P2] 硅基流动 embedding / rerank 遇 429 直接降级，批量回填阻塞实时检索** —— 检索高峰期上游限流时，embedding 旧实现固定退避、不读 `Retry-After`，连 4xx 参数错误也会重试，而且锁住整个批量请求导致实时查询排队；rerank 一次 429 就直接返回 `None`，掉到更慢的 LLM listwise（5000ms 量级），搜索明显变慢。
   根因：`embeddings.py` / `rerank_client.py` 没有客户端 RPM/TPM 限流与共享冷却，重试策略不区分 429、5xx 与 4xx；embedding 的 Session 锁粒度过大。注意两层等待不要混为一谈：LLM 429 的计算等待上限是 30s（`RATE_LIMIT_MAX_WAIT_S`），`ProviderThrottle` 共享冷却单次封顶 10s；embedding/rerank 的退避上限分别是 30s / 20s（带 ±20% jitter）。
