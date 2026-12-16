@@ -502,19 +502,40 @@ def get_session_messages(
             .all()
         )
         rows.reverse()
-        return {
-            "session_id": session_id,
-            "summary": session.summary,
-            "messages": [
+        messages = []
+        from app.services.video_mentions import resolve_mentioned_videos
+
+        for row in rows:
+            rich = decode_references(row.references_json)
+            # 老消息里已经存下的 mentioned_videos 可能是旧匹配逻辑的结果（正文有《标题》
+            # 但列表里漏了）。读取时按同样的标题归一化规则补一次，旧对话刷新后也能点。
+            if row.role == "assistant" and "《" in (row.content or ""):
+                existing = {str(item.get("text") or "") for item in rich.get("mentioned_videos") or []}
+                trusted = [
+                    (int(item["video_id"]), str(item.get("video_title") or ""))
+                    for item in rich.get("references") or []
+                    if item.get("video_id")
+                ]
+                try:
+                    for item in resolve_mentioned_videos(row.content or "", db, trusted_videos=trusted):
+                        if item["text"] not in existing:
+                            rich["mentioned_videos"].append(item)
+                            existing.add(item["text"])
+                except Exception:
+                    pass
+            messages.append(
                 {
                     "id": row.id,
                     "role": row.role,
                     "content": row.content,
-                    **decode_references(row.references_json),
+                    **rich,
                     "created_at": row.created_at.isoformat() if row.created_at else None,
                 }
-                for row in rows
-            ],
+            )
+        return {
+            "session_id": session_id,
+            "summary": session.summary,
+            "messages": messages,
         }
     finally:
         db.close()
