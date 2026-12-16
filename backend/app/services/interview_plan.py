@@ -20,6 +20,10 @@ import time
 from datetime import datetime
 from typing import Any, Callable
 
+from app.services.interview_input_analysis import (
+    analyze_role,
+    parse_salary_text,
+)
 from app.services.interview_library import question_count, select_plan_bank_references
 from app.services.llm import (
     build_chat_model,
@@ -469,44 +473,80 @@ def normalize_plan(
 
 
 def _salary_guidance(salary: str) -> str:
-    """按用户填写的薪资动态约束 JD 的岗位级别，避免写死成示例的 10–20K。"""
+    """按用户填写的薪资动态约束 JD 的岗位级别，支持月薪/年薪/×薪/面议等不同写法。"""
     cleaned = _clean_str(salary, 40)
     if not cleaned:
         return "用户未填写明确薪资：按常见 1–3 年中初级 AI Agent 应用开发岗位撰写，不要无依据拔高成 50K 架构师。"
-    numbers = [float(value) for value in re.findall(r"\d+(?:\.\d+)?", cleaned)]
-    upper = max(numbers) if numbers else 0.0
-    if upper <= 0:
-        level = "按用户填写的薪资口径校准级别"
-    elif upper <= 15:
-        level = "初级到中初级（重基础与可培养性）"
-    elif upper <= 30:
-        level = "中高级（能独立负责模块，重工程落地、排障与一定设计取舍）"
-    elif upper <= 50:
-        level = "高级/资深（重架构取舍、稳定性治理与跨团队推进）"
-    else:
-        level = "专家/负责人（重体系设计、业务影响与技术决策）"
+    info = parse_salary_text(cleaned)
+    if info.get("kind") == "negotiable":
+        return (
+            f"用户填写的薪资为「{cleaned}」：标题和薪资概览都保持面议口径，不得编造具体薪资区间；"
+            "岗位级别按 JD 常见要求校准。"
+        )
+    if not info.get("parsed"):
+        return (
+            f"必须原样保留用户填写的薪资「{cleaned}」，不得改写成其他区间；"
+            "岗位级别按用户填写的薪资口径校准。"
+        )
+    level = info["level"]
     return (
-        f"必须严格采用用户填写的薪资范围「{cleaned}」：标题和薪资概览都写这个范围，"
-        f"不得改写成其他薪资区间；岗位级别按该薪资校准为{level}，职责与要求深度必须匹配。"
+        f"必须严格保留用户填写的薪资原文「{cleaned}」：标题和薪资概览都要出现该原文，"
+        f"保留其月薪/年薪/日薪/时薪/×薪等口径，不得擅自换成其他区间（可在括号内补充折算：{info['summary']}）。"
+        f"岗位级别按该薪资校准为{level}，职责与要求深度必须匹配。"
     )
 
 
 def _salary_compact(value: str) -> str:
-    return (
-        re.sub(r"\s+", "", str(value or ""))
-        .replace("–", "-")
-        .replace("—", "-")
-        .replace("～", "~")
-        .replace("至", "-")
-        .lower()
+    text = str(value or "").strip().lower()
+    text = text.translate(
+        str.maketrans({"－": "-", "–": "-", "—": "-", "～": "-", "~": "-", "至": "-", "到": "-", "／": "/"})
     )
+    return re.sub(r"\s+", "", text)
+
+
+# 薪资片段：带可选周期前缀/后缀与「×14薪」。只用于 JD 标题/概览区的就地纠偏。
+_SALARY_TOKEN_RE = re.compile(
+    r"(?:年薪|月薪|日薪|时薪|年包|薪资(?:范围)?[：:]?\s*)?"
+    r"\d+(?:\.\d+)?\s*(?:万|w|W|k|K|千|元)?\s*"
+    r"(?:[-–—~～至到]\s*\d+(?:\.\d+)?\s*(?:万|w|W|k|K|千|元)?)?"
+    r"(?:\s*以上|\s*以下|\s*起|\s*\+)?"
+    r"(?:\s*[/／]\s*(?:月|年|天|日|小时|时))?"
+    r"(?:\s*[·xX*×]\s*\d{1,2}\s*薪)?"
+)
+_SALARY_CONTEXT_RE = re.compile(r"薪|待遇|年包|薪资|月薪|年薪|日薪|时薪|工资")
+
+
+def _salary_token_candidates(head: str) -> list[re.Match[str]]:
+    """找出概览区里真正像薪资的片段，避开「3-5 年经验」「2026 招聘」等误命中。"""
+    candidates: list[re.Match[str]] = []
+    for match in _SALARY_TOKEN_RE.finditer(head):
+        token = match.group(0).strip()
+        if not re.search(r"\d", token):
+            continue
+        low = token.lower()
+        line_start = head.rfind("\n", 0, match.start()) + 1
+        line_end = head.find("\n", match.end())
+        line = head[line_start: line_end if line_end >= 0 else len(head)]
+        has_unit = any(unit in low for unit in ("k", "千", "万", "w", "元"))
+        has_range = "-" in low
+        has_salary_word = bool(_SALARY_CONTEXT_RE.search(token))
+        line_has_salary_word = bool(_SALARY_CONTEXT_RE.search(line))
+        has_bound = bool(re.search(r"以上|以下|起|\+", low))
+        if has_salary_word or line_has_salary_word:
+            candidates.append(match)
+        elif has_unit and (has_range or has_bound):
+            candidates.append(match)
+    return candidates
 
 
 def ensure_requested_salary(jd: str, salary: str) -> str:
     """防止模型被联网 JD 里的旧薪资（如 10-20K）带偏。
 
-    只修正 JD 开头标题/概览区的第一个薪资区间；正文里的市场资料不动。
-    若模型完全没写薪资，则在标题后补一条明确概览。
+    支持月薪/年薪/日薪/时薪、K/万/W、×14 薪、以上/面议等写法：
+    - 原文已在标题/概览区出现：不改动；
+    - 找到旧薪资或模型改写的薪资片段：就地替换为用户原文；
+    - 完全没写薪资：在标题后补一条明确概览。
+    正文里的市场资料不动。
     """
     text = str(jd or "")
     requested = _clean_str(salary, 40)
@@ -514,17 +554,40 @@ def ensure_requested_salary(jd: str, salary: str) -> str:
         return text
     head_limit = min(len(text), 1400)
     head = text[:head_limit]
-    if _salary_compact(requested) in _salary_compact(head):
+    requested_compact = _salary_compact(requested)
+    if requested_compact and requested_compact in _salary_compact(head):
         return text
 
-    range_pattern = re.compile(
-        r"\d+(?:\.\d+)?\s*[-–—~～至]\s*\d+(?:\.\d+)?\s*(?:k|K|千|万)?"
-        r"(?:\s*[·x*×]\s*\d+\s*薪)?"
-    )
-    requested_is_range = bool(re.search(r"\d+\s*[-–—~～至]\s*\d+", requested))
-    match = range_pattern.search(head)
-    if match and requested_is_range:
-        return text[:match.start()] + requested + text[match.end():]
+    candidates = _salary_token_candidates(head)
+    if candidates:
+        # 标题行与开头概览行里出现旧薪资/模型改写薪资时一并纠正，避免标题改了、下一行仍是 10-20K。
+        first_line_end = head.find("\n")
+        if first_line_end < 0:
+            first_line_end = len(head)
+        selected: list[re.Match[str]] = []
+        for item in candidates:
+            line_start = head.rfind("\n", 0, item.start()) + 1
+            line_end = head.find("\n", item.end())
+            line = head[line_start: line_end if line_end >= 0 else len(head)]
+            line_no = head[: item.start()].count("\n")
+            is_title = item.start() <= first_line_end
+            is_overview = line_no <= 8 and bool(_SALARY_CONTEXT_RE.search(line)) and not re.search(
+                r"市场|行业|同行|竞品|参考", line
+            )
+            if is_title or is_overview:
+                selected.append(item)
+        if not selected:
+            selected = [candidates[0]]
+        result = text
+        for target in reversed(selected):
+            replacement = requested
+            before = head[: target.start()].rstrip()
+            for prefix in ("年薪", "月薪", "日薪", "时薪", "年包"):
+                if replacement.startswith(prefix) and before.endswith(prefix):
+                    replacement = replacement[len(prefix):].lstrip("：: ")
+                    break
+            result = result[: target.start()] + replacement + result[target.end():]
+        return result
 
     lines = text.splitlines()
     insert_at = 1 if lines and lines[0].lstrip().startswith("#") else 0
@@ -536,11 +599,15 @@ def ensure_requested_salary(jd: str, salary: str) -> str:
 
 def _jd_prompt(company: str, role: str, salary: str, extra: str, sources_block: str) -> str:
     salary_note = _salary_guidance(salary)
+    role_info = analyze_role(role)
     return f"""你是一名务实的招聘技术负责人。先看联网搜索 MCP 检索到的岗位资料，再为下面的招聘需求写一份中文 JD。
 
-目标岗位：{role}
-公司/团队：{company or '某 AI 应用团队（未指定，不要编造公司背景）'}
-薪资范围：{salary or '面议'}
+目标岗位（原始写法）：{role}
+岗位预判：{role_info['summary']}
+岗位处理要求：{role_info['guidance']}
+岗位改写归一说明：{role_info['aliasNote']}
+公司/团队/地址：{company or '某 AI 应用团队（未指定，不要编造公司背景、地址或团队细节）'}
+薪资范围（原始写法）：{salary or '面议'}
 补充要求：{extra or '无'}
 
 <web_search>
@@ -549,6 +616,8 @@ def _jd_prompt(company: str, role: str, salary: str, extra: str, sources_block: 
 
 要求：
 - 结合检索到的岗位资料，提炼真实、常见的职责与技能要求；不要照抄广告词，不要编造公司福利或融资信息。
+- 公司/团队/地址字段里如果写了城市、园区或办公地址，JD 的地点概览按该信息写；没写具体地点就写城市/远程/面议，不要编造门牌或街道。
+- 岗位预判为多岗位融合时，JD 标题或首段要点明复合岗/融合方向；岗位职责与任职要求必须同时覆盖各方向：公共能力合并，差异化能力分别保留，不能只写其中一个岗位。岗位名称属于同义改写或缩写展开时，先归一为同一岗位族，不要误写成多个岗位。
 - JD 用 Markdown，包含：标题、薪资/地点/经验概览、岗位职责（5–7 条）、任职要求（5–7 条）、加分项（3–4 条）。
 - 内容具体到技术关键词（如 Agent 工具调用、RAG、MCP、评测、工程化、Python 等），不要空泛。
 - {salary_note}
@@ -597,6 +666,22 @@ def _plan_prompt(
     keys = normalize_styles(styles)
     style_rules = "\n".join(f"- {STYLE_LABELS[key]}：{_STYLE_INSTRUCTIONS[key]}" for key in keys)
     style_names = "、".join(STYLE_LABELS[key] for key in keys)
+    role_info = analyze_role(role)
+    salary_info = parse_salary_text(salary)
+    salary_brief = (
+        salary_info["summary"]
+        if salary_info.get("parsed") or salary_info.get("kind") == "negotiable"
+        else (f"按原文「{salary}」校准级别" if salary else "未指定")
+    )
+    if compact:
+        # 本地小模型上下文有限：岗位判断只保留结论与处理原则，不展开别名说明。
+        role_analysis_block = f"岗位判断：{role_info['summary']}\n岗位处理：{role_info['guidance']}"
+    else:
+        role_analysis_block = (
+            f"岗位判断：{role_info['summary']}\n"
+            f"岗位处理：{role_info['guidance']}\n"
+            f"岗位改写归一说明：{role_info['aliasNote']}"
+        )
     bank_block = _bank_block(bank_refs or [], compact=compact)
     allowed_types = "concept、scenario、system、project、behavioral、troubleshoot、compare、debug"
     if "handwrite" in keys:
@@ -619,9 +704,11 @@ def _plan_prompt(
     return f"""你是一名严格但务实的技术面试官。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，设计一套可以直接照着面试的模拟面试计划。
 
 <target>
-公司/团队：{company or '未指定'}
-岗位：{role}
-薪资：{salary or '未指定'}
+公司/团队/地址：{company or '未指定'}
+岗位（原文）：{role}
+{role_analysis_block}
+薪资（原文）：{salary or '未指定'}
+薪资口径：{salary_brief}
 </target>
 
 <job_description>
@@ -650,6 +737,8 @@ def _plan_prompt(
 1. 这是面试计划，不是选择题：questions 里全部是开放式问答、场景题、项目追问或手写编码题，禁止出现 A/B/C/D 选项或“判断题”。
 2. 题目要对齐 JD 和简历：至少 1–2 道结合候选人简历里的具体项目追问；不要出和简历/JD 无关的纯八股。
 2.1 优先使用 <question_bank> 里与 JD/简历匹配的个人题库题：复用或改写后，在 bankQuestionId 里填对应题库 id（如 "P2-..." / "B-..."）；如果题库里没有合适题或完全新写，bankQuestionId 留空，不要编造不存在的 id。尽量让至少一半题目来自个人题库。
+2.2 把岗位判断落实到计划里：jobSummary 开头先说明这是单岗位、同义改写还是多岗位融合（融合岗要写清主岗、兼岗与权重）；competencyWeights 与题目要覆盖融合后的公共能力和各方向差异化能力，不能只按原始岗位名称字面出题。例如 AI 应用开发 + FDE 融合岗，既要考 LLM/RAG/Agent 工程，也要考需求拆解、现场部署与排障。
+2.3 薪资写法只用于校准岗位级别与回答深度：保持用户原文口径（月薪/年薪/×薪/面议），不要改成别的区间，也不要在题目里写与用户填写冲突的薪资。
 3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 个追问）、referenceAnswer（可直接照读的完整参考答案，80–180 字，包含结论、原理和结合简历/项目的答法）、answerOutline（2–4 条回答要点）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
 4. timeline 的 phases 分钟数合计必须正好等于 {duration_minutes} 分钟；questions 数量必须正好是 {target_question_count} 道。
 5. 不要编造候选人没写过的经历；简历里没证据的点要放进 resumeRisks。

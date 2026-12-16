@@ -1269,7 +1269,8 @@ export const InterviewPlanTab: React.FC = () => {
             <span className="ip-eyebrow">AI MOCK INTERVIEW PLANNER</span>
             <h2>按目标岗位，排一套能直接照着面的计划</h2>
             <p>
-              填公司、岗位和薪资，可让 AI 先联网检索再生成 JD，也可以直接用你自己的 JD 与简历。
+              填目标公司/团队/地址、岗位（可写多岗位融合或不同改写称呼）和薪资（K / 万 / 年薪 / ×薪 / 面议等写法都支持），
+              可让 AI 先联网检索再生成 JD，也可以直接用你自己的 JD 与简历。
               生成计划时会同步检索本应用「我的题库」里的高匹配题作为参考，题目数量按面试时长和风格自动收敛，
               只出问答题 / 场景题 / 项目追问 / 手写题，不出选择题。
             </p>
@@ -1283,31 +1284,40 @@ export const InterviewPlanTab: React.FC = () => {
 
         <div className="ip-form-grid ip-form-grid-3">
           <label className="ip-field">
-            <span><Building2 size={13} /> 目标公司 / 团队</span>
+            <span><Building2 size={13} /> 目标公司 / 团队 / 地址</span>
             <input
               value={company}
               onChange={(event) => setCompany(event.target.value)}
-              placeholder="例如：某 AI 应用团队（可留空）"
+              placeholder="例如：深圳南山 · 某 AI 应用团队 · AI 平台组（可留空）"
               maxLength={80}
             />
+            <small className="ip-field-hint">
+              公司、团队、办公地址或城市写在一起即可（可只填城市）；会用于 JD 地点与通勤/驻场判断，缺失时 AI 不编造。
+            </small>
           </label>
           <label className="ip-field">
-            <span><Briefcase size={13} /> 岗位名称</span>
+            <span><Briefcase size={13} /> 岗位名称 / 融合方向</span>
             <input
               value={role}
               onChange={(event) => setRole(event.target.value)}
-              placeholder="例如：AI Agent 开发工程师"
+              placeholder="例如：AI Agent 开发工程师，或「AI应用开发或者FDE」"
               maxLength={80}
             />
+            <small className="ip-field-hint">
+              支持多岗位融合（A 或 B、A/B、主岗+兼岗）和常见改写/缩写（如 FDE、LLM 应用开发、Agent 开发）；AI 会先判断主岗、兼岗与同义改写，再生成 JD 和题。
+            </small>
           </label>
           <label className="ip-field">
-            <span><Wallet size={13} /> 薪资范围</span>
+            <span><Wallet size={13} /> 薪资范围 / 写法不限</span>
             <input
               value={salary}
               onChange={(event) => setSalary(event.target.value)}
-              placeholder="例如：10-20K"
+              placeholder="例如：10-20K、23-50K·14薪、2.3-5万/月、年薪30-60万"
               maxLength={40}
             />
+            <small className="ip-field-hint">
+              支持月薪/年薪/日薪/时薪、K/万/W、13–16 薪、以上/起/面议；保留你的原文口径，并折算月薪校准岗位级别。
+            </small>
           </label>
         </div>
 

@@ -135,6 +135,12 @@ describe('面试计划题数估算与后端保持一致', () => {
     const { container } = render(<InterviewPlanTab />);
     expect(screen.getByText('AI MOCK INTERVIEW PLANNER')).toBeTruthy();
     expect(screen.getByText('预计题数')).toBeTruthy();
+    // 三个输入框把地址、多岗位融合/改写、薪资多种写法提前讲清楚。
+    expect(screen.getByText('目标公司 / 团队 / 地址')).toBeTruthy();
+    expect(screen.getByText('岗位名称 / 融合方向')).toBeTruthy();
+    expect(screen.getByText('薪资范围 / 写法不限')).toBeTruthy();
+    expect(screen.getByText(/支持多岗位融合/)).toBeTruthy();
+    expect(screen.getByPlaceholderText(/2\.3-5万\/月/)).toBeTruthy();
     expect(screen.getAllByText('9').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: '90 分钟' }));
     expect(screen.getAllByText('14').length).toBeGreaterThan(0);

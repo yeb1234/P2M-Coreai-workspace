@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -281,16 +282,36 @@ def search_web(query: str, count: int | None = None) -> dict[str, Any]:
 
 
 def build_job_queries(company: str, role: str, salary: str) -> list[str]:
+    from app.services.interview_input_analysis import analyze_role, parse_salary_text
+
     company = _clean_text(company, 60)
     role = _clean_text(role, 60) or "AI Agent 开发工程师"
     salary = _clean_text(salary, 30)
+    role_info = analyze_role(role)
+    salary_info = parse_salary_text(salary)
+    # 面议/无数字的薪资写进检索词噪声大；有数字的多种写法（K/万/×薪）保留原文参与检索。
+    salary_query = salary if salary_info.get("parsed") or re.search(r"\d", salary) else ""
+    primary = role_info.get("primaryRole") or role
+    is_multi = bool(role_info.get("isMultiRole"))
     queries: list[str] = []
-    first = " ".join(part for part in (company, role, salary, "招聘 岗位职责 任职要求 技能要求") if part)
+    first_role = primary if is_multi else role
+    first = " ".join(part for part in (company, first_role, salary_query, "招聘 岗位职责 任职要求 技能要求") if part)
     queries.append(first)
-    second = f"{role} 面试 常考 技术栈 能力模型 2026"
-    if second not in queries:
-        queries.append(second)
-    return queries
+    if is_multi:
+        # 多岗位融合：第一条按主岗检索，第二条把各方向并列检索复合岗，第三条补面试常考能力。
+        components = " ".join(role_info.get("components") or [])
+        second = " ".join(part for part in (company, components, salary_query, "复合岗位 融合 岗位职责 技能要求 2026") if part)
+        if second not in queries:
+            queries.append(second)
+        canonical = " ".join(role_info.get("canonicalRoles") or [])
+        third = f"{role} {canonical} 面试 常考 技术栈 能力模型 2026".strip()
+        if third not in queries:
+            queries.append(third)
+    else:
+        second = f"{role} 面试 常考 技术栈 能力模型 2026"
+        if second not in queries:
+            queries.append(second)
+    return queries[:3]
 
 
 def search_for_job(company: str, role: str, salary: str = "") -> dict[str, Any]:

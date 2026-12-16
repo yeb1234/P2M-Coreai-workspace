@@ -347,3 +347,29 @@
 | 全量测试 | 全量后端套件本轮未跑完（约 35% 手动终止），涉及模块均已定向通过 |
 
 > 完整细节（缓存接口、命中路径、字段清单、管理接口、后续扩展注意）见 `docs/2026-12-16-cache-version-logging.md`；迁移链更新见 `docs/migrations.md`；版本 / 日志口径见 `docs/versioning.md`、`docs/logging.md`。
+
+## 十七、面试计划输入项明确化：公司/团队/地址、多岗位融合与多种薪资写法（2026-12-16 晚）
+
+背景：AI 面试计划表单里「目标公司/团队」「岗位名称」「薪资范围」提示偏简略，用户填 `深圳`、`AI应用开发或者FDE`、`23-50K` 这类内容时，页面没有说明字段可承载团队/地址、多岗位融合与不同薪资口径；后端提示词与检索词也基本按单一岗位、单一月薪格式处理。
+
+- 表单字段：
+  - `目标公司 / 团队 / 地址`：公司、团队、办公地址或城市写在一起即可（可只填城市），用于 JD 地点与通勤/驻场判断，缺失时 AI 不编造门牌街道。
+  - `岗位名称 / 融合方向`：支持多岗位融合（`A 或 B`、`A/B`、主岗+兼岗）和常见改写/缩写（如 FDE、LLM 应用开发、Agent 开发）；AI 先判断主岗、兼岗与同义改写，再生成 JD 和题。
+  - `薪资范围 / 写法不限`：支持月薪/年薪/日薪/时薪、K/万/W、13–16 薪、以上/起/面议；保留用户原文口径，并折算月薪校准岗位级别。
+  - 三个输入框下增加 `.ip-field-hint` 说明行（11px、`--text-muted`、固定最小高度防跳动；900px 以下取消最小高度）；原有 placeholder 中的示例子串保留，兼容既有测试。
+- 新增 `backend/app/services/interview_input_analysis.py`：
+  - `analyze_role`：仅按顶层括号外分隔符拆多岗位（括号里的 `Python 或 Go` 不拆），岗位别名归一（AI 应用 / Agent 开发、FDE 等），输出主岗/兼岗、是否多岗位与改写说明；`AI/ML 工程师` 不误判为多岗位。
+  - `parse_salary_text`：支持 `23-50K`、`23-50K·14薪`、`2.3-5万/月`、`年薪 30-60 万`、`30-60W/年`、`25K 以上`、`300-500 元/天`、`80-120 元/小时`、`面议`，折算月薪 K、年包万与常见薪数，并按月薪上限划分级别。
+  - `salary_equivalent`：判断不同写法折算后是否等价。
+- 生成链路：
+  - `interview_plan.py`：`_salary_guidance` / `ensure_requested_salary` 改用薪资解析结果，JD 标题或开头概览保留用户薪资原文口径，模型改写或漏写时纠偏/插入，不改动市场行情、团队人数等正文。
+  - JD 提示词按「公司 / 团队 / 地址」写入地点概览且不编造门牌；多岗位融合时标题/首段点明复合岗并覆盖各方向。
+  - 计划提示词要求 `jobSummary` 先说明单岗位 / 同义改写 / 多岗位融合及主岗兼岗权重，`competencyWeights` 与题目同时覆盖公共能力和差异化能力；薪资只用于校准级别。
+  - `web_search_mcp.py` 的 `build_job_queries` 按主岗/多岗位/归一岗位生成 2–3 条检索词，「面议」不拼入检索。
+  - `core/versions.py` 提示词版本更新为 `INTERVIEW_PLAN_PROMPT_VERSION=ip-plan-2026.12.16.2`、`INTERVIEW_JD_PROMPT_VERSION=ip-jd-2026.12.16.2`，触发缓存指纹更新；结果结构版本仍为 `1`。
+  - `configs/prompts/clientPrompts.ts` 两套 `interview-plan` 提示词同步说明字段能力。
+- 验证与部署：
+  - 后端定向：`test_interview_plan.py` + `test_interview_library.py` 37 passed；`test_interview_plan_jobs.py` + `test_interview_archives.py` 10 passed（新增多岗位/括号、9 种薪资、JD/计划提示词、薪资 guard、多岗位检索词测试）。
+  - 前端：`interviewPlan.test.tsx` 等 3 文件 50 passed；`tsc --noEmit -p tsconfig.app.json` 通过；`npm run build` 通过。
+  - 部署注意：compose 中前端容器把宿主机 `frontend/dist` 绑定挂载到 `/usr/share/nginx/html`，只重建镜像不会更新页面；本次额外执行本地 `npm run build` 更新 `frontend/dist` 后，线上 12302 切到新 chunk `InterviewPlanTab-CsCl4uIh.js`。
+  - Playwright 验收（本地管理员账号）：三个新 label 与说明行全部出现，填入 `深圳南山 · 某电商公司 · AI 应用团队` / `AI应用开发或者FDE` / `23-50K·14薪` 后桌面与 390px 移动端无横向溢出、无页面报错；截图 `.ui-audit/plan-input-top-desktop.png`、`plan-input-top-mobile.png`。

@@ -350,3 +350,135 @@ def test_generate_plan_reports_progress_stages_for_background_job(monkeypatch):
     assert "".join(deltas) == '{"title": "后台任务测试计划", "questions": [{"question": "第一题"}]}'
     assert result["questions"][0]["question"] == "第一题"
     assert result["provider"] == "local"
+
+
+def test_role_analysis_detects_multi_role_fusion_and_normalizes_aliases():
+    from app.services.interview_input_analysis import analyze_role
+
+    fused = analyze_role("AI应用开发或者FDE")
+    assert fused["isMultiRole"] is True
+    assert fused["components"] == ["AI应用开发", "FDE"]
+    assert fused["primaryRole"] == "AI应用开发"
+    assert fused["secondaryRoles"] == ["FDE"]
+    assert "AI 应用 / Agent 开发" in fused["canonicalRoles"]
+    assert any("FDE" in item for item in fused["canonicalRoles"])
+    assert "多岗位融合" in fused["summary"] and "主岗" in fused["summary"]
+    assert "同义改写" in fused["aliasNote"]
+
+    alias = analyze_role("AI Agent 开发工程师")
+    assert alias["isMultiRole"] is False
+    assert alias["canonicalRoles"] == ["AI 应用 / Agent 开发"]
+
+    # 括号里的技术栈选项不是第二个岗位，不能误拆成多岗位融合。
+    parenthetical = analyze_role("AI Agent 开发（Python 或 Go）")
+    assert parenthetical["isMultiRole"] is False
+    assert analyze_role("AI/ML 工程师")["isMultiRole"] is False
+    assert analyze_role("AI应用开发 / FDE / 全栈")["isMultiRole"] is True
+
+
+def test_salary_parser_supports_multiple_formats():
+    from app.services.interview_input_analysis import parse_salary_text
+
+    k_range = parse_salary_text("23-50K")
+    assert k_range["parsed"] is True and k_range["period"] == "monthly"
+    assert k_range["monthlyMinK"] == 23 and k_range["monthlyMaxK"] == 50
+    assert "高级/资深" in k_range["level"]
+
+    wan_month = parse_salary_text("2.3-5万/月")
+    assert wan_month["monthlyMinK"] == 23 and wan_month["monthlyMaxK"] == 50
+    assert wan_month["period"] == "monthly"
+
+    packed = parse_salary_text("23-50K·14薪")
+    assert packed["months"] == 14
+    assert packed["annualMinWan"] == 32.2 and packed["annualMaxWan"] == 70.0
+
+    annual = parse_salary_text("年薪30-60万")
+    assert annual["period"] == "annual" and annual["months"] == 12
+    assert annual["monthlyMinK"] == 25 and annual["monthlyMaxK"] == 50
+    w_annual = parse_salary_text("30-60W/年")
+    assert w_annual["monthlyMinK"] == 25 and w_annual["monthlyMaxK"] == 50
+
+    above = parse_salary_text("25K以上")
+    assert above["kind"] == "min" and above["monthlyMinK"] == 25 and "中高级" in above["level"]
+
+    daily = parse_salary_text("300-500元/天")
+    assert daily["monthlyMinK"] == 6.6 and daily["monthlyMaxK"] == 11.0
+    hourly = parse_salary_text("80-120元/小时")
+    assert hourly["monthlyMinK"] == 14.1 and hourly["monthlyMaxK"] == 21.1
+
+    negotiable = parse_salary_text("面议")
+    assert negotiable["kind"] == "negotiable" and negotiable["parsed"] is False
+
+
+def test_jd_prompt_carries_location_multi_role_and_salary_formats():
+    prompt = plan._jd_prompt(
+        company="深圳南山 · 某电商公司 · AI 应用团队",
+        role="AI应用开发或者FDE",
+        salary="23-50K·14薪",
+        extra="",
+        sources_block="（无）",
+    )
+    assert "公司/团队/地址" in prompt
+    assert "深圳南山" in prompt
+    assert "多岗位融合" in prompt
+    assert "AI应用开发" in prompt and "FDE" in prompt
+    assert "同义改写" in prompt
+    assert "23-50K·14薪" in prompt
+    assert "14 薪" in prompt
+    assert "高级/资深" in prompt
+
+
+def test_plan_prompt_requires_role_fusion_and_salary_alignment():
+    prompt = plan._plan_prompt(
+        company="深圳南山 · 某电商公司 · AI 应用团队",
+        role="AI应用开发或者FDE",
+        salary="年薪30-60万",
+        jd="负责 AI 应用落地，熟悉 Python、FastAPI、RAG 与交付部署。" * 5,
+        resume="有 FastAPI 与 Agent 项目交付经验，做过客户现场部署与排障。" * 5,
+        duration_minutes=60,
+        target_question_count=9,
+        styles=["project"],
+        sources_block="（无）",
+        bank_refs=[],
+        compact=False,
+    )
+    assert "公司/团队/地址" in prompt
+    assert "多岗位融合" in prompt
+    assert "FDE" in prompt
+    assert "年薪30-60万" in prompt
+    assert "折合月薪约 25–50K" in prompt
+    assert "jobSummary" in prompt and "主岗、兼岗" in prompt
+
+
+def test_salary_guard_supports_annual_package_and_negotiable_formats():
+    jd = "# AI 应用开发 / FDE（10-20K）\n\n薪资范围：10-20K/月\n\n## 岗位职责\n- 与 5-10 人团队协作，薪资参考市场行情 15-25K。"
+    result = plan.ensure_requested_salary(jd, "年薪30-60万")
+    lines = result.splitlines()
+    assert "年薪30-60万" in lines[0]
+    assert "10-20K" not in lines[0]
+    assert "10-20K" not in lines[2]
+    assert "年薪30-60万" in lines[2]
+    # 正文里的团队人数与市场行情不动
+    assert "5-10 人团队" in result
+    assert "市场行情 15-25K" in result
+
+    negotiable = plan.ensure_requested_salary("# 岗位（20-30K）\n\n薪资：20-30K/月\n", "面议")
+    neg_lines = negotiable.splitlines()
+    assert "面议" in neg_lines[0]
+    assert "20-30K" not in neg_lines[0] and "20-30K" not in neg_lines[2]
+
+    inserted = plan.ensure_requested_salary("# 岗位\n\n职责内容。", "25K以上")
+    assert "25K以上" in inserted
+
+
+def test_web_job_queries_split_multi_role_without_changing_single_role_shape():
+    multi = web.build_job_queries("深圳南山 · 某团队", "AI应用开发或者FDE", "23-50K")
+    assert len(multi) == 3
+    assert "AI应用开发" in multi[0] and "或者" not in multi[0]
+    assert "FDE" in multi[1] and "复合岗位" in multi[1]
+    assert any("面试" in q for q in multi)
+
+    single = web.build_job_queries("某公司", "AI Agent 开发工程师", "面议")
+    assert len(single) == 2
+    assert "AI Agent 开发工程师" in single[0]
+    assert "面议" not in single[0]
