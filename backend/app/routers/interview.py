@@ -614,6 +614,7 @@ def create_interview_archive(
 
 
 @router.get("/archives")
+@cached_api("interview_archives", ttl=30)
 def list_interview_archives(
     kind: str | None = Query(default=None, pattern="^(jd|bank|resume)$"),
     limit: int = Query(default=20, ge=1, le=50),
@@ -634,6 +635,7 @@ def list_interview_archives(
 
 
 @router.get("/archives/{archive_id}")
+@cached_api("interview_archives", ttl=30)
 def get_interview_archive(
     archive_id: str,
     user: User = Depends(get_current_user),

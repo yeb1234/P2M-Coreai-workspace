@@ -624,9 +624,11 @@ export const InterviewPlanTab: React.FC = () => {
         setPlan(result);
         setError('');
         setNotice(
-          result.webSearch?.used
-            ? `面试计划已生成：联网搜索 MCP 提供了 ${result.sources.length} 条来源，共 ${result.questions.length} 道题。`
-            : `面试计划已生成，但本次联网检索未返回来源，请留意核对时效性信息。`,
+          job.cacheHit
+            ? `已复用上次生成结果（共 ${result.questions.length} 道题），未重新调用模型、未消耗 AI 额度。`
+            : result.webSearch?.used
+              ? `面试计划已生成：联网搜索 MCP 提供了 ${result.sources.length} 条来源，共 ${result.questions.length} 道题。`
+              : `面试计划已生成，但本次联网检索未返回来源，请留意核对时效性信息。`,
         );
         window.setTimeout(() => {
           document.getElementById('ip-plan-result')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -649,9 +651,11 @@ export const InterviewPlanTab: React.FC = () => {
         setError('');
         const count = result.sources?.length ?? 0;
         setNotice(
-          result.webSearch?.used
-            ? `JD 已生成：先通过 ${result.webSearch.provider || '联网搜索 MCP'} 检索到 ${count} 条岗位资料，再结合资料生成。`
-            : `JD 已生成，但联网检索没有返回来源${result.webSearch?.error ? `（${result.webSearch.error}）` : ''}，建议人工核对。`,
+          job.cacheHit
+            ? '已复用上次生成的 JD，未重新调用模型、未消耗 AI 额度。'
+            : result.webSearch?.used
+              ? `JD 已生成：先通过 ${result.webSearch.provider || '联网搜索 MCP'} 检索到 ${count} 条岗位资料，再结合资料生成。`
+              : `JD 已生成，但联网检索没有返回来源${result.webSearch?.error ? `（${result.webSearch.error}）` : ''}，建议人工核对。`,
         );
       } else {
         setError('任务已完成，但没有返回有效的 JD，请重新生成。');
@@ -813,10 +817,14 @@ export const InterviewPlanTab: React.FC = () => {
         salary: salary.trim(),
         extra: extra.trim(),
       });
-      setJdJob(job);
       setJdJobId(job.id);
-      if (job.deduped && isInterviewPlanJobActive(job)) {
-        setNotice('检测到你有正在生成的 JD 任务，已直接恢复该任务进度（不会重复扣额度）。');
+      if (job.status === 'done') {
+        applyJdJob(job);
+      } else {
+        setJdJob(job);
+        if (job.deduped && isInterviewPlanJobActive(job)) {
+          setNotice('检测到你有正在生成的 JD 任务，已直接恢复该任务进度（不会重复扣额度）。');
+        }
       }
       void loadHistoryRef.current('reset');
     } catch (err) {
@@ -849,10 +857,14 @@ export const InterviewPlanTab: React.FC = () => {
         durationMinutes,
         styles: normalizePlanStyles(styles),
       });
-      setPlanJob(job);
       setPlanJobId(job.id);
-      if (job.deduped && isInterviewPlanJobActive(job)) {
-        setNotice('检测到你有正在生成的面试计划任务，已直接恢复该任务进度（不会重复扣额度）。');
+      if (job.status === 'done') {
+        applyPlanJob(job);
+      } else {
+        setPlanJob(job);
+        if (job.deduped && isInterviewPlanJobActive(job)) {
+          setNotice('检测到你有正在生成的面试计划任务，已直接恢复该任务进度（不会重复扣额度）。');
+        }
       }
       void loadHistoryRef.current('reset');
     } catch (err) {

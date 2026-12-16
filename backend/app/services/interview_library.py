@@ -19,6 +19,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.core.versions import OBJECT_CACHE_SCHEMA_VERSION
+from app.services import cache_store
+
 logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -29,10 +32,7 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _LATIN_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_+#.\-]*")
 _SPACE_RE = re.compile(r"\s+")
 
-_CACHE_PREFIX = "interview:library:v1"
 _CACHE_TTL_SECONDS = 600
-_CACHE_CLIENT = None
-_CACHE_LOCK = threading.Lock()
 
 _TYPE_LABELS = {
     "concept": "概念",
@@ -100,31 +100,6 @@ def knowledge_count() -> int:
     return len(knowledge_articles())
 
 
-def _cache_client():
-    """懒加载 Redis；连不上就返回 None，题库读取不能因缓存故障失败。"""
-    global _CACHE_CLIENT
-    if _CACHE_CLIENT is not None:
-        return _CACHE_CLIENT
-    with _CACHE_LOCK:
-        if _CACHE_CLIENT is not None:
-            return _CACHE_CLIENT
-        try:
-            import redis
-
-            from app.database import settings
-
-            _CACHE_CLIENT = redis.Redis.from_url(
-                settings.redis_url,
-                decode_responses=True,
-                socket_connect_timeout=0.15,
-                socket_timeout=0.2,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("面试题库 Redis 不可用: %s", exc)
-            return None
-    return _CACHE_CLIENT
-
-
 @lru_cache(maxsize=1)
 def data_version() -> str:
     """用文件内容哈希做缓存命名空间；换题后旧 key 自然失效。"""
@@ -142,36 +117,16 @@ def data_version() -> str:
 
 
 def _cache_key(kind: str, payload: Any = None) -> str:
-    suffix = ""
-    if payload is not None:
-        raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
-        suffix = ":" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
-    from app.services.redis_keys import p2_key
-
-    return p2_key(f"{_CACHE_PREFIX}:{data_version()}:{kind}{suffix}")
+    revision = f"{OBJECT_CACHE_SCHEMA_VERSION}:{data_version()}"
+    if payload is None:
+        return cache_store.cache_key(f"interview_library:{kind}", version=revision)
+    # 保留 payload 摘要在 key 中；cache_store 内部会做 JSON 规范化哈希。
+    return cache_store.cache_key(f"interview_library:{kind}", payload, version=revision)
 
 
 def _read_through(key: str, builder, ttl: int = _CACHE_TTL_SECONDS):
-    """Redis read-through；命中返回反序列化对象，未命中写回。
-
-    缓存的是给 API/工具直接消费的纯 dict/list，不缓存 ORM 或文件句柄。
-    Redis 慢或挂掉时直接走 builder，不把缓存当业务前置条件。
-    """
-    client = _cache_client()
-    if client is not None:
-        try:
-            cached = client.get(key)
-            if cached is not None:
-                return json.loads(cached)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("面试题库缓存读取失败 %s: %s", key, exc)
-    data = builder()
-    if client is not None and data is not None:
-        try:
-            client.setex(key, ttl, json.dumps(data, ensure_ascii=False, default=str))
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("面试题库缓存写入失败 %s: %s", key, exc)
-    return data
+    """统一对象缓存 read-through：L1 + Redis；故障时直接走 builder。"""
+    return cache_store.remember(key, builder, ttl, label="interview_library")
 
 
 _QUESTION_SUMMARY_FIELDS = (
@@ -425,6 +380,35 @@ def select_plan_bank_references(
     """
     if not question_count():
         return []
+    safe_limit = max(1, min(int(limit or 6), 12))
+    payload = {
+        "jd": str(jd or ""),
+        "resume": str(resume or ""),
+        "role": str(role or ""),
+        "styles": sorted({str(item or "").strip().lower() for item in (styles or [])}),
+        "limit": safe_limit,
+    }
+    return _read_through(
+        _cache_key("plan-bank-refs", payload),
+        lambda: _build_plan_bank_references(
+            jd=jd,
+            resume=resume,
+            role=role,
+            styles=styles,
+            limit=safe_limit,
+        ),
+        ttl=3600,
+    )
+
+
+def _build_plan_bank_references(
+    *,
+    jd: str,
+    resume: str,
+    role: str = "",
+    styles: list[str] | None = None,
+    limit: int = 6,
+) -> list[dict]:
     safe_limit = max(1, min(int(limit or 6), 12))
     style_set = {str(item or "").strip().lower() for item in (styles or [])}
     queries: list[str] = []

@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.versions import app_version
 from app.database import SessionLocal, get_db, settings
 from app.models import Video
 from app.routers.ai_jobs import batch_ai_jobs
@@ -145,7 +146,7 @@ def ops_health(_token=Depends(require_ops_token)):
     return {
         "ok": True,
         "service": "p2-transcribe",
-        "version": "7.2",
+        "version": app_version(),
         "video_folder": settings.video_folder,
         "token_configured": bool((settings.ops_token or "").strip()),
     }

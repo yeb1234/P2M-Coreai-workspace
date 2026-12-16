@@ -422,19 +422,65 @@ def remove_assistant_preset(preset_id: str):
 
 @router.get("/cache/stats")
 def api_cache_stats():
-    """API 读缓存命中统计：判断缓存是否真的在工作，而不是只看代码有没有写。"""
+    """缓存命中统计：API 读缓存 + 统一对象缓存（题库/联网检索/画像/出题结果）。"""
+    from app.services import cache_store
     from app.services.api_cache import cache_stats
 
-    return cache_stats()
+    stats = cache_stats()
+    stats["object_cache"] = cache_store.stats()
+    return stats
 
 
 @router.post("/cache/clear")
-def api_cache_clear():
-    """逻辑清空全站 API 读缓存；旧 key 靠版本号自然过期，不做阻塞式扫描。"""
+def api_cache_clear(_admin=Depends(require_admin)):
+    """清空全站 API 读缓存与对象缓存（含出题结果缓存）。"""
+    from app.core.event_log import record_event
+    from app.services import cache_store
     from app.services.api_cache import clear_api_cache
 
     clear_api_cache()
-    return {"ok": True}
+    deleted = cache_store.clear_all()
+    record_event(
+        category="cache",
+        event="cache.cleared",
+        message="管理员清空 API 缓存与对象缓存",
+        user_id=getattr(_admin, "id", None),
+        entity_type="cache",
+        entity_id="all",
+        detail={"objectKeysDeleted": deleted},
+    )
+    return {"ok": True, "objectKeysDeleted": deleted}
+
+
+@router.get("/versions")
+def backend_versions():
+    """当前进程的版本口径：产品 / 缓存 / 日志 / 出题提示词 / 结果结构。"""
+    from app.core.versions import version_payload
+
+    return version_payload()
+
+
+@router.get("/event-logs")
+def list_system_event_logs(
+    category: str | None = Query(default=None, max_length=32),
+    event: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    """跨领域操作日志查询：归档、面试安排、缓存清理等统一事件。"""
+    from app.core.event_log import event_to_dict
+    from app.models import SystemEventLog
+
+    db = SessionLocal()
+    try:
+        query = db.query(SystemEventLog)
+        if category:
+            query = query.filter(SystemEventLog.category == category)
+        if event:
+            query = query.filter(SystemEventLog.event == event)
+        rows = query.order_by(SystemEventLog.id.desc()).limit(limit).all()
+        return {"items": [event_to_dict(row) for row in rows], "limit": limit}
+    finally:
+        db.close()
 
 
 @router.get("/health")

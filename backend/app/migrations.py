@@ -144,6 +144,36 @@ def _ensure_memory_governance(conn) -> None:
     )
 
 
+def _ensure_interview_generation_cache(conn) -> None:
+    """面试出题缓存/版本字段（create_all 不会给旧表加列；Lite 也走这里）。"""
+    for statement in (
+        "ALTER TABLE IF EXISTS interview_plan_jobs ADD COLUMN IF NOT EXISTS input_hash VARCHAR(64)",
+        "ALTER TABLE IF EXISTS interview_plan_jobs ADD COLUMN IF NOT EXISTS prompt_version VARCHAR(48)",
+        "ALTER TABLE IF EXISTS interview_plan_jobs ADD COLUMN IF NOT EXISTS result_version VARCHAR(24)",
+        "ALTER TABLE IF EXISTS interview_plan_jobs ADD COLUMN IF NOT EXISTS cache_hit BOOLEAN NOT NULL DEFAULT false",
+        "ALTER TABLE IF EXISTS interview_plan_jobs ADD COLUMN IF NOT EXISTS reused_from_job_id VARCHAR(64)",
+    ):
+        conn.execute(text(statement))
+    conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_system_event_logs_category_created "
+            "ON system_event_logs (category, created_at)"
+        )
+    )
+    conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_system_event_logs_entity "
+            "ON system_event_logs (entity_type, entity_id, created_at)"
+        )
+    )
+    conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_system_event_logs_user_created "
+            "ON system_event_logs (user_id, created_at)"
+        )
+    )
+
+
 def upgrade_postgres_lite(engine) -> None:
     """P2 Lite 的 PostgreSQL 自举：只用普通 OLTP 表，不装 pgvector。
 
@@ -166,6 +196,7 @@ def upgrade_postgres_lite(engine) -> None:
         conn.execute(text("SET LOCAL lock_timeout = '20s'"))
         _ensure_note_surface(conn)
         _ensure_memory_governance(conn)
+        _ensure_interview_generation_cache(conn)
     logger.info("P2 Lite PostgreSQL schema 就绪（无 pgvector / 无 content_chunks）")
 
 
@@ -195,6 +226,8 @@ def upgrade_postgres(engine) -> None:
         _ensure_note_surface(conn)
         # ---- memory_items：确认状态 / 来源 / 复核时间 ----
         _ensure_memory_governance(conn)
+        # ---- interview_plan_jobs：出题缓存/版本字段 + system_event_logs 索引 ----
+        _ensure_interview_generation_cache(conn)
 
         conn.execute(
             text("ALTER TABLE watch_history ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)")

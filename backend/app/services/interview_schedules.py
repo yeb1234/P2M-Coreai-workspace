@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.event_log import record_event
 from app.models import (
     InterviewPlanJob,
     InterviewReview,
@@ -448,12 +449,28 @@ def create_schedule(db: Session, user_id: int, data: dict) -> dict:
         sync_calendar_item(db, schedule)
         db.commit()
         db.refresh(schedule)
-        return schedule_to_dict(
+        data = schedule_to_dict(
             schedule,
             None,
             calendar_active=_calendar_active_for(db, schedule),
             now=now,
         )
+        record_event(
+            category="interview_schedule",
+            event="schedule.created",
+            message=f"新建面试安排：{schedule.company} · {schedule.role}（{ROUND_LABELS.get(schedule.round_type, schedule.round_type)}）",
+            user_id=int(user_id),
+            entity_type="interview_schedule",
+            entity_id=schedule.id,
+            detail={
+                "company": schedule.company,
+                "role": schedule.role,
+                "roundType": schedule.round_type,
+                "scheduledAt": schedule.scheduled_at.isoformat() if schedule.scheduled_at else None,
+            },
+            db=db,
+        )
+        return data
     except Exception:
         db.rollback()
         raise
@@ -530,12 +547,28 @@ def update_schedule(db: Session, user_id: int, schedule_id: str, updates: dict) 
         sync_calendar_item(db, schedule)
         db.commit()
         db.refresh(schedule)
-        return schedule_to_dict(
+        data = schedule_to_dict(
             schedule,
             _get_review(db, user_id, schedule_id),
             calendar_active=_calendar_active_for(db, schedule),
             now=now,
         )
+        record_event(
+            category="interview_schedule",
+            event="schedule.updated",
+            message=f"更新面试安排：{schedule.company} · {schedule.role}（状态：{STATUS_LABELS.get(schedule.status, schedule.status)}）",
+            user_id=int(user_id),
+            entity_type="interview_schedule",
+            entity_id=schedule.id,
+            detail={
+                "company": schedule.company,
+                "role": schedule.role,
+                "status": schedule.status,
+                "changedFields": sorted(clean_updates.keys()),
+            },
+            db=db,
+        )
+        return data
     except Exception:
         db.rollback()
         raise
@@ -588,12 +621,28 @@ def upsert_review(db: Session, user_id: int, schedule_id: str, payload: dict) ->
         db.commit()
         db.refresh(review)
         db.refresh(schedule)
-        return schedule_to_dict(
+        data = schedule_to_dict(
             schedule,
             review,
             calendar_active=_calendar_active_for(db, schedule),
             now=now,
         )
+        record_event(
+            category="interview_schedule",
+            event="schedule.review_saved",
+            message=f"保存面试复盘：{schedule.company} · {schedule.role}（{REVIEW_RESULT_LABELS.get(review.result, review.result)}）",
+            user_id=int(user_id),
+            entity_type="interview_schedule",
+            entity_id=schedule.id,
+            detail={
+                "reviewId": review.id,
+                "result": review.result,
+                "overallRating": review.overall_rating,
+                "difficultyRating": review.difficulty_rating,
+            },
+            db=db,
+        )
+        return data
     except Exception:
         db.rollback()
         raise
@@ -603,6 +652,7 @@ def delete_schedule(db: Session, user_id: int, schedule_id: str) -> None:
     schedule = _get_schedule(db, user_id, schedule_id)
     if schedule is None:
         raise InterviewScheduleNotFoundError("面试安排不存在")
+    snapshot = {"id": schedule.id, "company": schedule.company, "role": schedule.role}
     now = datetime.now()
     try:
         item = _find_calendar_item(db, schedule)
@@ -618,6 +668,16 @@ def delete_schedule(db: Session, user_id: int, schedule_id: str) -> None:
     except Exception:
         db.rollback()
         raise
+    record_event(
+        category="interview_schedule",
+        event="schedule.deleted",
+        message=f"删除面试安排：{snapshot['company']} · {snapshot['role']}",
+        user_id=int(user_id),
+        entity_type="interview_schedule",
+        entity_id=snapshot["id"],
+        detail=snapshot,
+        db=db,
+    )
 
 
 def sync_calendar(db: Session, user_id: int, schedule_id: str) -> dict:

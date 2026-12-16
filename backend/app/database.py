@@ -127,6 +127,9 @@ class Settings(BaseSettings):
     bailian_mcp_search_count: int = 5
     bailian_mcp_search_timeout_seconds: float = 15.0
     bailian_mcp_search_cache_ttl: int = 600
+    # 出题结果缓存：同用户同输入同版本组合直接复用，不重复调模型/扣额度。
+    interview_generation_cache_enabled: bool = True
+    interview_generation_cache_ttl: int = 7 * 24 * 3600
 
     # ---------------- Langfuse 观测 ----------------
     # 默认关闭：没配 key 的本地/CI 环境不应尝试外发，更不应该拖慢启动。

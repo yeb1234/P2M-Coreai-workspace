@@ -15,6 +15,7 @@ from sqlalchemy import func
 from app.core.csrf import CSRFGuardMiddleware
 from app.core.errors import register_exception_handlers
 from app.core.observability import RequestContextMiddleware, setup_from_settings
+from app.core.versions import app_version
 from app.database import SessionLocal, engine, ensure_runtime_schema, settings
 from app.models import AiJob, Category, Video, WatchHistory
 from app.routers import (
@@ -215,8 +216,8 @@ async def lifespan(_app: FastAPI):
     tracing.shutdown()
 
 app = FastAPI(
-    title=f"P2 7.2 {'Lite' if settings.is_lite else 'Media'} API",
-    version="7.2.0",
+    title=f"P2 {app_version()} {'Lite' if settings.is_lite else 'Media'} API",
+    version=app_version(),
     lifespan=lifespan,
     docs_url="/api/docs" if settings.enable_docs else None,
     openapi_url="/api/openapi.json" if settings.enable_docs else None,
@@ -368,6 +369,7 @@ def health():
     degraded = not db_ok or tx_info.get("level") == "warn"
     return {
         "status": "degraded" if degraded else "ok",
+        "version": app_version(),
         "uptime_sec": round(time.time() - APP_STARTED_AT, 1),
         "database": db_info,
         "transactions": tx_info,

@@ -38,8 +38,10 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.event_log import write_log
 from app.database import SessionLocal
 from app.models import InterviewPlanJob, InterviewPlanJobLog
+from app.services import interview_generation_cache
 from app.services.interview_archives import archive_from_job_result
 from app.services.interview_plan import generate_jd, generate_plan
 from app.services.quota import (
@@ -103,6 +105,7 @@ JOB_LOG_EVENT_LABELS = {
     "started": "开始执行",
     "stage": "阶段切换",
     "first_output": "开始输出",
+    "cache_hit": "命中缓存",
     "retry": "失败重试",
     "done": "生成完成",
     "failed": "生成失败",
@@ -141,21 +144,16 @@ def _append_job_log(
     safe_level = level if level in ("info", "warning", "error") else "info"
     safe_message = _safe_message(message)
     safe_detail = dict(detail) if isinstance(detail, dict) else None
-    log_method = {"info": logger.info, "warning": logger.warning, "error": logger.error}[safe_level]
-    log_method(
-        "[interview_job] job=%s user=%s event=%s %s",
-        job_id,
-        user_id,
-        event,
-        safe_message,
-        extra={
-            "extra_fields": {
-                "job_id": job_id,
-                "user_id": int(user_id),
-                "event": event,
-                "detail": safe_detail or {},
-            }
-        },
+    # 进程日志统一走结构化事件格式（category/event/entity/detail），DB 另写任务日志表。
+    write_log(
+        category="interview_job",
+        event=str(event),
+        message=safe_message,
+        level=safe_level,
+        user_id=int(user_id),
+        entity_type="interview_plan_job",
+        entity_id=str(job_id),
+        detail={"kind": "interview_job", **(safe_detail or {})},
     )
     db = SessionLocal()
     try:
@@ -187,7 +185,7 @@ def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict
     result: dict[str, Any] | None = None
     if isinstance(job.result, dict):
         result = dict(job.result)
-        if job.quota_used is not None:
+        if job.quota_used is not None and not job.quota_refunded:
             result["quota"] = {
                 "used": int(job.quota_used),
                 "limit": int(job.quota_limit or 0),
@@ -203,6 +201,10 @@ def job_to_dict(job: InterviewPlanJob, *, include_payload: bool = False) -> dict
         "startedAt": _iso(job.started_at),
         "finishedAt": _iso(job.finished_at),
         "progressText": job.progress_text or "",
+        "cacheHit": bool(getattr(job, "cache_hit", False)),
+        "reusedFromJobId": getattr(job, "reused_from_job_id", None),
+        "promptVersion": getattr(job, "prompt_version", None),
+        "resultVersion": getattr(job, "result_version", None),
         "result": result,
     }
     if include_payload:
@@ -235,6 +237,9 @@ def job_history_item(job: InterviewPlanJob) -> dict[str, Any]:
         "questionCount": question_count,
         "title": str(result.get("title") or "")[:200] if isinstance(result, dict) else "",
         "hasResult": isinstance(job.result, dict) and bool(job.result),
+        "cacheHit": bool(getattr(job, "cache_hit", False)),
+        "promptVersion": getattr(job, "prompt_version", None),
+        "resultVersion": getattr(job, "result_version", None),
     }
 
 
@@ -353,6 +358,32 @@ def latest_job_for_user(db: Session, user_id: int, kind: str) -> InterviewPlanJo
     )
 
 
+def _safe_generation_fingerprint(
+    kind: str,
+    payload: dict[str, Any],
+    user_id: int,
+    *,
+    runtime: dict[str, Any] | None = None,
+):
+    """构建出题缓存指纹；配置读取失败时降级为不缓存，不阻断提交。"""
+    try:
+        return interview_generation_cache.build_fingerprint(
+            kind, payload, user_id, runtime=runtime
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("构建出题缓存指纹失败，本次跳过缓存 kind=%s: %s", kind, exc)
+        return None
+
+
+def _cache_done_message(kind: str, result: dict[str, Any]) -> str:
+    questions = result.get("questions")
+    question_count = len(questions) if isinstance(questions, list) else 0
+    title = str(result.get("title") or INTERVIEW_JOB_KIND_LABELS.get(kind, "任务"))
+    if kind == "plan":
+        return f"复用缓存完成：{title}（共 {question_count} 题，用时 0 秒）"
+    return f"复用缓存完成：{title}（用时 0 秒）"
+
+
 def submit_interview_job(
     db: Session,
     *,
@@ -363,6 +394,7 @@ def submit_interview_job(
     """提交一个面试任务，返回 (job, deduped)。
 
     - 同用户同 kind 已有 queued/running：直接返回旧任务，不扣额度；
+    - 命中出题缓存（同用户同输入同版本）：直接生成 done 任务复用结果，不扣额度；
     - 否则扣一次每日 AI 额度、落库 queued、投递 RQ；
     - 数据库部分唯一索引兜底并发重复提交，冲突时退额度并返回已有任务。
     """
@@ -373,6 +405,92 @@ def submit_interview_job(
     existing = active_job_for_user(db, user_id, kind)
     if existing is not None:
         return existing, True
+
+    fingerprint = _safe_generation_fingerprint(
+        kind,
+        payload,
+        user_id,
+        runtime=interview_generation_cache.load_runtime_settings_snapshot(db),
+    )
+    if fingerprint is not None and interview_generation_cache.cache_enabled():
+        hit, cached_result, source_job_id = interview_generation_cache.lookup(
+            kind, fingerprint, user_id=user_id
+        )
+        if hit and cached_result:
+            now = datetime.now()
+            job = InterviewPlanJob(
+                id=uuid.uuid4().hex,
+                user_id=user_id,
+                kind=kind,
+                status="done",
+                stage=STAGE_DONE,
+                payload=dict(payload),
+                result=cached_result,
+                attempts=0,
+                quota_used=None,
+                quota_limit=None,
+                quota_refunded=False,
+                input_hash=fingerprint.inputHash,
+                prompt_version=fingerprint.promptVersion,
+                result_version=fingerprint.resultVersion,
+                cache_hit=True,
+                reused_from_job_id=source_job_id,
+                created_at=now,
+                started_at=now,
+                finished_at=now,
+                updated_at=now,
+            )
+            db.add(job)
+            try:
+                db.commit()
+            except Exception:  # noqa: BLE001 —— 缓存任务落库失败时退回正常排队
+                db.rollback()
+                logger.warning("写入缓存命中任务失败，退回正常排队 kind=%s", kind, exc_info=True)
+                job = None
+            if job is not None:
+                db.refresh(job)
+                try:
+                    archive_from_job_result(
+                        db,
+                        user_id=user_id,
+                        job_id=job.id,
+                        kind=kind,
+                        payload=dict(payload),
+                        result=cached_result,
+                    )
+                    db.refresh(job)
+                except Exception:  # noqa: BLE001
+                    logger.warning("缓存命中自动归档失败 job=%s", job.id, exc_info=True)
+                _append_job_log(
+                    job.id,
+                    user_id,
+                    "info",
+                    "cache_hit",
+                    f"命中出题缓存，复用任务 {source_job_id or '（历史结果）'} 的结果（未消耗 AI 额度）",
+                    {
+                        "kind": kind,
+                        "sourceJobId": source_job_id,
+                        "promptVersion": fingerprint.promptVersion,
+                        "resultVersion": fingerprint.resultVersion,
+                        "inputHash": fingerprint.inputHash[:16],
+                        "quotaConsumed": False,
+                    },
+                )
+                _append_job_log(
+                    job.id,
+                    user_id,
+                    "info",
+                    "done",
+                    _cache_done_message(kind, cached_result),
+                    {
+                        "kind": kind,
+                        "attempt": 0,
+                        "elapsedSeconds": 0,
+                        "cached": True,
+                        "sourceJobId": source_job_id,
+                    },
+                )
+                return job, False
 
     quota = ai_daily_quota_for(getattr(user, "role", None))
     ok, used, limit = quota.consume(user_id)
@@ -392,6 +510,10 @@ def submit_interview_job(
         quota_used=int(used),
         quota_limit=int(limit),
         quota_refunded=False,
+        input_hash=fingerprint.inputHash if fingerprint else None,
+        prompt_version=fingerprint.promptVersion if fingerprint else None,
+        result_version=fingerprint.resultVersion if fingerprint else None,
+        cache_hit=False,
     )
     db.add(job)
     try:
@@ -423,6 +545,9 @@ def submit_interview_job(
             "durationMinutes": payload.get("duration_minutes"),
             "quotaUsed": int(used),
             "quotaLimit": int(limit),
+            "promptVersion": fingerprint.promptVersion if fingerprint else None,
+            "resultVersion": fingerprint.resultVersion if fingerprint else None,
+            "inputHash": fingerprint.inputHash[:16] if fingerprint else None,
         },
     )
 
@@ -510,6 +635,128 @@ def _set_job_fields(job_id: str, **fields: Any) -> int:
 # ── worker 执行入口 ─────────────────────────────────────────────
 
 
+def _archive_result_safe(
+    *,
+    user_id: int,
+    job_id: str,
+    kind: str,
+    payload: dict[str, Any],
+    result: dict[str, Any],
+) -> None:
+    """自动归档；失败只记警告，不影响任务完成态与缓存写入。"""
+    try:
+        adb = SessionLocal()
+        try:
+            archive_from_job_result(
+                adb,
+                user_id=user_id,
+                job_id=job_id,
+                kind=kind,
+                payload=payload,
+                result=result,
+            )
+        finally:
+            adb.close()
+    except Exception:  # noqa: BLE001
+        logger.warning("自动归档面试资料失败 job=%s kind=%s", job_id, kind, exc_info=True)
+
+
+def _finish_job_from_cache(
+    *,
+    job_id: str,
+    user_id: int,
+    kind: str,
+    payload: dict[str, Any],
+    attempts: int,
+    fingerprint: Any,
+    cached_result: dict[str, Any],
+    source_job_id: str | None,
+    attempt_started: float,
+) -> None:
+    """worker 阶段命中缓存：归档、落 done、退额度、写日志，全程不调模型。"""
+    _archive_result_safe(
+        user_id=user_id,
+        job_id=job_id,
+        kind=kind,
+        payload=payload,
+        result=cached_result,
+    )
+    now = datetime.now()
+    refund_user_id: int | None = None
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(InterviewPlanJob)
+            .filter(InterviewPlanJob.id == job_id)
+            .with_for_update()
+            .first()
+        )
+        if row is not None:
+            row.status = "done"
+            row.stage = STAGE_DONE
+            row.result = cached_result
+            row.error = None
+            row.progress_text = None
+            row.finished_at = now
+            row.updated_at = now
+            row.cache_hit = True
+            row.reused_from_job_id = source_job_id
+            row.input_hash = fingerprint.inputHash
+            row.prompt_version = fingerprint.promptVersion
+            row.result_version = fingerprint.resultVersion
+            if row.quota_used and not row.quota_refunded:
+                row.quota_refunded = True
+                refund_user_id = int(row.user_id)
+            db.commit()
+    finally:
+        db.close()
+    if refund_user_id is not None:
+        refund_ai_daily_quota(refund_user_id)
+
+    elapsed = round(time.monotonic() - attempt_started, 1)
+    questions = cached_result.get("questions")
+    question_count = len(questions) if isinstance(questions, list) else 0
+    _append_job_log(
+        job_id,
+        user_id,
+        "info",
+        "cache_hit",
+        f"命中出题缓存，复用任务 {source_job_id or '（历史结果）'} 的结果，跳过联网检索与模型生成",
+        {
+            "kind": kind,
+            "attempt": attempts,
+            "sourceJobId": source_job_id,
+            "promptVersion": fingerprint.promptVersion,
+            "resultVersion": fingerprint.resultVersion,
+            "inputHash": fingerprint.inputHash[:16],
+            "quotaRefunded": refund_user_id is not None,
+        },
+    )
+    _append_job_log(
+        job_id,
+        user_id,
+        "info",
+        "done",
+        _cache_done_message(kind, cached_result),
+        {
+            "kind": kind,
+            "attempt": attempts,
+            "elapsedSeconds": 0,
+            "questionCount": question_count,
+            "cached": True,
+            "sourceJobId": source_job_id,
+            "quotaRefunded": refund_user_id is not None,
+        },
+    )
+    logger.info(
+        "面试任务命中出题缓存 job=%s kind=%s source=%s elapsed=%.1fs",
+        job_id,
+        kind,
+        source_job_id or "-",
+        elapsed,
+    )
+
+
 def run_interview_plan_job(job_id: str) -> None:
     """RQ 调用的入口：原子抢单 → 调生成服务 → 写结果/重试/失败退配额。"""
     from app.core.observability import bind_request_id
@@ -551,6 +798,7 @@ def run_interview_plan_job(job_id: str) -> None:
         user_id = int(job.user_id)
         payload = dict(job.payload or {})
         attempts = int(job.attempts or 0)
+        runtime_snapshot = interview_generation_cache.load_runtime_settings_snapshot(db)
     finally:
         db.close()
 
@@ -564,6 +812,34 @@ def run_interview_plan_job(job_id: str) -> None:
         f"（{INTERVIEW_JOB_KIND_LABELS.get(kind, kind)}）",
         {"kind": kind, "attempt": attempts, "maxAttempts": INTERVIEW_JOB_MAX_ATTEMPTS},
     )
+
+    fingerprint = _safe_generation_fingerprint(
+        kind, payload, user_id, runtime=runtime_snapshot
+    )
+    if fingerprint is not None and interview_generation_cache.cache_enabled():
+        try:
+            hit, cached_result, source_job_id = interview_generation_cache.lookup(
+                kind,
+                fingerprint,
+                job_id=job_id,
+                user_id=user_id,
+            )
+        except Exception:  # noqa: BLE001 —— 缓存故障按 miss 处理
+            hit, cached_result, source_job_id = False, None, None
+            logger.warning("读取出题缓存失败 job=%s", job_id, exc_info=True)
+        if hit and cached_result:
+            _finish_job_from_cache(
+                job_id=job_id,
+                user_id=user_id,
+                kind=kind,
+                payload=payload,
+                attempts=attempts,
+                fingerprint=fingerprint,
+                cached_result=cached_result,
+                source_job_id=source_job_id,
+                attempt_started=attempt_started,
+            )
+            return
 
     stream_parts: list[str] = []
     stream_chars = 0
@@ -653,32 +929,43 @@ def run_interview_plan_job(job_id: str) -> None:
     elapsed = round(time.monotonic() - attempt_started, 1)
     result_dict = result if isinstance(result, dict) else {}
     # 先生成资料档案再落 done：前端轮询到 done 后刷新档案列表时一定查得到
-    # 归档失败只记日志，不影响任务完成态
-    try:
-        adb = SessionLocal()
+    _archive_result_safe(
+        user_id=user_id,
+        job_id=job_id,
+        kind=kind,
+        payload=payload,
+        result=result_dict,
+    )
+    done_fields: dict[str, Any] = {
+        "status": "done",
+        "stage": STAGE_DONE,
+        "result": result,
+        "error": None,
+        "progress_text": None,
+        "finished_at": now,
+        "updated_at": now,
+        "cache_hit": False,
+        "reused_from_job_id": None,
+    }
+    if fingerprint is not None:
+        done_fields.update(
+            {
+                "input_hash": fingerprint.inputHash,
+                "prompt_version": fingerprint.promptVersion,
+                "result_version": fingerprint.resultVersion,
+            }
+        )
+    _set_job_fields(job_id, **done_fields)
+    if fingerprint is not None and result_dict:
         try:
-            archive_from_job_result(
-                adb,
-                user_id=user_id,
+            interview_generation_cache.store(
+                kind,
+                fingerprint,
                 job_id=job_id,
-                kind=kind,
-                payload=payload,
                 result=result_dict,
             )
-        finally:
-            adb.close()
-    except Exception:  # noqa: BLE001
-        logger.warning("自动归档面试资料失败 job=%s kind=%s", job_id, kind, exc_info=True)
-    _set_job_fields(
-        job_id,
-        status="done",
-        stage=STAGE_DONE,
-        result=result,
-        error=None,
-        progress_text=None,
-        finished_at=now,
-        updated_at=now,
-    )
+        except Exception:  # noqa: BLE001 —— 缓存写入失败不影响已完成任务
+            logger.warning("写入出题缓存失败 job=%s kind=%s", job_id, kind, exc_info=True)
     questions = result_dict.get("questions")
     question_count = len(questions) if isinstance(questions, list) else 0
     title = str(result_dict.get("title") or INTERVIEW_JOB_KIND_LABELS.get(kind, "任务"))
@@ -698,6 +985,9 @@ def run_interview_plan_job(job_id: str) -> None:
             "attempt": attempts,
             "elapsedSeconds": elapsed,
             "questionCount": question_count,
+            "cached": False,
+            "promptVersion": fingerprint.promptVersion if fingerprint else None,
+            "resultVersion": fingerprint.resultVersion if fingerprint else None,
         },
     )
     logger.info("面试任务完成 job=%s kind=%s attempts=%s", job_id, kind, attempts)

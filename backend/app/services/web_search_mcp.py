@@ -9,27 +9,26 @@
 约束：
 - API Key 只从环境变量读，绝不写日志、绝不下发前端。
 - 搜索失败返回结构化错误，不抛出到路由层，由调用方决定降级并在结果里明示。
-- 同 query + count 做短暂内存缓存，避免反复点按钮烧供应商额度。
+- 同 query + count 走统一对象缓存（L1 + Redis），跨进程共享，避免反复点按钮烧供应商额度。
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
+from app.core.versions import OBJECT_CACHE_SCHEMA_VERSION
 from app.database import settings
+from app.services import cache_store
 
 logger = logging.getLogger(__name__)
 
 _PROVIDER_LABEL = "阿里云百炼 WebSearch MCP"
-_CACHE: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}
-_CACHE_LOCK = threading.Lock()
 
 _PROTOCOL_VERSION = "2024-11-05"
 
@@ -214,16 +213,25 @@ def search_web(query: str, count: int | None = None) -> dict[str, Any]:
 
     wanted = count or settings.bailian_mcp_search_count or 5
     wanted = max(1, min(10, int(wanted)))
-    cache_key = (normalized, wanted)
-    now = time.monotonic()
     ttl = max(0, int(settings.bailian_mcp_search_cache_ttl or 0))
-    with _CACHE_LOCK:
-        cached = _CACHE.get(cache_key)
-        if cached and cached[0] > now:
+    cache_key = cache_store.cache_key(
+        "web_search",
+        {
+            "query": normalized,
+            "count": wanted,
+            "url": str(settings.bailian_mcp_search_url or ""),
+            "tool": str(settings.bailian_mcp_search_tool or ""),
+        },
+        version=OBJECT_CACHE_SCHEMA_VERSION,
+    )
+    if ttl > 0:
+        hit, cached = cache_store.lookup(cache_key)
+        if hit and isinstance(cached, list) and cached:
+            logger.debug("web_search_mcp cache hit query_len=%d", len(normalized))
             return {
                 "ok": True,
                 "query": normalized,
-                "sources": [dict(item) for item in cached[1]],
+                "sources": [dict(item) for item in cached if isinstance(item, dict)],
                 "provider": _PROVIDER_LABEL,
                 "latencyMs": 0,
                 "fromCache": True,
@@ -254,8 +262,7 @@ def search_web(query: str, count: int | None = None) -> dict[str, Any]:
 
     elapsed = int((time.perf_counter() - started) * 1000)
     if sources and ttl > 0:
-        with _CACHE_LOCK:
-            _CACHE[cache_key] = (now + ttl, [dict(item) for item in sources])
+        cache_store.put(cache_key, sources, ttl)
     logger.info(
         "web_search_mcp ok query_len=%d results=%d duration_ms=%d",
         len(normalized),

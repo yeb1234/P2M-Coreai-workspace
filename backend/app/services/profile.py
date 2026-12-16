@@ -11,66 +11,35 @@ watch_history 只有「当前进度」一个快照，算不出真实观看时长
 
 from __future__ import annotations
 
-import json
 import logging
-import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from sqlalchemy import distinct, func, text
 from sqlalchemy.orm import Session
 
-from app.database import settings
+from app.core.versions import OBJECT_CACHE_SCHEMA_VERSION
 from app.models import Note, ScheduleItem, User, UserProfile, Video, WatchEvent, WatchHistory
+from app.services import cache_store
 
 logger = logging.getLogger(__name__)
 
 PROFILE_CACHE_TTL_SECONDS = 300
-_PROFILE_CACHE_PREFIX = "profile:v1:"
-_PROFILE_REDIS = None
-_PROFILE_REDIS_LOCK = threading.Lock()
-
-
-def _cache_client():
-    """懒加载 Redis；连不上就返回 None，画像读取不因缓存故障失败。"""
-    global _PROFILE_REDIS
-    if _PROFILE_REDIS is not None:
-        return _PROFILE_REDIS
-    with _PROFILE_REDIS_LOCK:
-        if _PROFILE_REDIS is not None:
-            return _PROFILE_REDIS
-        try:
-            import redis
-
-            _PROFILE_REDIS = redis.Redis.from_url(
-                settings.redis_url,
-                decode_responses=True,
-                socket_connect_timeout=0.2,
-                socket_timeout=0.2,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("画像缓存 Redis 不可用: %s", exc)
-            return None
-    return _PROFILE_REDIS
 
 
 def _profile_cache_key(user_id: int) -> str:
-    from app.services.redis_keys import p2_key
-
-    return p2_key(f"{_PROFILE_CACHE_PREFIX}{user_id}")
+    return cache_store.cache_key(
+        "profile",
+        {"userId": int(user_id)},
+        version=OBJECT_CACHE_SCHEMA_VERSION,
+    )
 
 
 def invalidate_profile_cache(user_id: int | None) -> None:
     """删除画像缓存。观看事件、进度写入或手动重算时调用。"""
     if user_id is None:
         return
-    client = _cache_client()
-    if client is None:
-        return
-    try:
-        client.delete(_profile_cache_key(user_id))
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("画像缓存失效失败 user=%s: %s", user_id, exc)
+    cache_store.forget(_profile_cache_key(user_id))
 
 
 VALID_EVENT_TYPES = {"play", "pause", "seek", "rate", "heartbeat", "ended", "close"}
@@ -346,26 +315,13 @@ def get_profile_data(db: Session, user_id: int | None = None) -> dict:
     """
     resolved_id = resolve_user_id(db, user_id)
     key = _profile_cache_key(resolved_id)
-    client = _cache_client()
-    if client is not None:
-        try:
-            cached = client.get(key)
-            if cached:
-                return json.loads(cached)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("画像缓存读取失败 user=%s: %s", resolved_id, exc)
+    hit, cached = cache_store.lookup(key)
+    if hit and isinstance(cached, dict):
+        return cached
 
     profile = recompute_profile(db, resolved_id)
     data = profile_to_dict(profile)
-    if client is not None:
-        try:
-            client.setex(
-                key,
-                PROFILE_CACHE_TTL_SECONDS,
-                json.dumps(data, ensure_ascii=False),
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("画像缓存写入失败 user=%s: %s", resolved_id, exc)
+    cache_store.put(key, data, PROFILE_CACHE_TTL_SECONDS)
     return data
 
 

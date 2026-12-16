@@ -17,7 +17,9 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.event_log import record_event
 from app.models import InterviewArchive
+from app.services.api_cache import bump_api_cache
 
 INTERVIEW_ARCHIVE_KINDS = ("jd", "bank", "resume")
 INTERVIEW_ARCHIVE_KIND_LABELS = {
@@ -264,6 +266,23 @@ def create_archive(
             return existing, True
         raise
     db.refresh(row)
+    bump_api_cache("interview_archives", user_id=safe_user_id)
+    record_event(
+        category="interview_archive",
+        event="archive.created",
+        message=f"新建{INTERVIEW_ARCHIVE_KIND_LABELS.get(kind, kind)}：{row.title}",
+        user_id=safe_user_id,
+        entity_type="interview_archive",
+        entity_id=row.id,
+        detail={
+            "kind": kind,
+            "title": row.title,
+            "sourceJobId": safe_source,
+            "contentHash": digest[:16],
+            "deduped": False,
+        },
+        db=db,
+    )
     return row, False
 
 
@@ -347,5 +366,18 @@ def delete_archive_for_user(db: Session, user_id: int, archive_id: str) -> None:
     row = get_archive_for_user(db, user_id, archive_id)
     if row is None:
         raise InterviewArchiveNotFoundError("档案不存在或无权操作")
+    safe_user_id = int(user_id)
+    snapshot = {"id": row.id, "kind": row.kind, "title": row.title or ""}
     db.delete(row)
     db.commit()
+    bump_api_cache("interview_archives", user_id=safe_user_id)
+    record_event(
+        category="interview_archive",
+        event="archive.deleted",
+        message=f"删除{INTERVIEW_ARCHIVE_KIND_LABELS.get(snapshot['kind'], snapshot['kind'])}：{snapshot['title']}",
+        user_id=safe_user_id,
+        entity_type="interview_archive",
+        entity_id=snapshot["id"],
+        detail={"kind": snapshot["kind"], "title": snapshot["title"]},
+        db=db,
+    )

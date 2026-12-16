@@ -66,6 +66,11 @@ export interface InterviewPlanJob<TResult = InterviewPlan | GeneratedInterviewJD
   payload?: InterviewPlanJobPayload;
   /** 仅提交接口返回：命中了同用户同类型的活跃任务，没有重复扣额度。 */
   deduped?: boolean;
+  /** 命中出题结果缓存：直接复用上次结果，未调用模型、未扣 AI 额度。 */
+  cacheHit?: boolean;
+  reusedFromJobId?: string | null;
+  promptVersion?: string | null;
+  resultVersion?: string | null;
 }
 
 /** 历史列表项：不包含完整结果、JD 与简历正文，列表更轻。 */

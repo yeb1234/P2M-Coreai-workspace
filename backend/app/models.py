@@ -33,7 +33,7 @@ class Category(Base):
         UniqueConstraint("name", "parent_id", name="uix_category_name_parent"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     name = Column(String, index=True, nullable=False)
     path = Column(String, unique=True, nullable=False)
     sort_order = Column(Integer, default=0)
@@ -101,7 +101,7 @@ class Video(Base):
 class WatchHistory(Base):
     __tablename__ = "watch_history"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     # 多用户隔离键。历史数据迁移时统一归给系统 owner
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     video_id = Column(Integer, ForeignKey("videos.id"), nullable=False)
@@ -138,7 +138,7 @@ class UserVideoFavorite(Base):
 class AiJob(Base):
     __tablename__ = "ai_jobs"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     video_id = Column(Integer, ForeignKey("videos.id"), nullable=False)
     status = Column(String, default="queued")
     stage = Column(String, default="queued")
@@ -179,7 +179,7 @@ class AiJob(Base):
 class AppSetting(Base):
     __tablename__ = "app_settings"
 
-    key = Column(String, primary_key=True, index=True)
+    key = Column(String, primary_key=True)
     value = Column(Text, nullable=False)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -204,7 +204,7 @@ class Note(Base):
 
     __tablename__ = "notes"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     video_id = Column(Integer, ForeignKey("videos.id"), nullable=True)
     # private 笔记的归属；shared 笔记为 NULL（属于所有人）
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
@@ -244,7 +244,7 @@ class SubtitleSegment(Base):
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     title = Column(String, nullable=False, default="新对话")
     scope = Column(String, nullable=False, default="global")
     video_id = Column(Integer, ForeignKey("videos.id"), nullable=True)
@@ -260,7 +260,7 @@ class ChatSession(Base):
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     session_id = Column(String, ForeignKey("chat_sessions.id"), nullable=False, index=True)
     role = Column(String, nullable=False)
     content = Column(Text, nullable=False)
@@ -276,7 +276,7 @@ class ChatMessage(Base):
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     username = Column(String, unique=True, index=True, nullable=False)
     password_hash = Column(String, nullable=False)
     display_name = Column(String, nullable=True)
@@ -298,7 +298,7 @@ class UserData(Base):
         Index("ix_user_data_user_store", "user_id", "store_key", unique=True),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     store_key = Column(String, nullable=False)
     value = Column(Text, nullable=False)
@@ -316,7 +316,7 @@ class ScheduleItem(Base):
         Index("ix_schedule_items_user_status", "user_id", "status"),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     type = Column(String, nullable=False)
     title = Column(String, nullable=False)
@@ -342,7 +342,7 @@ class CalendarEvent(Base):
         Index("ix_calendar_events_user_date", "user_id", "date"),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     title = Column(String, nullable=False)
     date = Column(String, nullable=False)
@@ -664,7 +664,7 @@ class InterviewAttempt(Base):
     )
 
     id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     question_id = Column(String, nullable=False, index=True)
     group_key = Column(String, nullable=True)
     question_title = Column(String, nullable=False)
@@ -679,7 +679,7 @@ class InterviewAttempt(Base):
     provider = Column(String, nullable=True)
     model = Column(String, nullable=True)
     latency_ms = Column(Integer, nullable=True)
-    created_at = Column(DateTime, default=datetime.now, index=True)
+    created_at = Column(DateTime, default=datetime.now)
 
 
 class InterviewCardState(Base):
@@ -692,7 +692,7 @@ class InterviewCardState(Base):
     )
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     question_id = Column(String, nullable=False, index=True)
     starred = Column(Boolean, nullable=False, default=False)
     mastered = Column(Boolean, nullable=False, default=False)
@@ -719,8 +719,8 @@ class InterviewQuestionReport(Base):
     )
 
     id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    question_id = Column(String, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    question_id = Column(String, nullable=False)
     question_title = Column(String, nullable=False, default="")
     # stem / answer / rubric / classification / typo / other
     reason = Column(String, nullable=False, index=True)
@@ -764,8 +764,7 @@ class InterviewPlanJob(Base):
     )
 
     id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    # plan（面试计划生成） / jd（AI 生成 JD）
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     kind = Column(String(16), nullable=False, default="plan")
     # queued / running / done / failed / cancelled
     status = Column(String(16), nullable=False, default="queued")
@@ -783,6 +782,12 @@ class InterviewPlanJob(Base):
     quota_refunded = Column(Boolean, nullable=False, default=False)
     # 最近一次投递到 RQ 的 job id，供运行期对账判断任务是否还活着
     rq_job_id = Column(String(120), nullable=True)
+    # 出题缓存与版本追踪：input_hash 由规范化输入 + 提示词/题库/模型路由版本计算
+    input_hash = Column(String(64), nullable=True)
+    prompt_version = Column(String(48), nullable=True)
+    result_version = Column(String(24), nullable=True)
+    cache_hit = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    reused_from_job_id = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=datetime.now, nullable=False)
     started_at = Column(DateTime, nullable=True)
     finished_at = Column(DateTime, nullable=True)
@@ -811,7 +816,7 @@ class InterviewPlanJobLog(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     # info / warning / error
     level = Column(String(16), nullable=False, default="info")
-    # submitted / enqueued / started / stage / first_output / retry / done / failed / recovered
+    # submitted / enqueued / started / stage / first_output / cache_hit / retry / done / failed / recovered
     event = Column(String(32), nullable=False)
     message = Column(Text, nullable=False, default="")
     detail = Column(JsonColumn, nullable=True)
@@ -833,7 +838,7 @@ class InterviewArchive(Base):
     )
 
     id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     # jd（岗位 JD） / bank（生成题库，即模拟面试计划） / resume（候选人简历）
     kind = Column(String(16), nullable=False, index=True)
     title = Column(String(200), nullable=False, default="")
@@ -935,7 +940,7 @@ class AssetRepository(Base):
     __tablename__ = "asset_repositories"
 
     id = Column(Integer, primary_key=True)
-    slug = Column(String(80), unique=True, nullable=False, index=True)
+    slug = Column(String(80), unique=True, nullable=False)
     name = Column(String(160), nullable=False)
     description = Column(Text, nullable=True)
     default_branch = Column(String(80), nullable=False, default="main")
@@ -1048,3 +1053,31 @@ class AssetPublication(Base):
     actor_id = Column(Integer, nullable=True)
     detail = Column(JsonColumn, nullable=True)
     created_at = Column(DateTime, default=datetime.now, index=True)
+
+
+class SystemEventLog(Base):
+    """跨领域操作日志：归档、面试安排、缓存清理等统一落这张表。
+
+    面试生成任务的过程日志仍保留在 `interview_plan_job_logs`（任务详情页实时读）；
+    这里记录跨模块的重要动作，便于管理员按 category/entity 追踪。写入失败不影响主流程。
+    """
+
+    __tablename__ = "system_event_logs"
+    __table_args__ = (
+        Index("ix_system_event_logs_category_created", "category", "created_at"),
+        Index("ix_system_event_logs_entity", "entity_type", "entity_id", "created_at"),
+        Index("ix_system_event_logs_user_created", "user_id", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    category = Column(String(32), nullable=False)
+    level = Column(String(16), nullable=False, default="info")
+    event = Column(String(64), nullable=False)
+    message = Column(Text, nullable=False, default="")
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    entity_type = Column(String(32), nullable=False, default="")
+    entity_id = Column(String(80), nullable=False, default="")
+    detail = Column(JsonColumn, nullable=True)
+    request_id = Column(String(64), nullable=False, default="")
+    schema_version = Column(String(16), nullable=False, default="v1")
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
