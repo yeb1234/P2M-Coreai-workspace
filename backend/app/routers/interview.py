@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -28,6 +28,11 @@ from app.services import interview_library
 from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
 from app.services.interview_plan import InterviewPlanError, generate_jd, generate_plan
+from app.services.resume_parser import (
+    MAX_RESUME_UPLOAD_BYTES,
+    ResumeParseError,
+    parse_resume_upload,
+)
 from app.services.interview_kb_compare import (
     KBCompareError,
     baseline_payload,
@@ -301,6 +306,23 @@ def evaluate(
         "state": _state_dict(state),
         "quota": {"used": used, "limit": limit},
     }
+
+
+@router.post("/resume/parse")
+async def parse_interview_resume(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    """把上传的简历（MD / TXT / DOCX / PDF）解析成可编辑文本，不落盘、不耗 AI 额度。"""
+    del user  # 只用于登录鉴权；文件内容不持久化
+    data = await file.read(MAX_RESUME_UPLOAD_BYTES + 1)
+    await file.close()
+    if len(data) > MAX_RESUME_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="简历文件超过 5MB，请压缩或精简后再上传")
+    try:
+        return parse_resume_upload(file.filename or "", data)
+    except ResumeParseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/plan/jd")

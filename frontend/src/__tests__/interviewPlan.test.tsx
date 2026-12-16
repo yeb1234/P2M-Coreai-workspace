@@ -121,12 +121,22 @@ describe('面试计划题数估算与后端保持一致', () => {
   });
 
   it('组件默认载入 60 分钟 / 9 题，切换时长后题数更新', () => {
-    render(<InterviewPlanTab />);
+    const { container } = render(<InterviewPlanTab />);
     expect(screen.getByText('AI MOCK INTERVIEW PLANNER')).toBeTruthy();
     expect(screen.getByText('预计题数')).toBeTruthy();
     expect(screen.getAllByText('9').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: '90 分钟' }));
     expect(screen.getAllByText('14').length).toBeGreaterThan(0);
+
+    // 简历区应同时提供文件上传与恢复默认模板，上传入口接受 MD / Word / PDF。
+    expect(screen.getByRole('button', { name: /上传简历文件/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /恢复默认简历模板/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /载入我的简历/ })).toBeNull();
+    const fileInput = container.querySelector('input[type="file"]');
+    expect(fileInput).toBeTruthy();
+    expect(fileInput?.getAttribute('accept')).toContain('.md');
+    expect(fileInput?.getAttribute('accept')).toContain('.docx');
+    expect(fileInput?.getAttribute('accept')).toContain('.pdf');
   });
 });
 

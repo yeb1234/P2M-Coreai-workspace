@@ -18,6 +18,7 @@ import {
   Search,
   Sparkles,
   Target,
+  Upload,
   Wallet,
   X,
 } from 'lucide-react';
@@ -33,7 +34,7 @@ import {
   DEFAULT_PLAN_ROLE,
   DEFAULT_PLAN_SALARY,
 } from '../../data/interview/planDefaults';
-import { generateInterviewJD, generateInterviewPlan } from '../../lib/interviewApi';
+import { generateInterviewJD, generateInterviewPlan, parseResumeFile } from '../../lib/interviewApi';
 import {
   DEFAULT_PLAN_STYLES,
   PLAN_STYLE_OPTIONS,
@@ -49,6 +50,8 @@ import './InterviewPlanTab.css';
 
 const STORAGE_KEY = 'p2.interview.plan.v1';
 const DURATION_OPTIONS = [30, 45, 60, 90, 120];
+const RESUME_ACCEPT = '.md,.markdown,.txt,.docx,.pdf';
+const RESUME_MAX_BYTES = 5 * 1024 * 1024;
 
 interface SavedPlanState {
   company: string;
@@ -141,6 +144,8 @@ export const InterviewPlanTab: React.FC = () => {
 
   const [generatingJd, setGeneratingJd] = useState(false);
   const [generatingPlan, setGeneratingPlan] = useState(false);
+  const [parsingResume, setParsingResume] = useState(false);
+  const resumeFileRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loadingStep, setLoadingStep] = useState(0);
@@ -236,7 +241,7 @@ export const InterviewPlanTab: React.FC = () => {
       return;
     }
     if (resume.trim().length < 20) {
-      setError('简历太短：请填写你的简历，或点「载入我的简历」。');
+      setError('简历太短：请粘贴、上传简历文件，或点「恢复默认简历模板」。');
       return;
     }
     setError('');
@@ -301,8 +306,41 @@ export const InterviewPlanTab: React.FC = () => {
 
   const handleLoadResume = () => {
     setResume(DEFAULT_CANDIDATE_RESUME);
-    setNotice('已载入默认简历样例，可直接编辑。');
+    setNotice('已恢复默认简历模板，可直接编辑或再上传自己的文件。');
     setError('');
+  };
+
+  const handleResumeFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // 清空 input 的值，保证同一个文件修改后还能再次上传。
+    event.target.value = '';
+    if (!file) return;
+    const lowerName = file.name.toLowerCase();
+    if (!['.md', '.markdown', '.txt', '.docx', '.pdf'].some((ext) => lowerName.endsWith(ext))) {
+      setError('只支持 .md、.txt、.docx、.pdf 文件；旧版 .doc 请另存为 .docx 或 PDF 后再上传。');
+      setNotice('');
+      return;
+    }
+    if (file.size > RESUME_MAX_BYTES) {
+      setError('简历文件超过 5MB，请压缩或精简后再上传。');
+      setNotice('');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setParsingResume(true);
+    try {
+      const result = await parseResumeFile(file);
+      setResume(result.text);
+      const truncated = result.truncated
+        ? `；原文件 ${result.originalChars} 字，超出 12000 字的部分已截断`
+        : '';
+      setNotice(`已从「${result.fileName}」解析简历（${result.chars} 字${truncated}），可直接在下方修改。`);
+    } catch (err) {
+      setError(errText(err, '简历文件解析失败，请换一个文件或直接粘贴简历文字。'));
+    } finally {
+      setParsingResume(false);
+    }
   };
 
   const loadingSteps = generatingPlan
@@ -441,16 +479,33 @@ export const InterviewPlanTab: React.FC = () => {
           <div className="ip-block-head">
             <div>
               <h3><ListChecks size={15} /> 我的简历</h3>
-              <p>越具体，项目追问越贴近你的真实实现；简历里没证据的点会被列为风险。</p>
+              <p>支持上传 .md / .txt / .docx / .pdf；越具体，项目追问越贴近你的真实实现，简历里没证据的点会被列为风险。</p>
             </div>
             <div className="ip-inline-actions">
+              <input
+                ref={resumeFileRef}
+                type="file"
+                className="ip-file-input"
+                accept={RESUME_ACCEPT}
+                onChange={(event) => { void handleResumeFileChange(event); }}
+                aria-label="上传简历文件"
+              />
+              <button
+                type="button"
+                className="ip-btn ip-btn-ghost"
+                onClick={() => resumeFileRef.current?.click()}
+                disabled={generatingPlan || generatingJd || parsingResume}
+              >
+                {parsingResume ? <RefreshCw size={14} className="ip-spin" /> : <Upload size={14} />}
+                {parsingResume ? '正在解析简历…' : '上传简历文件'}
+              </button>
               <button
                 type="button"
                 className="ip-btn ip-btn-ghost"
                 onClick={handleLoadResume}
-                disabled={generatingPlan || generatingJd}
+                disabled={generatingPlan || generatingJd || parsingResume}
               >
-                <ClipboardList size={14} /> 载入我的简历
+                <ClipboardList size={14} /> 恢复默认简历模板
               </button>
             </div>
           </div>
@@ -546,7 +601,7 @@ export const InterviewPlanTab: React.FC = () => {
             type="button"
             className="ip-btn ip-btn-primary ip-btn-xl"
             onClick={() => { void handleGeneratePlan(); }}
-            disabled={generatingPlan || generatingJd}
+            disabled={generatingPlan || generatingJd || parsingResume}
           >
             {generatingPlan ? <RefreshCw size={15} className="ip-spin" /> : <Sparkles size={15} />}
             {generatingPlan ? '正在生成面试计划…' : `生成模拟面试计划（约 ${estimatedCount} 题）`}

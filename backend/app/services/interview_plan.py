@@ -460,7 +460,31 @@ def normalize_plan(
     }
 
 
+def _salary_guidance(salary: str) -> str:
+    """按用户填写的薪资动态约束 JD 的岗位级别，避免写死成示例的 10–20K。"""
+    cleaned = _clean_str(salary, 40)
+    if not cleaned:
+        return "用户未填写明确薪资：按常见 1–3 年中初级 AI Agent 应用开发岗位撰写，不要无依据拔高成 50K 架构师。"
+    numbers = [float(value) for value in re.findall(r"\d+(?:\.\d+)?", cleaned)]
+    upper = max(numbers) if numbers else 0.0
+    if upper <= 0:
+        level = "按用户填写的薪资口径校准级别"
+    elif upper <= 15:
+        level = "初级到中初级（重基础与可培养性）"
+    elif upper <= 30:
+        level = "中高级（能独立负责模块，重工程落地、排障与一定设计取舍）"
+    elif upper <= 50:
+        level = "高级/资深（重架构取舍、稳定性治理与跨团队推进）"
+    else:
+        level = "专家/负责人（重体系设计、业务影响与技术决策）"
+    return (
+        f"必须严格采用用户填写的薪资范围「{cleaned}」：标题和薪资概览都写这个范围，"
+        f"不得改写成其他薪资区间；岗位级别按该薪资校准为{level}，职责与要求深度必须匹配。"
+    )
+
+
 def _jd_prompt(company: str, role: str, salary: str, extra: str, sources_block: str) -> str:
+    salary_note = _salary_guidance(salary)
     return f"""你是一名务实的招聘技术负责人。先看联网搜索 MCP 检索到的岗位资料，再为下面的招聘需求写一份中文 JD。
 
 目标岗位：{role}
@@ -475,7 +499,8 @@ def _jd_prompt(company: str, role: str, salary: str, extra: str, sources_block: 
 要求：
 - 结合检索到的岗位资料，提炼真实、常见的职责与技能要求；不要照抄广告词，不要编造公司福利或融资信息。
 - JD 用 Markdown，包含：标题、薪资/地点/经验概览、岗位职责（5–7 条）、任职要求（5–7 条）、加分项（3–4 条）。
-- 内容具体到技术关键词（如 Agent 工具调用、RAG、MCP、评测、工程化、Python 等），适合 10–20K 级别初中级岗位，不要写成 50K 架构师。
+- 内容具体到技术关键词（如 Agent 工具调用、RAG、MCP、评测、工程化、Python 等），不要空泛。
+- {salary_note}
 - 只输出 JSON：{{"jd": "完整 Markdown JD 文本"}}，不要代码围栏和解释。"""
 
 

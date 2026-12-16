@@ -134,8 +134,9 @@ export async function apiFetch<T>(path: string, init?: ApiFetchInit): Promise<T>
       else signal.addEventListener('abort', () => controller.abort(), { once: true });
     }
 
+    const isFormData = typeof FormData !== 'undefined' && fetchInit.body instanceof FormData;
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(initHeaders as Record<string, string> | undefined),
     };
 

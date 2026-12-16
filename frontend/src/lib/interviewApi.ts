@@ -18,7 +18,19 @@ import type {
   KbCompareResult,
   KnowledgeArticle,
   KnowledgeSummary,
+  ParsedResumeUpload,
 } from '../data/interview/types';
+
+/** 上传简历文件（MD / TXT / DOCX / PDF），后端解析成可编辑文本。 */
+export async function parseResumeFile(file: File): Promise<ParsedResumeUpload> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return apiFetch<ParsedResumeUpload>('/api/interview/resume/parse', {
+    method: 'POST',
+    body: form,
+    timeoutMs: 60000,
+  });
+}
 
 /** 生成 JD：后端先走百炼 WebSearch MCP，再交给当前 LLM。 */
 export async function generateInterviewJD(input: {

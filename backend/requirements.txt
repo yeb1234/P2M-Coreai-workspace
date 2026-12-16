@@ -41,3 +41,5 @@ requests==2.32.3
 PyJWT==2.9.0
 # 7.0 运行时配置从 configs/*.yaml 读取
 PyYAML==6.0.3
+# 简历上传解析 PDF 文字层（不依赖外部 poppler）
+pymupdf==1.26.7

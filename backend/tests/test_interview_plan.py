@@ -263,3 +263,24 @@ def test_web_search_tool_is_registered_in_mcp_by_default():
 
     names = {tool.name for tool in MCP_TOOLS}
     assert "web_search" in names
+
+
+def test_jd_prompt_uses_user_salary_and_does_not_hardcode_example_band():
+    prompt = plan._jd_prompt(
+        company="某 AI 应用公司（深圳）",
+        role="AI Agent 开发工程师",
+        salary="20-30K",
+        extra="",
+        sources_block="（无）",
+    )
+    assert "20-30K" in prompt
+    assert "10–20K" not in prompt
+    assert "10-20K" not in prompt
+    assert "中高级" in prompt
+
+
+def test_jd_prompt_empty_salary_uses_generic_guidance():
+    prompt = plan._jd_prompt("某公司", "Agent 开发", "", "", "（无）")
+    assert "面议" in prompt
+    assert "10–20K" not in prompt
+    assert "未填写明确薪资" in prompt

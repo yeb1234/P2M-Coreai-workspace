@@ -246,6 +246,16 @@ export interface BookIndexItem {
   file: string;
 }
 
+/** 上传简历文件后由后端解析出的可编辑文本。 */
+export interface ParsedResumeUpload {
+  fileName: string;
+  format: 'markdown' | 'text' | 'docx' | 'pdf';
+  text: string;
+  chars: number;
+  originalChars: number;
+  truncated: boolean;
+}
+
 export interface KnowledgeSource {
   title: string;
   url: string;
