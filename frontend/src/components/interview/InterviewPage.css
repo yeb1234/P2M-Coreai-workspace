@@ -656,6 +656,10 @@
   color: var(--iv-danger);
   background: color-mix(in srgb, var(--iv-danger) 12%, var(--bg-card));
 }
+.iv-source-AI生成 {
+  color: color-mix(in srgb, #7c3aed 72%, var(--text-primary));
+  background: color-mix(in srgb, #7c3aed 12%, var(--bg-card));
+}
 .iv-q-type, .iv-q-difficulty {
   color: var(--text-muted);
   font-size: 9px;

@@ -443,6 +443,34 @@ export async function fetchInterviewQuestionDetail(questionId: string): Promise<
   return apiFetch<InterviewQuestion>(`/api/interview/questions/${encodeURIComponent(questionId)}`);
 }
 
+export interface AddInterviewQuestionInput {
+  question: string;
+  title?: string;
+  type?: string;
+  difficulty?: string;
+  referenceAnswer?: string;
+  answerOutline?: string[];
+  assess?: string[];
+  followUps?: string[];
+  tags?: string[];
+  why?: string;
+  company?: string;
+  role?: string;
+  planTitle?: string;
+  sourceJobId?: string;
+}
+
+/** 把模拟面试计划里的生成题加入当前用户的题库新题区；同一题干会幂等返回已有题。 */
+export async function addInterviewQuestion(input: AddInterviewQuestionInput): Promise<{
+  created: boolean;
+  item: InterviewQuestion;
+}> {
+  return apiFetch<{ created: boolean; item: InterviewQuestion }>('/api/interview/questions', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 export async function fetchRandomInterviewQuestion(input?: {
   track?: string;
   project?: string;

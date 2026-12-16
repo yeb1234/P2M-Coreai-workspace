@@ -1,4 +1,4 @@
-export type InterviewGroupKey = 'agent' | 'llm' | 'backend' | 'delivery' | 'bonus';
+export type InterviewGroupKey = 'custom' | 'agent' | 'llm' | 'backend' | 'delivery' | 'bonus';
 
 export type InterviewQuestionType =
   | 'concept'
@@ -12,7 +12,7 @@ export type InterviewQuestionType =
   | 'project'
   | 'behavioral';
 
-export type InterviewSource = '书B' | '书C' | '书D' | '补充' | '项目' | '个人项目';
+export type InterviewSource = '书B' | '书C' | '书D' | '补充' | '项目' | '个人项目' | 'AI生成';
 
 /** 三大入口：常规题 / 我的项目追问 / 手撕代码。 */
 export type InterviewTrack = 'general' | 'project' | 'handwrite';
@@ -44,6 +44,10 @@ export interface InterviewQuestion {
   rubric: string[];
   tags: string[];
   bookTitle?: string | null;
+  /** 用户从模拟面试计划加入题库的新题，zone='new'；静态题库没有该字段。 */
+  zone?: 'new' | 'main';
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 /** 列表/搜索用的轻量题目：不含参考答案、rubric 和追问。 */

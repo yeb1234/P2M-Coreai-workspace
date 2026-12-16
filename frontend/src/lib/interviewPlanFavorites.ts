@@ -73,3 +73,66 @@ export function writePlanQuestionFavorites(map: PlanQuestionFavoriteMap): void {
     /* 隐私模式或配额失败时仅本次会话生效，不阻塞页面 */
   }
 }
+
+/** 记录生成题是否已点过「加入题库」，刷新/切换历史后按钮仍显示「已在题库」。 */
+export const PLAN_QUESTION_BANK_ADDS_KEY = 'p2.interview.plan.bankAdds.v1';
+
+export interface PlanQuestionBankAdd {
+  questionId: string;
+  preview: string;
+  addedAt: string;
+  company?: string;
+  role?: string;
+}
+
+export type PlanQuestionBankAddMap = Record<string, PlanQuestionBankAdd>;
+
+function isBankAddRecord(value: unknown): value is PlanQuestionBankAdd {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Partial<PlanQuestionBankAdd>;
+  return (
+    typeof record.questionId === 'string' &&
+    record.questionId.length > 0 &&
+    typeof record.addedAt === 'string' &&
+    typeof record.preview === 'string'
+  );
+}
+
+export function readPlanQuestionBankAdds(): PlanQuestionBankAddMap {
+  try {
+    const raw = userScopedStorage.getItem(PLAN_QUESTION_BANK_ADDS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: PlanQuestionBankAddMap = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!key || !isBankAddRecord(value)) continue;
+      result[key] = {
+        questionId: value.questionId,
+        preview: value.preview,
+        addedAt: value.addedAt,
+        ...(value.company ? { company: value.company } : {}),
+        ...(value.role ? { role: value.role } : {}),
+      };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function writePlanQuestionBankAdds(map: PlanQuestionBankAddMap): void {
+  try {
+    const entries = Object.entries(map);
+    if (entries.length > 500) {
+      entries.sort((a, b) => b[1].addedAt.localeCompare(a[1].addedAt));
+      const trimmed: PlanQuestionBankAddMap = {};
+      for (const [key, value] of entries.slice(0, 500)) trimmed[key] = value;
+      userScopedStorage.setItem(PLAN_QUESTION_BANK_ADDS_KEY, JSON.stringify(trimmed));
+      return;
+    }
+    userScopedStorage.setItem(PLAN_QUESTION_BANK_ADDS_KEY, JSON.stringify(map));
+  } catch {
+    /* 隐私模式或配额失败时仅本次会话生效，不阻塞页面 */
+  }
+}

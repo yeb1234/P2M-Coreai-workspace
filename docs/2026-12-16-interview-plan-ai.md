@@ -486,3 +486,32 @@
 - 单测：`tests/test_interview_plan.py` 25 passed（新增外部动态预算、JSON 噪声修复、20 题两段合并、截断错误信息）；相关 5 文件 52 passed。
 - 真实外部模型复现（同一份失败任务输入，20 题）：单次 12000 预算返回 20 题、`finish_reason=stop`；分段方案约 24.2s 返回合并 20 题，`normalize_plan` 后题数 20、timeline 合计 120 分钟。
 - 已重建并重启 `backend / worker / interview-worker`。
+
+## 二十二、2026-12-17 补记：生成题加入题库（个人新题收藏）
+
+背景：此前生成模拟面试计划成功后，`archive_from_job_result()` 只会自动写一份 `interview_archives(kind='bank')` 资料档案，并不会进入真正的题库；真正题库仍是只读静态 JSON（428 题）。本轮落地「生成题加入题库」第一阶段：新题写入 PostgreSQL 个人新题区，静态题库保持不动，题库读取层按当前用户合并展示。
+
+### 22.1 数据模型与接口
+
+- 新增迁移 `a7c8d9e0f1a2`（`down_revision=f6a7b8c9d0e1`）：新建 `interview_questions` 表，字段包括 `id`（`NEW-` 前缀）、`user_id`、`zone='new'`、`status`、`track`、`type`、`difficulty`、`source='AI生成'`、`title / question / answer`、`group_key / group_label / resume_group / resume_group_label / chapter`、`tags / rubric / follow_ups / extra`（JSONB）、`content_hash`、`created_at / updated_at`；索引覆盖 `user_id`、`user_id + created_at`、`user_id + track`，唯一约束 `user_id + content_hash`。
+- 新增服务 `services/interview_custom_questions.py`：题干归一化（去空白、转小写）后 SHA-256 去重；同一用户重复加入同一题干幂等返回已有题号（`created=false`）；题型支持中英文别名归一（`场景/手写题/项目追问` 等），自动推断 `track`：代码/手写 → `handwrite`、项目 → `project`、其余 → `general`；自动生成 `resumeGroupLabel`（公司 · 岗位）与标签；写入 `system_event_logs`（`interview_question.question.added`）。
+- 新增接口 `POST /api/interview/questions`：接收 `question / title / type / difficulty / referenceAnswer / answerOutline / assess / followUps / tags / why / company / role / planTitle / sourceJobId`，返回 `{created, item}`；缺少参考答案返回 400，题干过短 422。
+- 题库读取层 `interview_library` 的 `library_meta / list_question_summaries / question_detail / random_question / search_library / get_question` 支持 `extra_questions` 参数：当前用户新题合并后排在静态题库之前，避免静态 428 题超过单页上限 400 时新题被挤到分页外；列表摘要新增 `zone / createdAt / updatedAt` 字段。相关题库路由统一传入当前登录用户的新题列表，其他用户不可见。
+- 本轮暂不做：新题编辑/下架、引用子表、旧 428 题迁入数据库、AI 生成题自动入库（仍需用户点按钮确认）。
+
+### 22.2 前端交互
+
+- `InterviewPlanTab`：每道生成题卡片新增「加入题库」按钮，加入后变「已在题库」并显示 `新题收藏 · NEW-xxx` 标签；题目区顶部新增「全部加入题库」（逐题顺序写入、跳过已加题、失败可单题重试）。加入状态按当前账号保存在本机浏览器 `p2.interview.plan.bankAdds.v1`，刷新/切换历史后仍能识别；请求失败通过页面 `ip-alert-ok / notice` 提示。
+- `QuestionBankTab` / `QuestionDrawer` / 类型与文案：新增来源 `AI生成`（筛选可选、来源标签「AI 生成 · 新题收藏」）、分组 `custom`（分组筛选「新题收藏」）；新题详情页脚显示「新题收藏 · AI 生成」，参考答案折叠展示，评分点 / 常见追问来自生成计划。
+- `lib/interviewPlanFavorites.ts` 增加加入题库本地记录读写；`lib/interviewApi.ts` 增加 `addInterviewQuestion()`。
+
+### 22.3 测试、部署与验收
+
+| 项 | 结果 |
+| --- | --- |
+| 后端定向回归 | 64 passed：新增 `test_interview_custom_questions.py` 2 项（入库/幂等/列表置顶/分组筛选/元信息计数/详情/搜索/用户隔离/校验与 track 推断）+ `test_interview_library.py / test_interview_archives.py / test_interview_plan.py / test_interview_plan_jobs.py / test_interview_generation_cache.py` |
+| 前端 Vitest / 构建 | 全量 **62 文件 / 478 passed**（新增 `interviewPlanQueue.test.tsx` 单题加入题库、全部加入时跳过已加题、刷新保留）；`npm run build` 通过 |
+| 数据库与部署 | 迁移已应用，`alembic_version=a7c8d9e0f1a2`，`interview_questions` 表与索引/唯一约束存在；重建并启动 `backend / worker / interview-worker / frontend` |
+| 浏览器验收（Playwright，真实后端） | 登录管理员 → 载入验收计划（仅拦截 `/plan/jobs/latest` 恢复）→ 点单题「加入题库」后按钮变「已在题库」并提示 `已加入题库新题区（NEW-...）` → 切「常规题」题库页，新题出现在「新题收藏」分组，搜索/列表可见，点开抽屉展示题干背景、评分点、追问与「新题收藏 · AI 生成」页脚；截图 `.ui-audit/plan-bank-add.png`、`.ui-audit/plan-bank-list.png`、`.ui-audit/plan-bank-detail.png`。验收临时题与事件日志已从数据库清理。 |
+
+> 说明：本轮实现的是 `docs/2026-12-17-question-bank-new-area-discussion.md` 推荐的「第一阶段」简化落地；题目编辑/下架、引用子表与旧题统一迁库留待后续。

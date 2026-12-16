@@ -319,7 +319,7 @@ export const QuestionDrawer: React.FC<QuestionDrawerProps> = ({
 
         <footer className="iv-drawer-foot">
           <span>
-            {bookTitle || '手写题'} {question.bookPage ? `· p.${question.bookPage}` : ''}
+            {bookTitle || (question.source === 'AI生成' ? '新题收藏 · AI 生成' : '手写题')} {question.bookPage ? `· p.${question.bookPage}` : ''}
           </span>
           <span>
             {state?.practiceCount ? `练习 ${state.practiceCount} 次` : '还没练过'}

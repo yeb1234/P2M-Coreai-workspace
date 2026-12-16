@@ -46,6 +46,7 @@ import {
   isLegacyDefaultResume,
 } from '../../data/interview/planDefaults';
 import {
+  addInterviewQuestion,
   deleteInterviewArchive,
   deleteInterviewPlanJob,
   fetchInterviewArchive,
@@ -85,8 +86,11 @@ import {
 import { userScopedStorage } from '../../lib/userScopedStorage';
 import {
   normalizePlanQuestionFavoriteKey,
+  readPlanQuestionBankAdds,
   readPlanQuestionFavorites,
+  writePlanQuestionBankAdds,
   writePlanQuestionFavorites,
+  type PlanQuestionBankAddMap,
   type PlanQuestionFavoriteMap,
 } from '../../lib/interviewPlanFavorites';
 import { useInterviewContextStore } from '../../stores/interviewContextStore';
@@ -342,6 +346,12 @@ export const InterviewPlanTab: React.FC<{
     () => readPlanQuestionFavorites(),
   );
   const [starredOnly, setStarredOnly] = useState(false);
+  // 生成题「加入题库」记录：和后端新题区对齐，按当前用户存在本机浏览器
+  const [planQuestionAdds, setPlanQuestionAdds] = useState<PlanQuestionBankAddMap>(
+    () => readPlanQuestionBankAdds(),
+  );
+  const [addingQuestionKey, setAddingQuestionKey] = useState('');
+  const [addingAllToBank, setAddingAllToBank] = useState(false);
 
   const [planJob, setPlanJob] = useState<InterviewPlanJob<InterviewPlan> | null>(null);
   const [jdJob, setJdJob] = useState<InterviewPlanJob<GeneratedInterviewJD> | null>(null);
@@ -1489,6 +1499,93 @@ export const InterviewPlanTab: React.FC<{
         : plan.questions)
     : [];
 
+  const buildBankQuestionPayload = (q: InterviewPlanQuestion) => ({
+    question: q.question,
+    title: q.question.slice(0, 120),
+    type: q.type,
+    difficulty: q.difficulty,
+    referenceAnswer: q.referenceAnswer || q.answerOutline.join('；'),
+    answerOutline: q.answerOutline,
+    assess: q.assess,
+    followUps: q.followUps,
+    tags: [plan?.company, plan?.role].filter((item): item is string => Boolean(item)),
+    why: q.why,
+    company: plan?.company || '',
+    role: plan?.role || '',
+    planTitle: plan?.title || '',
+    sourceJobId: planJobId || '',
+  });
+
+  const addPlanQuestionToBank = async (q: InterviewPlanQuestion): Promise<void> => {
+    const key = normalizePlanQuestionFavoriteKey(q.question);
+    if (!key || planQuestionAdds[key] || addingQuestionKey || addingAllToBank) return;
+    setAddingQuestionKey(key);
+    try {
+      const result = await addInterviewQuestion(buildBankQuestionPayload(q));
+      const record = {
+        questionId: result.item.id,
+        preview: q.question.slice(0, 160),
+        addedAt: new Date().toISOString(),
+        company: plan?.company || undefined,
+        role: plan?.role || undefined,
+      };
+      setPlanQuestionAdds((prev) => {
+        const next = { ...prev, [key]: record };
+        writePlanQuestionBankAdds(next);
+        return next;
+      });
+      setNotice(
+        result.created
+          ? `已加入题库新题区（${result.item.id}），可在「题库」页的「新题收藏」分组查看。`
+          : `题库中已有这道题（${result.item.id}），没有重复添加。`,
+      );
+    } catch (err) {
+      setNotice(err instanceof Error ? `加入题库失败：${err.message}` : '加入题库失败，请稍后再试。');
+    } finally {
+      setAddingQuestionKey('');
+    }
+  };
+
+  const addAllPlanQuestionsToBank = async (): Promise<void> => {
+    if (!plan || addingAllToBank || addingQuestionKey) return;
+    setAddingAllToBank(true);
+    const nextMap = { ...planQuestionAdds };
+    let created = 0;
+    let existing = 0;
+    let failed = 0;
+    try {
+      for (const q of plan.questions) {
+        const key = normalizePlanQuestionFavoriteKey(q.question);
+        if (!key || nextMap[key]) continue;
+        try {
+          const result = await addInterviewQuestion(buildBankQuestionPayload(q));
+          nextMap[key] = {
+            questionId: result.item.id,
+            preview: q.question.slice(0, 160),
+            addedAt: new Date().toISOString(),
+            company: plan.company || undefined,
+            role: plan.role || undefined,
+          };
+          if (result.created) created += 1;
+          else existing += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      setPlanQuestionAdds(nextMap);
+      writePlanQuestionBankAdds(nextMap);
+      if (failed > 0) {
+        setNotice(`已处理本计划题目：新增 ${created} 道，题库已有 ${existing} 道，${failed} 道失败（可稍后单题重试）。`);
+      } else if (created + existing === 0) {
+        setNotice('本计划的题目都已经在题库里了。');
+      } else {
+        setNotice(`已处理本计划题目：新增 ${created} 道，题库已有 ${existing} 道。`);
+      }
+    } finally {
+      setAddingAllToBank(false);
+    }
+  };
+
   return (
     <div className="ip-page">
       <section className="ip-builder" aria-label="模拟面试计划配置">
@@ -2525,6 +2622,16 @@ export const InterviewPlanTab: React.FC<{
                     {starredOnly ? '查看全部题目' : '只看收藏题'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="ip-bank-all-btn"
+                  disabled={addingAllToBank || Boolean(addingQuestionKey)}
+                  onClick={() => void addAllPlanQuestionsToBank()}
+                  title="把本计划中尚未加入题库的题目逐题写入题库新题区（题干相同会幂等去重）"
+                >
+                  <BookMarked size={13} />
+                  {addingAllToBank ? '正在加入题库…' : '全部加入题库'}
+                </button>
                 <span>全部为开放式问答 / 场景 / 项目追问 / 手写题，不含选择题</span>
               </div>
             </div>
@@ -2536,6 +2643,9 @@ export const InterviewPlanTab: React.FC<{
             <div className="ip-question-list">
               {visiblePlanQuestions.map((q) => {
                 const favorite = isPlanQuestionFavorite(q.question);
+                const questionKey = normalizePlanQuestionFavoriteKey(q.question);
+                const bankAdd = planQuestionAdds[questionKey];
+                const addingThis = Boolean(questionKey && addingQuestionKey === questionKey);
                 return (
                 <article
                   key={`${q.order}-${q.question.slice(0, 24)}`}
@@ -2550,7 +2660,23 @@ export const InterviewPlanTab: React.FC<{
                       {q.bankQuestionId && (
                         <span className="ip-tag ip-tag-bank">我的题库 · {q.bankQuestionId}</span>
                       )}
+                      {bankAdd && (
+                        <span className="ip-tag ip-tag-added" title={`已加入题库：${bankAdd.questionId}`}>
+                          新题收藏 · {bankAdd.questionId}
+                        </span>
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      className={`ip-q-bank-btn ${bankAdd ? 'is-on' : ''}`}
+                      disabled={Boolean(bankAdd) || addingThis || addingAllToBank}
+                      aria-label={bankAdd ? `第 ${q.order} 题已在题库` : `把第 ${q.order} 题加入题库`}
+                      title={bankAdd ? `已在题库新题区（${bankAdd.questionId}）` : '加入题库新题区，之后可在题库页搜索、收藏和模拟练习'}
+                      onClick={() => void addPlanQuestionToBank(q)}
+                    >
+                      {bankAdd ? <CheckCircle2 size={15} /> : <BookMarked size={15} />}
+                      <span>{bankAdd ? '已在题库' : addingThis ? '加入中…' : '加入题库'}</span>
+                    </button>
                     <button
                       type="button"
                       className={`ip-q-star-btn ${favorite ? 'is-on' : ''}`}

@@ -20,6 +20,7 @@ vi.mock('../lib/interviewApi', async (importOriginal) => {
     fetchInterviewArchive: vi.fn(),
     saveInterviewArchive: vi.fn(),
     deleteInterviewArchive: vi.fn(),
+    addInterviewQuestion: vi.fn(),
   };
 });
 
@@ -119,6 +120,7 @@ const mockedArchives = vi.mocked(interviewApi.fetchInterviewArchives);
 const mockedArchiveDetail = vi.mocked(interviewApi.fetchInterviewArchive);
 const mockedSaveArchive = vi.mocked(interviewApi.saveInterviewArchive);
 const mockedDeleteArchive = vi.mocked(interviewApi.deleteInterviewArchive);
+const mockedAddQuestion = vi.mocked(interviewApi.addInterviewQuestion);
 
 const emptyHistory = { items: [], total: 0, limit: 8, offset: 0 };
 const emptyArchives = { items: [], total: 0, limit: 8, offset: 0 };
@@ -181,6 +183,7 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     mockedArchiveDetail.mockReset();
     mockedSaveArchive.mockReset();
     mockedDeleteArchive.mockReset();
+    mockedAddQuestion.mockReset();
     localStorage.clear();
     mockedLatest.mockImplementation(async () => ({ job: null }) as never);
     mockedHistory.mockResolvedValue(emptyHistory);
@@ -852,5 +855,95 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     await flush();
     expect(screen.getByText(question)).toBeTruthy();
     expect(screen.getByRole('button', { name: '取消收藏第 1 题' })).toBeTruthy();
+  });
+
+  it('生成题支持单题加入题库并持久显示已在题库，刷新后仍保留', async () => {
+    const planWithAnswer: InterviewPlan = {
+      ...samplePlan,
+      questions: [
+        {
+          ...samplePlan.questions[0],
+          referenceAnswer: '用任务表 + 幂等键保证刷新不丢任务。',
+          answerOutline: ['任务表', '幂等键'],
+          assess: ['队列持久化'],
+          followUps: ['如何防止重复执行？'],
+        },
+      ],
+    };
+    mockedSubmitPlan.mockResolvedValue(makePlanJob({ id: 'job-bank-12345678' }));
+    mockedFetchJob
+      .mockResolvedValueOnce(
+        makePlanJob({ id: 'job-bank-12345678', status: 'running', stage: 'generating' }),
+      )
+      .mockResolvedValueOnce(
+        makePlanJob({
+          id: 'job-bank-12345678',
+          status: 'done',
+          stage: 'done',
+          result: planWithAnswer,
+        }),
+      );
+    mockedAddQuestion.mockResolvedValue({
+      created: true,
+      item: {
+        id: 'NEW-ABC123DEF456',
+        group: 'custom',
+        groupLabel: '新题收藏',
+        resumeGroup: 'custom',
+        resumeGroupLabel: '示例公司 · AI Agent 开发工程师',
+        track: 'general',
+        type: 'scenario',
+        difficulty: '中档',
+        source: 'AI生成',
+        bookId: null,
+        bookPage: null,
+        chapter: '新题收藏',
+        title: '请设计一个刷新不丢任务的队列方案',
+        question: '请设计一个刷新不丢任务的队列方案',
+        answer: '用任务表 + 幂等键保证刷新不丢任务。',
+        followUps: ['如何防止重复执行？'],
+        rubric: ['队列持久化'],
+        tags: ['示例公司', 'AI Agent 开发工程师'],
+        zone: 'new',
+      },
+    } as never);
+
+    const first = render(<InterviewPlanTab />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /生成模拟面试计划/ }));
+    await flush();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await flush();
+
+    const addButton = screen.getByRole('button', { name: '把第 1 题加入题库' });
+    fireEvent.click(addButton);
+    await flush();
+    expect(mockedAddQuestion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        question: '请设计一个刷新不丢任务的队列方案',
+        referenceAnswer: '用任务表 + 幂等键保证刷新不丢任务。',
+        answerOutline: ['任务表', '幂等键'],
+        company: '示例公司',
+        role: 'AI Agent 开发工程师',
+      }),
+    );
+    const addedButton = screen.getByRole('button', { name: '第 1 题已在题库' });
+    expect(addedButton.textContent).toContain('已在题库');
+    expect((addedButton as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/已加入题库新题区（NEW-ABC123DEF456）/)).toBeTruthy();
+
+    // 全部加入题库：已经加过的题不会再重复请求
+    fireEvent.click(screen.getByRole('button', { name: '全部加入题库' }));
+    await flush();
+    expect(mockedAddQuestion).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('本计划的题目都已经在题库里了。')).toBeTruthy();
+
+    // 模拟刷新页面：已加入状态从本地记录恢复
+    first.unmount();
+    render(<InterviewPlanTab />);
+    await flush();
+    expect(screen.getByRole('button', { name: '第 1 题已在题库' })).toBeTruthy();
   });
 });

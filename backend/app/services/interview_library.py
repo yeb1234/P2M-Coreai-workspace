@@ -148,6 +148,9 @@ _QUESTION_SUMMARY_FIELDS = (
     "contextNote",
     "tags",
     "bookTitle",
+    "zone",
+    "createdAt",
+    "updatedAt",
 )
 
 
@@ -189,14 +192,21 @@ def knowledge_summaries() -> tuple[dict, ...]:
     )
 
 
-def library_meta() -> dict:
-    def build() -> dict:
+def _with_extra_questions(extra_questions: tuple[dict, ...] | list[dict] | None) -> tuple[dict, ...]:
+    """把当前用户主动加入的新题放到静态题库前面，列表第一页即可看到新题。"""
+    if not extra_questions:
+        return ()
+    return tuple(question for question in extra_questions if isinstance(question, dict))
+
+
+def library_meta(extra_questions: tuple[dict, ...] | list[dict] | None = None) -> dict:
+    def build(pool: tuple[dict, ...]) -> dict:
         source_counts: dict[str, int] = {}
         type_counts: dict[str, int] = {}
         group_counts: dict[str, int] = {}
         track_counts: dict[str, int] = {}
         project_counts: dict[str, int] = {}
-        for question in questions():
+        for question in pool:
             source = str(question.get("source") or "")
             qtype = str(question.get("type") or "")
             group = str(question.get("group") or "")
@@ -209,12 +219,18 @@ def library_meta() -> dict:
                 project_id = str(question.get("projectId") or "").strip()
                 if project_id:
                     project_counts[project_id] = project_counts.get(project_id, 0) + 1
+        groups = dict(bank().get("groups") or {})
+        resume_groups = dict(bank().get("resumeGroups") or {})
+        custom_rows = [q for q in pool if str(q.get("zone") or "") == "new"]
+        if custom_rows:
+            groups.setdefault("custom", "新题收藏")
+            resume_groups.setdefault("custom", "AI 新增")
         return {
             "version": data_version(),
-            "count": question_count(),
+            "count": len(pool),
             "knowledgeCount": knowledge_count(),
-            "groups": bank().get("groups") or {},
-            "resumeGroups": bank().get("resumeGroups") or {},
+            "groups": groups,
+            "resumeGroups": resume_groups,
             "sourceCounts": source_counts,
             "typeCounts": type_counts,
             "groupCounts": group_counts,
@@ -222,7 +238,10 @@ def library_meta() -> dict:
             "projectCounts": project_counts,
         }
 
-    return _read_through(_cache_key("meta"), build, ttl=3600)
+    extra = _with_extra_questions(extra_questions)
+    if extra:
+        return build(extra + questions())
+    return _read_through(_cache_key("meta"), lambda: build(questions()), ttl=3600)
 
 
 def _score_summary(question: dict, query: str, tokens: set[str]) -> int:
@@ -262,8 +281,13 @@ def list_question_summaries(
     project: str = "",
     offset: int = 0,
     limit: int = 60,
+    extra_questions: tuple[dict, ...] | list[dict] | None = None,
 ) -> dict:
-    """分页题目列表；默认顺序稳定，带关键词时按相关度排序。"""
+    """分页题目列表；默认顺序稳定，带关键词时按相关度排序。
+
+    extra_questions 为当前用户「新题收藏」全量详情，合并时排在静态题库之前，
+    保证新题在默认第一页可见（旧题超过单页上限也不会把新题挤到分页外）。
+    """
     safe_limit = max(1, min(int(limit or 60), 400))
     safe_offset = max(0, int(offset or 0))
     payload = {
@@ -277,11 +301,11 @@ def list_question_summaries(
         "limit": safe_limit,
     }
 
-    def build() -> dict:
+    def build(pool: tuple[dict, ...]) -> dict:
         normalized_query = payload["query"]
         tokens = _query_tokens(normalized_query) if normalized_query else set()
         candidates: list[tuple[int, dict]] = []
-        for question in question_summaries():
+        for question in pool:
             if payload["group"] and _norm(question.get("group")) != payload["group"]:
                 continue
             if payload["qtype"] and _norm(question.get("type")) != payload["qtype"]:
@@ -307,13 +331,25 @@ def list_question_summaries(
             "items": [question for _, question in sliced],
         }
 
-    return _read_through(_cache_key("questions", payload), build, ttl=_CACHE_TTL_SECONDS)
+    extra = _with_extra_questions(extra_questions)
+    if extra:
+        pool = tuple(_question_summary(item) for item in extra) + question_summaries()
+        return build(pool)
+    return _read_through(_cache_key("questions", payload), lambda: build(question_summaries()), ttl=_CACHE_TTL_SECONDS)
 
 
-def question_detail(question_id: str) -> dict | None:
+def question_detail(
+    question_id: str,
+    extra_questions: tuple[dict, ...] | list[dict] | None = None,
+) -> dict | None:
     normalized_id = _norm(question_id)
     if not normalized_id:
         return None
+    extra = _with_extra_questions(extra_questions)
+    if extra:
+        for item in extra:
+            if _norm(item.get("id")) == normalized_id:
+                return item
 
     def build() -> dict | None:
         return get_question(question_id=normalized_id)
@@ -321,15 +357,20 @@ def question_detail(question_id: str) -> dict | None:
     return _read_through(_cache_key("question", normalized_id), build, ttl=1800)
 
 
-def random_question(track: str = "", project: str = "") -> dict | None:
+def random_question(
+    track: str = "",
+    project: str = "",
+    extra_questions: tuple[dict, ...] | list[dict] | None = None,
+) -> dict | None:
     """随机开考直接返回整题；可按 track/project 收窄，避免默认抽到手撕题。"""
     import random
 
     normalized_track = _norm(track)
     normalized_project = _norm(project)
+    pool = _with_extra_questions(extra_questions) + questions()
     rows = [
         question
-        for question in questions()
+        for question in pool
         if (not normalized_track or track_of(question) == normalized_track)
         and (not normalized_project or _norm(question.get("projectId")) == normalized_project)
     ]
@@ -495,17 +536,21 @@ def _build_plan_bank_references(
     return selected
 
 
-def search_library(query: str, limit: int = 8) -> dict:
+def search_library(
+    query: str,
+    limit: int = 8,
+    extra_questions: tuple[dict, ...] | list[dict] | None = None,
+) -> dict:
     """页面级搜索：题目 + 知识库一次返回，前端不需要本地整包。"""
     safe_limit = max(1, min(int(limit or 8), 20))
     payload = {"query": _norm(query), "limit": safe_limit}
 
-    def build() -> dict:
+    def build(pool: tuple[dict, ...]) -> dict:
         normalized_query = payload["query"]
         tokens = _query_tokens(normalized_query) if normalized_query else set()
         scored = [
             (_score_summary(question, normalized_query, tokens), question)
-            for question in question_summaries()
+            for question in pool
         ]
         scored = [(score, question) for score, question in scored if score > 0]
         scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("id") or "")))
@@ -520,7 +565,7 @@ def search_library(query: str, limit: int = 8) -> dict:
         return {
             "version": data_version(),
             "query": normalized_query,
-            "questions": [_question_summary(question) for _, question in scored[:safe_limit]],
+            "questions": [question for _, question in scored[:safe_limit]],
             "knowledge": [
                 next(
                     (
@@ -534,7 +579,11 @@ def search_library(query: str, limit: int = 8) -> dict:
             ],
         }
 
-    return _read_through(_cache_key("search", payload), build, ttl=_CACHE_TTL_SECONDS)
+    extra = _with_extra_questions(extra_questions)
+    if extra:
+        pool = tuple(_question_summary(item) for item in extra) + question_summaries()
+        return build(pool)
+    return _read_through(_cache_key("search", payload), lambda: build(question_summaries()), ttl=_CACHE_TTL_SECONDS)
 
 
 def _query_tokens(query: str) -> set[str]:
@@ -662,23 +711,28 @@ def search_questions(
     return [item for _, item in candidates[:safe_limit]]
 
 
-def get_question(question_id: str = "", title: str = "") -> dict | None:
+def get_question(
+    question_id: str = "",
+    title: str = "",
+    extra_questions: tuple[dict, ...] | list[dict] | None = None,
+) -> dict | None:
     """按题号优先、标题其次取单题。"""
     normalized_id = _norm(question_id)
     normalized_title = _norm(title)
+    pool = _with_extra_questions(extra_questions) + questions()
     if normalized_id:
-        for question in questions():
+        for question in pool:
             if _norm(question.get("id")) == normalized_id:
                 return question
     if normalized_title:
         exact = next(
-            (q for q in questions() if _norm(q.get("title")) == normalized_title),
+            (q for q in pool if _norm(q.get("title")) == normalized_title),
             None,
         )
         if exact:
             return exact
         contains = next(
-            (q for q in questions() if normalized_title in _norm(q.get("title"))),
+            (q for q in pool if normalized_title in _norm(q.get("title"))),
             None,
         )
         if contains:

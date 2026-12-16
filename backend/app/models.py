@@ -704,6 +704,46 @@ class InterviewCardState(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
+class InterviewQuestion(Base):
+    """用户从模拟面试计划加入题库的新题（个人新题区）。
+
+    静态题库仍在 JSON 快照里只读；这里只存用户主动收藏进来的生成题，
+    按 user_id 隔离，id 用 `NEW-` 前缀与旧题号区分，可直接参与
+    card_states / attempts / reports 的 question_id 关联。
+    """
+
+    __tablename__ = "interview_questions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "content_hash", name="uq_interview_questions_user_hash"),
+        Index("ix_interview_questions_user_created", "user_id", "created_at"),
+        Index("ix_interview_questions_user_track", "user_id", "track"),
+    )
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    zone = Column(String(16), nullable=False, default="new")
+    status = Column(String(16), nullable=False, default="published")
+    track = Column(String(16), nullable=False, default="general")
+    type = Column(String(24), nullable=False, default="concept")
+    difficulty = Column(String(16), nullable=False, default="中档")
+    source = Column(String(32), nullable=False, default="AI生成")
+    title = Column(String(200), nullable=False, default="")
+    question = Column(Text, nullable=False)
+    answer = Column(Text, nullable=False, default="")
+    group_key = Column(String(40), nullable=False, default="custom")
+    group_label = Column(String(80), nullable=False, default="新题收藏")
+    resume_group = Column(String(60), nullable=False, default="custom")
+    resume_group_label = Column(String(120), nullable=False, default="AI 新增")
+    chapter = Column(String(120), nullable=False, default="")
+    tags = Column(JsonColumn, nullable=False, default=list)
+    rubric = Column(JsonColumn, nullable=False, default=list)
+    follow_ups = Column(JsonColumn, nullable=False, default=list)
+    extra = Column(JsonColumn, nullable=False, default=dict)
+    content_hash = Column(String(64), nullable=False, default="")
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
 class InterviewQuestionReport(Base):
     """用户对题目内容的纠错反馈。
 

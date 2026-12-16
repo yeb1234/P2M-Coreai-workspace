@@ -39,7 +39,7 @@ const TYPES_BY_MODE: Record<BankMode, string[]> = {
   project: ['all', 'project'],
   handwrite: ['all', 'code', 'handwrite'],
 };
-const SOURCES = ['all', '书B', '书C', '书D', '补充', '项目', '个人项目'];
+const SOURCES = ['all', 'AI生成', '书B', '书C', '书D', '补充', '项目', '个人项目'];
 const STATUS = [
   { key: 'all', label: '全部' },
   { key: 'todo', label: '未掌握' },

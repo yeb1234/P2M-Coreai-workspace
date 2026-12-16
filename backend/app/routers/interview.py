@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import InterviewAttempt, InterviewCardState, InterviewQuestionReport, User
-from app.services import interview_library
+from app.services import interview_custom_questions, interview_library
 from app.services.api_cache import cached_api, invalidate_api_cache
 from app.services.interview_ai import InterviewAIError, evaluate_answer
 from app.services.interview_archives import (
@@ -213,10 +213,33 @@ def _report_dict(row: InterviewQuestionReport) -> dict:
     }
 
 
+class CustomQuestionCreateIn(BaseModel):
+    """把模拟面试计划里的生成题加入个人题库。"""
+
+    question: str = Field(min_length=5, max_length=4000)
+    title: str = Field(default="", max_length=200)
+    type: str = Field(default="", max_length=40)
+    difficulty: str = Field(default="", max_length=20)
+    referenceAnswer: str = Field(default="", max_length=8000)
+    answerOutline: list[str] = Field(default_factory=list, max_length=8)
+    assess: list[str] = Field(default_factory=list, max_length=6)
+    followUps: list[str] = Field(default_factory=list, max_length=6)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    why: str = Field(default="", max_length=500)
+    company: str = Field(default="", max_length=120)
+    role: str = Field(default="", max_length=120)
+    planTitle: str = Field(default="", max_length=200)
+    sourceJobId: str = Field(default="", max_length=64)
+
+
 @router.get("/library")
-def interview_library_meta(user: User = Depends(get_current_user)):
+def interview_library_meta(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     """题库/知识库元信息：首屏只取计数和分组，不再把整包 JSON 塞进 JS。"""
-    return interview_library.library_meta()
+    extra = interview_custom_questions.list_user_questions(db, user.id)
+    return interview_library.library_meta(extra_questions=extra)
 
 
 @router.get("/questions")
@@ -229,9 +252,11 @@ def list_interview_questions(
     project: str = Query(default="", max_length=40),
     offset: int = Query(default=0, ge=0, le=10000),
     limit: int = Query(default=60, ge=1, le=400),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """分页题目摘要；参考答案只在详情接口返回。"""
+    """分页题目摘要；参考答案只在详情接口返回。新题收藏排在静态题库之前。"""
+    extra = interview_custom_questions.list_user_questions(db, user.id)
     return interview_library.list_question_summaries(
         query=q,
         group=group,
@@ -241,16 +266,54 @@ def list_interview_questions(
         project=project,
         offset=offset,
         limit=limit,
+        extra_questions=extra,
     )
+
+
+@router.post("/questions")
+def add_interview_question(
+    payload: CustomQuestionCreateIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """把生成题加入当前用户的题库新题区；重复题干幂等返回已有题。"""
+    try:
+        item, created = interview_custom_questions.create_user_question(
+            db,
+            user_id=user.id,
+            question=payload.question,
+            title=payload.title,
+            qtype=payload.type,
+            difficulty=payload.difficulty,
+            reference_answer=payload.referenceAnswer,
+            answer_outline=payload.answerOutline,
+            assess=payload.assess,
+            follow_ups=payload.followUps,
+            tags=payload.tags,
+            why=payload.why,
+            company=payload.company,
+            role=payload.role,
+            plan_title=payload.planTitle,
+            source_job_id=payload.sourceJobId,
+        )
+    except interview_custom_questions.CustomQuestionValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"created": created, "item": item}
 
 
 @router.get("/questions/random")
 def random_interview_question(
     track: str = Query(default="", max_length=20),
     project: str = Query(default="", max_length=40),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    question = interview_library.random_question(track=track, project=project)
+    extra = interview_custom_questions.list_user_questions(db, user.id)
+    question = interview_library.random_question(
+        track=track,
+        project=project,
+        extra_questions=extra,
+    )
     if question is None:
         raise HTTPException(status_code=404, detail="题库为空")
     return question
@@ -259,9 +322,11 @@ def random_interview_question(
 @router.get("/questions/{question_id}")
 def get_interview_question(
     question_id: str,
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    question = interview_library.question_detail(question_id)
+    extra = interview_custom_questions.list_user_questions(db, user.id)
+    question = interview_library.question_detail(question_id, extra_questions=extra)
     if question is None:
         raise HTTPException(status_code=404, detail="题目不存在")
     return question
@@ -287,9 +352,11 @@ def get_interview_knowledge(
 def search_interview_library(
     q: str = Query(default="", max_length=120),
     limit: int = Query(default=8, ge=1, le=20),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    return interview_library.search_library(q, limit=limit)
+    extra = interview_custom_questions.list_user_questions(db, user.id)
+    return interview_library.search_library(q, limit=limit, extra_questions=extra)
 
 
 def _get_state(db: Session, user_id: int, question_id: str) -> InterviewCardState | None:
