@@ -63,6 +63,7 @@ function resetStores() {
     bookLocation: null,
     projectGroups: null,
     planDraft: null,
+    planContext: null,
   });
 }
 
@@ -297,6 +298,59 @@ describe('Interview AI 计划页上下文', () => {
     expect(ctx.promptContext).toContain('20-30K');
     expect(ctx.promptContext).toContain('Agent 工具调用');
     expect(ctx.promptContext).toContain('P12 Harness');
+  });
+
+  it('生成计划结果会带题目清单，能定位第二题而不是说没打开题目', () => {
+    useUIStore.setState({ activeView: 'interview' });
+    useInterviewContextStore.setState({
+      tab: 'plan',
+      planDraft: null,
+      planContext: {
+        title: '测试公司 AI Agent 模拟面试计划',
+        company: '测试公司',
+        role: 'AI Agent 开发',
+        salary: '20-30K',
+        durationMinutes: 45,
+        generatedAt: '2026-12-16 16:00',
+        questions: [
+          {
+            order: 1,
+            typeLabel: '项目追问',
+            difficulty: '高级',
+            minutes: 6,
+            question: 'P12 的 S1–S8 闸门怎么保证证据链？',
+            why: '确认项目真实实现',
+            assess: ['状态机', '证据链'],
+            followUps: ['如果模型乱改代码怎么办？'],
+            referenceAnswer: '闸门按段位推进，未通过证据不放行。',
+            answerOutline: ['先讲闸门'],
+            bankQuestionId: 'X-PROJ-01',
+          },
+          {
+            order: 2,
+            typeLabel: '项目追问',
+            difficulty: '高级',
+            minutes: 5,
+            question: 'P12 多 Agent 交叉评审为什么不做单 Agent 自审？',
+            why: '确认多 Agent 设计动机',
+            assess: ['职责隔离', '误报处理'],
+            followUps: ['成本怎么控制？'],
+            referenceAnswer: '单 Agent 自审容易自我确认，交叉评审用不同角色检查证据。',
+            answerOutline: ['说明自审局限', '说明交叉评审'],
+          },
+        ],
+        updatedAt: 1,
+      },
+    });
+
+    const ctx = getAssistantPageContext();
+    expect(ctx.kind).toBe('interview');
+    expect(ctx.label).toContain('共 2 题');
+    expect(ctx.promptContext).toContain('[当前生成计划题目清单');
+    expect(ctx.promptContext).toContain('第2题｜项目追问');
+    expect(ctx.promptContext).toContain('P12 多 Agent 交叉评审为什么不做单 Agent 自审？');
+    expect(ctx.promptContext).toContain('不要反问是哪道题');
+    expect(ctx.promptContext).not.toContain('当前没有打开具体题目');
   });
 });
 

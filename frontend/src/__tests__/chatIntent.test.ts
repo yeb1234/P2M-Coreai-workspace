@@ -80,6 +80,14 @@ describe('聊天意图识别', () => {
     expect(detectIntent('上传 PDF 简历后按 45 分钟出题', planContext)).toBe('interview-plan');
     expect(detectIntent('把面试计划导出成 HTML', planContext)).toBe('interview-plan');
     expect(detectIntent('这题怎么答', planContext)).toBe('interview-question');
+    // 生成计划页面按题号追问（含口语「第二题咋回事」）必须走单题讲解，不能落到通用问答
+    const planResultContext = {
+      kind: 'interview',
+      promptContext: '当前页面：面试题库\n当前标签：AI 面试计划\n[当前生成计划题目清单（页面正在显示）]\n第2题｜项目追问｜高级｜约6分钟',
+    };
+    expect(detectIntent('第二题咋回事', planResultContext)).toBe('interview-question');
+    expect(detectIntent('这第一题啥意思', planResultContext)).toBe('interview-question');
+    expect(detectIntent('第 2 题为什么这么问', planResultContext)).toBe('interview-question');
   });
 
   it('面试计划意图也有对应提示词模板', () => {

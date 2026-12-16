@@ -723,6 +723,16 @@ def format_question(question: dict, include_answer: bool = True, answer_limit: i
         lines.append("")
         lines.append("题干指代说明：")
         lines.append(str(question.get("contextNote")))
+    try:
+        from app.services.interview_projects import format_project_profile, profile_for_question
+
+        project_profile = profile_for_question(question)
+    except Exception:  # noqa: BLE001 - 项目档案读取失败不影响普通题库讲解
+        project_profile = None
+    if project_profile:
+        lines.append("")
+        lines.append("我的项目真实状态（回答项目细节时以此为准，不能吹的边界必须保留）：")
+        lines.append(format_project_profile(project_profile))
     rubric = question.get("rubric") or []
     if rubric:
         lines.append("")
@@ -760,9 +770,11 @@ def format_question_brief(question: dict, stem_limit: int = 180) -> str:
     title = str(question.get("title") or "")
     stem = _truncate(str(question.get("question") or ""), stem_limit).replace("\n", " ")
     tags = " / ".join(str(item) for item in (question.get("tags") or [])[:3])
+    project_id = str(question.get("projectId") or "").strip()
     return (
         f"- {qid}｜{title}｜{qtype}｜{question.get('difficulty') or ''}"
-        f"｜题干：{stem}"
+        + (f"｜项目：{project_id}" if project_id else "")
+        + f"｜题干：{stem}"
         + (f"｜标签：{tags}" if tags else "")
     )
 

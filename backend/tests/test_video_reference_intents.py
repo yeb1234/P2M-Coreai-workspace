@@ -44,6 +44,7 @@ def test_interview_question_has_bank_tools():
     assert "get_interview_question" in names
     assert "search_interview_questions" in names
     assert "search_interview_knowledge" in names
+    assert "get_project_status" in names
     assert "search_videos" in names
     assert "get_video_summary" in names
 

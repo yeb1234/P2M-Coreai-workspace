@@ -212,6 +212,38 @@ class AgentContext:
 _COURSE_INTENT = "course-recommend"
 _QUESTION_ANSWER_INTENT = "question-answer"
 _INTERVIEW_INTENTS = {"interview-question", "interview-plan"}
+_INTERVIEW_PAGE_MARKERS = (
+    "当前页面：面试题库",
+    "当前标签：AI 面试计划",
+    "当前标签：模拟面试",
+    "当前标签：项目特训",
+    "当前标签：知识库",
+    "当前生成计划题目清单",
+)
+
+
+def _is_interview_page_context(page_context: str) -> bool:
+    text = str(page_context or "")
+    return any(marker in text for marker in _INTERVIEW_PAGE_MARKERS)
+
+
+def _effective_intent(ctx: AgentContext) -> str | None:
+    """面试页上的闲聊/技术追问统一走面试教练，避免回落成通用零工具模板。
+
+    前端可能因口语表达过短（如「第二题咋回事」）没识别出面试意图；
+    只要页面明确在面试模块，helper 就用同一套面试工具（题库/项目状态/个人档案）。
+    """
+    if ctx.intent in _INTERVIEW_INTENTS:
+        return ctx.intent or "interview-question"
+    if _is_interview_page_context(ctx.page_context) and ctx.intent in {
+        None,
+        "",
+        "chat",
+        "knowledge-qa",
+        _QUESTION_ANSWER_INTENT,
+    }:
+        return "interview-question"
+    return ctx.intent
 
 # 「我要找某个视频/课程」的信号词。宁可窄一点：漏给卡片只是少个便利，
 # 错给卡片会让用户怀疑整个检索是坏的。
@@ -518,6 +550,7 @@ def _schedule_memory_extract(
 
 def build_system_prompt(ctx: AgentContext) -> str:
     """拼装系统提示词。任何一段取不到都跳过，不影响对话。"""
+    intent = _effective_intent(ctx)
     parts = [LITE_BASE_PROMPT if settings.is_lite else BASE_PROMPT]
 
     # ── 稳定前缀：任何请求都不会变的内容必须放在最前面 ──
@@ -543,7 +576,7 @@ def build_system_prompt(ctx: AgentContext) -> str:
     )
 
     # 意图策略也是跨请求稳定的：同一意图下不要因为画像/页面变化就丢掉它。
-    if ctx.intent == _QUESTION_ANSWER_INTENT:
+    if intent == _QUESTION_ANSWER_INTENT:
         parts.append(
             "## 本轮意图：问题解答（优先于上面的检索分流）\n"
             "用户问的是具体的代码/技术概念，不是让你找站内视频。\n"
@@ -553,31 +586,27 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "「如果你想更系统地看，我可以按这个方向给你推荐站内相关视频。」"
         )
 
-    if ctx.intent in _INTERVIEW_INTENTS:
+    if intent in _INTERVIEW_INTENTS:
         parts.append(
             "## 本轮意图：面试教练（当前页面是面试模块）\n"
             "先读「当前页面上下文」里的当前标签、题号、题干、题干指代说明、项目背景、面试口述版、学习详解、评分点和追问。\n"
-            "- 用户说「这题 / 继续 / 展开 / 再讲讲 / 标准答案」时，默认指当前题号，"
-            "不要反问是哪一道；先给答题骨架，再展开关键点和易错点。\n"
-            "- 页面上下文只有题目开头，需要完整参考答案时调用 get_interview_question；"
-            "用户提到另一道题，也先用它按题号/标题取题。\n"
+            "- 页面上下文出现 [当前生成计划题目清单] 时，用户说「第N题 / 第二题 / 这第一题 / 这题咋回事」就直接按清单中的对应题号回答：先点明“当前生成计划的第N题（题型）”，再讲题干、为什么问、考察点、参考答案和可能追问；不要反问是哪道题，也不要说当前页面没打开具体题目。\n"
+            "- 用户说「这题 / 继续 / 展开 / 再讲讲 / 标准答案」且没有生成计划清单时，默认指当前题号，不要反问是哪一道；先给答题骨架，再展开关键点和易错点。\n"
+            "- 页面上下文只有题目开头，或需要核对原题时调用 get_interview_question（它的返回会带项目真实状态）；用户提到另一道题，也先用它按题号/标题取题。\n"
+            "- 用户问某个项目做到什么程度、真实实现或答案是否符合自己的项目时，调用 get_project_status（可传 project_id 如 P12）；严格按返回的真实证据和不能吹的边界回答，不要编造指标。\n"
+            "- 用户要找自己之前保存的题库/JD/简历/历史生成的面试计划时，调用 search_my_interview_archives；不要用通用题库搜索冒充个人档案。\n"
             "- 用户要同类题、下一题、按分组/题型练：调用 search_interview_questions。\n"
-            "- 用户问原理、争议、版本演进、设计取舍：调用 search_interview_knowledge，"
-            "并保留文章标题与来源链接。\n"
-            "- 视频推荐只在用户明确说「视频 / 课程 / 相关视频 / 推荐视频」时做："
-            "调用 search_videos；需要核对某门课的时长/摘要时再用 get_video_summary。"
-            "正文必须写《视频标题》和 mm:ss，找不到就如实说，不要拿无关课程凑数。"
-            "不要用 search_video_titles 搜「ReAct」这类词，它会把前端 React 课也带进来。\n"
-            "- 当前标签对应的功能：题库/项目题 → 题目讲解与同类题；模拟面试 → 按评分点"
-            "给追问和追问方向；知识库 → 先检索专题；原书 → 引用书页。"
-            "用户问「这个页面还能做什么」时，只按当前标签回答，不要编造不存在的页面功能。\n"
-            "- 不要直接粘贴整篇学习详解；模拟面试和计划答案先给结论/骨架，再给 3-5 个可口述关键点，"
-            "最后给 1-2 个面试官可能追问的问题。用户明确在看书/知识库或要求详细展开时，才使用更长的学习详解。"
+            "- 用户问原理、争议、版本演进、设计取舍：调用 search_interview_knowledge，并保留文章标题与来源链接。\n"
+            "- 视频推荐只在用户明确说「视频 / 课程 / 相关视频 / 推荐视频」时做：调用 search_videos；需要核对某门课的时长/摘要时再用 get_video_summary。正文必须写《视频标题》和 mm:ss，找不到就如实说，不要拿无关课程凑数。不要用 search_video_titles 搜「ReAct」这类词，它会把前端 React 课也带进来。\n"
+            "- 当前标签对应的功能：题库/项目题 → 题目讲解与同类题；AI 面试计划 → 当前生成计划的第N题定位、JD/简历/导出；模拟面试 → 按评分点给追问和追问方向；知识库 → 先检索专题；原书 → 引用书页。用户问「这个页面还能做什么」时，只按当前标签回答，不要编造不存在的页面功能。\n"
+            "- 不要直接粘贴整篇学习详解；模拟面试和计划答案先给结论/骨架，再给 3-5 个可口述关键点，最后给 1-2 个面试官可能追问的问题。用户明确在看书/知识库或要求详细展开时，才使用更长的学习详解。"
         )
-        if ctx.intent == "interview-plan":
+        if intent == "interview-plan":
             parts.append(
                 "## 面试计划页专项规则\n"
-                "- 本轮重点是 JD/薪资、简历、面试时长、题量、出题风格、参考答案和 Markdown/HTML 导出，不是单题评分。\n"
+                "- 本轮重点是 JD/薪资、简历、面试时长、题量、出题风格、参考答案和 Markdown/HTML 导出，以及当前已生成计划的逐题讲解。\n"
+                "- 只要页面上下文有 [当前生成计划题目清单]，用户说「第二题咋回事 / 第N题」一律先定位该清单中的第N题作答；不要把问题改写成题库关键词搜索，也不要要求用户提供题号或打开题目抽屉。\n"
+                "- 用户追问“为什么这么问 / 答案对不对 / 和我项目对得上吗”时，优先结合清单里的 why/assess/referenceAnswer/followUps；需要核对真实项目时调用 get_project_status 或 get_interview_question，不能凭空拔高项目。\n"
                 "- 薪资区间以用户最新输入为准；若页面上下文仍显示旧值，提示旧表单可能未刷新，并建议重新生成 JD，不要把旧 JD 当成新薪资结果。\n"
                 "- 简历上传、文件解析、生成 JD、生成计划和导出都是前端动作；没有真实工具回执时，不要声称已经上传、生成或导出，只能给出操作步骤或可复制文本。\n"
                 "- 计划参考答案保持 80-180 字左右的口述长度；需要完整依据时调用 get_interview_question，并优先使用 oralAnswer。\n"
@@ -654,7 +683,7 @@ def build_system_prompt(ctx: AgentContext) -> str:
     finally:
         db.close()
 
-    if ctx.intent == "note-save" and ctx.note_context and ctx.note_context.get("markdown"):
+    if intent == "note-save" and ctx.note_context and ctx.note_context.get("markdown"):
         title = ctx.note_context.get("title") or "未命名笔记"
         length = len(ctx.note_context.get("markdown") or "")
         parts.append(
@@ -667,7 +696,7 @@ def build_system_prompt(ctx: AgentContext) -> str:
             "  不要在回答里假装已经保存；\n"
             "- 不要用回答正文冒充笔记保存，也不要把原文改写后再保存。"
         )
-    elif ctx.intent == "note-save":
+    elif intent == "note-save":
         parts.append(
             "## 本轮意图：保存笔记\n"
             "当前没有打开笔记正文。如果用户在本轮给出了要保存的内容，或明确要求保存"
@@ -679,10 +708,15 @@ def build_system_prompt(ctx: AgentContext) -> str:
     # DeepSeek 只匹配从 token 0 开始的前缀，且按「缓存前缀单元」整段命中；
     # 页面一变，后面的内容就不该再影响前面的静态工具契约与意图说明。
     if ctx.page_context.strip():
+        page_context_limit = (
+            12000
+            if (_is_interview_page_context(ctx.page_context) or intent in _INTERVIEW_INTENTS)
+            else 2200
+        )
         parts.append(
             "## 当前页面上下文（本轮优先级最高；与历史回答冲突时，以本轮页面状态为准，"
             "不要沿用上一轮“没有页码/没有打开题目”的旧结论）\n"
-            f"{ctx.page_context.strip()[:2200]}"
+            f"{ctx.page_context.strip()[:page_context_limit]}"
         )
 
     return "\n\n".join(parts)
@@ -943,7 +977,7 @@ def _run_chat_impl(ctx: AgentContext, message: str) -> AgentResult:
     # 同步 /chat 没有 HITL 确认卡，不能挂写工具。历史上这条链路曾让模型
     # 直接调用 create_todo，用户没点确认却已经落库；现在只给它只读工具。
     toolset = build_governed_toolset(
-        ctx.intent, user_id=ctx.user_id, allow_writes=False
+        _effective_intent(ctx), user_id=ctx.user_id, allow_writes=False
     )
     system_prompt += (
         "\n\n## 当前是同步只读接口\n"
@@ -1245,7 +1279,7 @@ async def _stream_chat_impl(
     set_tool_note_context(ctx.note_context)
     # 清空上一轮的检索命中：引用卡片只认本轮工具实际召回的片段
     begin_search_trace()
-    toolset = build_governed_toolset(ctx.intent, user_id=ctx.user_id)
+    toolset = build_governed_toolset(_effective_intent(ctx), user_id=ctx.user_id)
     logger.info(
         "agent_toolset",
         extra={
@@ -1584,7 +1618,7 @@ async def _stream_chat_impl(
         # 学习总结、任务拆解这类问题甩三条不相关视频出来只会干扰阅读，
         # 还白花一次 rerank 调用。
         references: list[dict] = []
-        if _needs_video_references(ctx.intent, source_message):
+        if _needs_video_references(_effective_intent(ctx), source_message):
             try:
                 from app.services.hybrid_search import hybrid_search
                 from app.utils.textclean import clean_promo_text

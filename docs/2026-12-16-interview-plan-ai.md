@@ -1,6 +1,6 @@
 # P2 面试 Agent：AI 模拟面试计划功能交付报告
 
-> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十四节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖；v7.5.0 新增第十四节资料档案）
+> 状态：部分现行（第一至九节为 2026-12-16 早间交付与晚些时候的修复留档；当天下午起已放宽本地超时并改为 RQ 后台队列，最新口径见第十至十五节。早间正文里的 `timeout_s=220`、同步接口直接返回计划和「后续建议加异步」均已被后续改造覆盖；v7.3.1 的 1800s/40min 等值已被 v7.4.0 第十三节收敛覆盖；v7.5.0 新增第十四节资料档案；v7.6.0 新增第十五节面试助手读屏与知识库接入）
 
 - 日期：2026-12-16
 - 仓库：`C:\SiteYeb`
@@ -273,3 +273,36 @@
 | 数据库迁移与回填 | 生产库 `alembic current = e5f6a7b8c9d0 (head)`，`interview_archives` 表/索引/外键存在；9 条历史成功任务已回填为 JD/题库档案 |
 | 浏览器验收（Playwright，1706×1090） | 页面显示 `v7.5.0`；题库档案显示自动归档项并能「查看题库」载入 5 题计划；手动保存简历/删除、手动保存 JD/删除均成功，空态与计数正确；无新增接口报错 |
 | 产品版本 | `frontend/package.json` / `package-lock.json` 升到 `7.5.0` |
+
+## 十五、面试助手读屏、生成计划第 N 题定位与知识库接入（2026-12-16 晚，v7.6.0）
+
+背景：v7.5.0 后用户反馈 AI 计划页明明显示着生成后的题目，右侧助手却回答“当前页面没打开具体题目”；说「第二题咋回事」也无法定位到当前生成计划的第 2 题；同时助手缺少「我的题库、项目状态」作为基础知识来源。排查出三处根因：计划页只把表单草稿写进助手上下文、生成结果 `plan.questions` 从未进入页面上下文；前端意图未识别「第N题 / 第N道题」；后端面试页页面上下文被硬截断为 2200 字，且后端没有项目状态和个人档案检索工具。
+
+### 15.1 生成计划结果进入屏幕上下文
+
+- `interviewContextStore` 新增 `planContext`（标题、公司/岗位/薪资、总时长、按题号排列的题目快照：题干/题型/难度/时长/why/assess/followUps/referenceAnswer/answerOutline/bankQuestionId）；`InterviewPlanTab` 监听 `plan` 写入并在切换/清空时清理；`useAssistantPageContext` 订阅该状态。
+- `assistantPageContext` 在存在生成结果时输出 `[当前生成计划题目清单]` 与页面规则：禁止回答“当前页面没打开具体题目”，要求按清单题号定位第 N 题；未生成时仍只带表单草稿。前端 `MAX_CONTEXT_CHARS` 从 9000 提升到 12000。
+- 后端 `chat_agent` 在面试页把 `page_context_limit` 从 2200 提升到 12000（其他页面仍 2200）。20 题计划格式化后约 6–7k 字，完整装入上下文。
+
+### 15.2 意图识别与面试页兜底
+
+- 前端 `clientPrompts.ts` 新增 `INTERVIEW_QUESTION_ORDINAL_RE`，把「第N题 / 第N道题 / 第N个题」识别为面试题追问；媒体端与 Lite 的面试提示词模板同步更新，明确当前计划第 N 题优先按生成清单定位。
+- 后端 `chat_agent` 新增 `_is_interview_page_context` / `_effective_intent`：在面试页面若意图为 None/chat/knowledge-qa/question-answer，自动按 `interview-question` 走面试教练工具与提示词（`note-save` 等写动作意图不抢占）。
+- 强化面试教练与 AI 计划页专项提示词：遇到 `[当前生成计划题目清单]` 必须先按题号作答，并优先结合项目真实状态与题库原题。
+
+### 15.3 项目状态与个人题库/档案知识库
+
+- 项目状态：新增只读服务 `services/interview_projects.py`，读取 `backend/app/data/interview_projects.json`；该 JSON 由前端 `frontend/src/data/interview/projectProfiles.json` 作为唯一事实源同步（Dockerfile 构建时复制），`projectProfiles.ts` 改为 import JSON。新增工具 `get_project_status(project_id, query)`；`interview_library.format_question` 为项目题自动追加「我的项目真实状态（不能吹的边界）」，`format_question_brief` 增加项目 ID；容器实测 `project_profile_count() == 23`。
+- 个人档案：新增工具 `search_my_interview_archives(kind, query, archive_id)`，按 ContextVar 当前用户 ID 严格隔离检索 `interview_archives` 中保存的题库/JD/简历；支持列出最近档案、关键词/题号检索、按 `archive_id` 看详情。
+- 工具治理：`tool_registry.py` 注册 `get_project_status`（无需登录）与 `search_my_interview_archives`（`requires_login=True`）；`skills.py` 的 `interview-coach` / `lite-interview-coach` 升到 1.2.0 并挂入两个新工具，`max_total_tool_calls` 提到 6；`ALL_TOOLS` 达到 20 个（不含 `ask_user`）。
+
+### 15.4 验证与部署
+
+| 项 | 结果 |
+| --- | --- |
+| 后端全量 pytest（隔离库） | **191 passed，2 skipped**（新增 `test_interview_assistant_context.py` 3 例：面试页有效意图与长上下文保留、项目状态/题库真实状态注入、个人档案按 user_id 隔离；同步更新 `test_tool_governance.py`、`test_video_reference_intents.py`） |
+| 前端全量 Vitest / 构建 | **60 文件 / 459 用例通过**（补充 `assistantPageContext.test.ts`、`chatIntent.test.ts`、`interviewPlanQueue.test.tsx` 断言）；`npm run build` 通过 |
+| 部署 | 后端镜像重建并重启 backend / worker / interview-worker，健康检查通过；容器内 `project_profile_count() == 23`；首页返回 7.6.0 与 `index-DtMULm0p.js`；无新增数据库迁移 |
+| 浏览器验收 1（Playwright，AI 计划页） | 登录 `uiqa`，进入 AI 面试计划 → 题库档案 → 查看题库（5 题归档计划），发送「第二题咋回事」：请求 `intent=interview-question`，`page_context` 含 `[当前生成计划题目清单` 与 `第2题`、不再含“当前没有打开具体题目”；助手回答“第2题｜项目追问｜中档｜约6分钟（原题库 X-MINE-09）”即 SlimTrack 多租户 FastAPI+Redis 缓存一致性题，并给出解释与追问。截图 `.ui-audit/v760-assistant-q2.png` |
+| 浏览器验收 2（Playwright，面试页） | 问「P12 项目现在做到什么程度了？简单说三点」：助手调用 1 次工具，回答 P12 真实状态（三类执行器、S1–S8 闸门/暂停恢复/人工审批、证据链回放、MinIO/S3 元数据分离、P12M 六视角原型）并明确边界“本地开发版本，未部署公网；P12M 别说已上线产线” |
+| 产品版本 | `frontend/package.json` / `package-lock.json` 升到 `7.6.0` |

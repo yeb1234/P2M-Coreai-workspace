@@ -71,7 +71,7 @@
 | 前端构建 `npm run build` | 通过（含 `tsc -b`） |
 | 容器部署与数据库迁移 | 已重建 `backend` / `frontend` / `worker` / `interview-worker`；生产库 `alembic_version=b2c3d4e5f6a7`，`interview_schedules` / `interview_reviews` 表已存在；`GET /health` 返回 200；未登录访问 `GET /api/interview/schedules` 返回 401（路由已注册） |
 
-> 后续：同日 v7.3.1 流式修复把 Alembic head 推进到 `c3d4e5f6a7b8`，前端基线更新为 60 文件 / 455 用例，后端仍 184 passed / 2 skipped；v7.4.0 生成日志与历史记录把 Alembic head 推进到 `d4e5f6a7b8c9`，前端基线 60 文件 / 457 用例、后端 185 passed / 2 skipped，产品版本 7.4.0；v7.5.0 资料档案把 Alembic head 推进到 `e5f6a7b8c9d0`，前端基线 60 文件 / 458 用例、后端 188 passed / 2 skipped，产品版本 7.5.0。当前版本口径见 `CHANGELOG.md` 顶部与 `docs/versioning.md`。
+> 后续：同日 v7.3.1 流式修复把 Alembic head 推进到 `c3d4e5f6a7b8`，前端基线更新为 60 文件 / 455 用例，后端仍 184 passed / 2 skipped；v7.4.0 生成日志与历史记录把 Alembic head 推进到 `d4e5f6a7b8c9`，前端基线 60 文件 / 457 用例、后端 185 passed / 2 skipped，产品版本 7.4.0；v7.5.0 资料档案把 Alembic head 推进到 `e5f6a7b8c9d0`，前端基线 60 文件 / 458 用例、后端 188 passed / 2 skipped，产品版本 7.5.0；v7.6.0 面试助手读屏与知识库接入不新增迁移，Alembic head 仍为 `e5f6a7b8c9d0`，前端基线 60 文件 / 459 用例、后端 191 passed / 2 skipped，产品版本 7.6.0。当前版本口径见 `CHANGELOG.md` 顶部与 `docs/versioning.md`。
 
 本轮未重跑 Playwright E2E，未做真实账号在浏览器里的写入/复盘端到端验收；前端构建与后端路由已有自动化测试覆盖，但页面交互仍需在登录态下人工点一遍。
 

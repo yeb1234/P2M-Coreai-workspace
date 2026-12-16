@@ -26,11 +26,11 @@ backend/
     worker.py        RQ SimpleWorker，单可执行入口按 WORKER_QUEUES 消费 ai_jobs / background / interview_plan；带启动恢复与 20s 面试任务对账
     auth.py          密码哈希 / 校验、登录令牌
     routers/         19 个业务路由（前缀见下表）
-    services/        70 个服务模块（检索 / 转录 / 记忆 / Agent / 面试 / 管理）
+    services/        72 个服务模块（检索 / 转录 / 记忆 / Agent / 面试 / 管理）
     agents/          chat_agent、plan_agent、tools
     core/            CSRF、异常处理、观测等中间件
-  alembic/           迁移版本（11 个 revision，链见「数据与迁移」）
-  tests/             31 个测试文件
+  alembic/           迁移版本（13 个 revision，链见「数据与迁移」）
+  tests/             33 个测试文件
   scripts/           回填 / 建块 / 去重 / 迁移 / 回归脚本
 ```
 
@@ -124,7 +124,7 @@ python -m compileall app
 python -m pytest tests -q
 ```
 
-`backend/tests` 共 32 个测试文件，隔离测试库 + Redis DB 1 全量 **188 passed，2 skipped**（2026-12-16 v7.5.0）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py`、`test_interview_schedules.py` 与 `test_interview_archives.py` 已含 API 路由级用例（入队/去重/额度、日志事件链、历史分页/筛选/删除/用户隔离、安排 CRUD、周历联动、复盘、资料档案去重/筛选/详情/删除/跨用户 404、非法参数 422）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
+`backend/tests` 共 33 个测试文件，隔离测试库 + Redis DB 1 全量 **191 passed，2 skipped**（2026-12-16 v7.6.0）。多数是 service 直连单元断言，部分用 `monkeypatch` / 临时库 fixture；`test_interview_plan_jobs.py`、`test_interview_schedules.py`、`test_interview_archives.py` 与 `test_interview_assistant_context.py` 已含 API/助手上下文级用例（入队/去重/额度、日志事件链、历史分页/筛选/删除/用户隔离、安排 CRUD、周历联动、复盘、资料档案去重/筛选/详情/删除/跨用户 404、非法参数 422、面试页有效意图与 12000 字上下文、项目状态/题库真实状态注入、个人档案按用户隔离）。`pytest` 只在开发 venv 里安装，运行镜像没有；容器内不要用 `scripts/run_unit_tests.py` 代替全量 pytest，它只覆盖 `unittest.TestCase` 和无 fixture 的裸函数。隔离测试库命令见 `docs/testing-workflow.md` 第 3.3 节。
 
 回归脚本：
 

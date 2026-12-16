@@ -1,6 +1,6 @@
 # 工具与 Skill 治理层
 
-> 状态：现行（最后校对 2026-11-30；工具表按 `tool_registry.py:46-226` 的 18 个 `ToolSpec` 重抄）
+> 状态：现行（最后校对 2026-12-16；工具表按 `tool_registry.py` 的 20 个 `ToolSpec` 重抄）
 
 这份文档对应 `backend/app/agents/` 下的五个文件：
 
@@ -16,7 +16,7 @@
 
 每个工具必须有 `ToolSpec`，启动时校验一一对应。新增一个 `@tool` 却忘了补元数据，应用会在导入阶段直接报错，而不是悄悄多挂一个工具。
 
-当前注册的 18 个工具：
+当前注册的 20 个工具：
 
 | 工具 | 超时 | 单轮上限 | 重试 | 登录 |
 |---|---:|---:|---:|---|
@@ -37,6 +37,8 @@
 | `search_interview_questions` | 8s | 2 | 0 | 否 |
 | `get_interview_question` | 8s | 2 | 0 | 否 |
 | `search_interview_knowledge` | 8s | 2 | 0 | 否 |
+| `get_project_status` | 8s | 3 | 0 | 否（项目档案只读） |
+| `search_my_interview_archives` | 8s | 3 | 0 | 是（按用户隔离） |
 | `ask_user` | 1s | 1 | 0 | 否（HITL 澄清 / 确认） |
 
 `ToolSpec` 还带：
@@ -69,18 +71,19 @@
 | `learning-planning` | `learning-path` | 目标 / 路径 / 推荐 / 检索 |
 | `coding-helper` | `coding-helper` | 检索 / 标题 / 笔记 |
 | `task-planning` | `task-planning` | 目标 / 路径 / 笔记 |
-| `interview-coach` | `interview-question` | `search_interview_questions` / `get_interview_question` / `search_interview_knowledge` |
+| `interview-coach` | `interview-question` / `interview-plan` | `get_interview_question` / `search_interview_questions` / `search_interview_knowledge` / `get_project_status` / `search_my_interview_archives` / `search_videos`（单轮总预算 6） |
 | `note-library` | `note-save` | `save_note` / `summarize_and_save_note` |
 | `fallback` | 空/未知 | 只读检索三件套 |
 
-Lite profile 另有一组 7 个 `lite-*` 能力包（`skills.py:166-232`），不挂视频库与转写工具：`lite-general-answer`（零工具）、`lite-study-review`（`get_lite_learning_status`）、`lite-coding-helper` / `lite-task-planning`（`search_notes`）、`lite-interview-coach`（面试三件套）、`lite-note-library`（两个写笔记工具）、`lite-fallback`（只读：笔记 + 面试题）。因此 Lite 的 MCP 清单返回 11 个工具（6 个原生笔记 / 待办 / 日程 + 5 个只读 Agent 工具），`/api/assistant/capabilities` 按真正挂给模型的能力包算 10 个（含个人动作与 `ask_user`）；完整版注册表仍是 18 个。
+Lite profile 另有一组 7 个 `lite-*` 能力包（`skills.py:166-232`），不挂视频库与转写工具：`lite-general-answer`（零工具）、`lite-study-review`（`get_lite_learning_status`）、`lite-coding-helper` / `lite-task-planning`（`search_notes`）、`lite-interview-coach`（面试五件套：`get_interview_question` / `search_interview_questions` / `search_interview_knowledge` / `get_project_status` / `search_my_interview_archives`）、`lite-note-library`（两个写笔记工具）、`lite-fallback`（只读：笔记 + 面试题）。`interview-coach` 与 `lite-interview-coach` 均升至 1.2.0。因此 Lite 的 MCP 清单返回 11 个工具（6 个原生笔记 / 待办 / 日程 + 5 个只读 Agent 工具），`/api/assistant/capabilities` 按真正挂给模型的能力包算 10 个（含个人动作与 `ask_user`）；完整版注册表仍是 20 个。
 
 重要变化：
 
 - `question-answer` 仍然是零工具，纯知识回答不会被视频库带跑；
 - 其他意图不再拿 `ALL_TOOLS`，只拿自己能力包里的工具；
 - 未识别意图走 `fallback`，只允许只读检索，不再全量放开；
-- `requires_login=True` 的工具在匿名请求里会被过滤，避免读到别人的画像、路径或笔记。
+- `requires_login=True` 的工具在匿名请求里会被过滤，避免读到别人的画像、路径或笔记；`search_my_interview_archives` 还按当前用户 ID 二次过滤，跨用户档案不可见；
+- v7.6.0 起 `get_project_status` 与 `search_my_interview_archives` 加入面试教练与 Lite 面试教练：前者只读后端项目档案 JSON（与前端 `projectProfiles.json` 同源），后者只查 `interview_archives` 中当前用户的题库/JD/简历；二者均为只读、不写库、不触发 HITL 确认。
 
 ### 个人动作层（6.0 SmartAgents）
 

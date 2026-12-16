@@ -99,9 +99,15 @@ def test_intent_policy_is_not_all_tools():
         "get_interview_question",
         "search_interview_questions",
         "search_interview_knowledge",
+        "get_project_status",
         "search_videos",
         "get_video_summary",
     }
+    # 个人档案检索是登录用户专属能力，匿名请求不能拿到
+    assert "search_my_interview_archives" not in interview.tool_names
+    logged_in_interview = build_governed_toolset("interview-question", user_id=42)
+    assert "search_my_interview_archives" in logged_in_interview.tool_names
+    assert "get_project_status" in logged_in_interview.tool_names
 
     interview_plan = build_governed_toolset("interview-plan")
     assert "get_interview_question" in interview_plan.tool_names

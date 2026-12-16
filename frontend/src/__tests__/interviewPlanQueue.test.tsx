@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { InterviewPlanTab } from '../components/interview/InterviewPlanTab';
+import { useInterviewContextStore } from '../stores';
 import * as interviewApi from '../lib/interviewApi';
 import type { InterviewPlan, GeneratedInterviewJD } from '../data/interview/types';
 
@@ -233,6 +234,11 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     expect(screen.getByText(/面试计划已生成/)).toBeTruthy();
     expect(screen.queryByText('正在编排你的模拟面试计划')).toBeNull();
     expect(mockedFetchJob).toHaveBeenCalledWith('job-plan-12345678');
+    // 生成结果写入助手上下文，右侧助手才能定位“第二题”这类页面题目
+    const planContext = useInterviewContextStore.getState().planContext;
+    expect(planContext?.title).toBe('队列恢复测试计划');
+    expect(planContext?.questions.length).toBe(1);
+    expect(planContext?.questions[0]?.question).toBe('请设计一个刷新不丢任务的队列方案');
   });
 
   it('刷新后按当前用户恢复进行中的任务并继续轮询到结果', async () => {

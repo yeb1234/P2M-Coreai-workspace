@@ -4,7 +4,7 @@
 
 这份索引管全项目的文档：哪个文件讲什么、现在还可不可信、最后一次对照代码是哪天。写新文档或改老文档前，先在这里定位，不要另起一套。
 
-代码基线：`main` 已合并 7.0（`v7.0.0`）、7.1（`v7.1.0`）与 P2 7.2 Media / Transcribe / Lite（2026-11-20 收尾合并）；2026-12-16 此前已提交基线 `5f7b065`（7.3.0：集中版本号显示 + 面试安排/复盘助手），其前为 `e5cde73`（面试计划 RQ 队列化）、`dda9ec7`（本地超时放宽）、`04d6b5e`（项目追问与面试计划助手）。7.3.1 追加面试计划本地流式输出、120 分钟验收与窄栏 `PageTitle` 修复；7.4.0 追加生成历史、持久化日志（`interview_plan_job_logs`，迁移 `d4e5f6a7b8c9`）与超时收敛（计划 900s / JD 600s / 队列 20min）；7.5.0 追加面试资料档案（JD / 生成题库 / 考生简历独立存档，`interview_archives`，迁移 `e5f6a7b8c9d0`，见 `docs/2026-12-16-interview-plan-ai.md` 第十四节）。6.0 对照线 `P2U-3.0-LangChain` 冻结在 `cae8d1b` / `v6.0.0`。
+代码基线：`main` 已合并 7.0（`v7.0.0`）、7.1（`v7.1.0`）与 P2 7.2 Media / Transcribe / Lite（2026-11-20 收尾合并）；2026-12-16 此前已提交基线 `5f7b065`（7.3.0：集中版本号显示 + 面试安排/复盘助手），其前为 `e5cde73`（面试计划 RQ 队列化）、`dda9ec7`（本地超时放宽）、`04d6b5e`（项目追问与面试计划助手）。7.3.1 追加面试计划本地流式输出、120 分钟验收与窄栏 `PageTitle` 修复；7.4.0 追加生成历史、持久化日志（`interview_plan_job_logs`，迁移 `d4e5f6a7b8c9`）与超时收敛（计划 900s / JD 600s / 队列 20min）；7.5.0 追加面试资料档案（JD / 生成题库 / 考生简历独立存档，`interview_archives`，迁移 `e5f6a7b8c9d0`，见 `docs/2026-12-16-interview-plan-ai.md` 第十四节）；7.6.0 追加面试助手读屏与知识库接入（当前生成计划题目清单进入页面上下文、第 N 题定位、`get_project_status` / `search_my_interview_archives` 工具、面试教练 1.2.0，见同文档第十五节）。6.0 对照线 `P2U-3.0-LangChain` 冻结在 `cae8d1b` / `v6.0.0`。
 
 ## 状态怎么读
 
@@ -61,8 +61,8 @@
 - 前端页面：完整版 29 个 + Lite-only 3 个静态产品页（`ALL_PAGES` 32 个；Lite profile 保留 15 个）
 - zustand store 15 个（`src/stores/` 不含 `index.ts`）；hook 14 个（`src/hooks/` 不含 `index.ts`）
 - dashboard 插件 5 个（`src/plugins/`，`registry.ts` + `registerAllPlugins`）
-- 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 71 个（`backend/app/services/*.py`，不含 `__init__.py`）；ORM 模型 39 个（`models.py` 的 `__tablename__` 计数）
-- 测试（2026-12-16 v7.5.0 实测）：`src/__tests__` 59 个文件 + `tests/contracts` 1 个 = 60 个文件 / 458 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 32 个 `.py` 文件，188 passed / 2 skipped（隔离测试库 + Redis DB 1）。后端已有部分 API 路由用例（`test_interview_plan_jobs.py`、`test_interview_schedules.py`、`test_interview_archives.py`），多数仍 service 直连；`pytest` 未加入运行镜像。
+- 后端 router 19 个（`main.py` 的 `include_router` 计数，含 `mcp` / `ops`）；service 72 个（`backend/app/services/*.py`，不含 `__init__.py`）；ORM 模型 39 个（`models.py` 的 `__tablename__` 计数）
+- 测试（2026-12-16 v7.6.0 实测）：`src/__tests__` 59 个文件 + `tests/contracts` 1 个 = 60 个文件 / 459 个用例；`tests/e2e` 4 个规格（本轮未重跑）；`backend/tests` 33 个 `.py` 文件，191 passed / 2 skipped（隔离测试库 + Redis DB 1）。后端已有部分 API 路由用例（`test_interview_plan_jobs.py`、`test_interview_schedules.py`、`test_interview_archives.py`）及助手上下文用例（`test_interview_assistant_context.py`），多数仍 service 直连；`pytest` 未加入运行镜像。
 - Compose 服务 7 个：`postgres`、`redis`、`backend`、`audio-prep`、`frontend`、`worker`、`interview-worker`；队列三条：`ai_jobs`、`background`、`interview_plan`。
 - 面试题库 428 题：常规题 294 / 我的项目追问 56（18 个项目组）/ 手撕代码 78；前后端题库 JSON SHA256 前 12 位 `e4396203b49a`。
 
@@ -86,7 +86,7 @@
 | 文件 | 用途 | 状态 | 最后校对 |
 |---|---|---|---|
 | [run.md](run.md) | 本机怎么起：启动菜单、端口、dev 代理、常见起不来；已补 `interview-worker` 与启动脚本缺口 | 事实已核实 | 2026-12-16 |
-| [testing-workflow.md](testing-workflow.md) | 测试怎么跑、当前测试盘点与覆盖缺口（12-16 v7.5.0：前端 60/458、后端 32 文件 188 passed 2 skipped、已有部分 API 路由用例） | 部分现行 | 2026-12-16 |
+| [testing-workflow.md](testing-workflow.md) | 测试怎么跑、当前测试盘点与覆盖缺口（12-16 v7.6.0：前端 60/459、后端 33 文件 191 passed 2 skipped、已有部分 API 路由与助手上下文用例） | 部分现行 | 2026-12-16 |
 | [frontend-build-issue.md](frontend-build-issue.md) | 一次前端构建失败的完整排查留档（坑已不存在） | 历史留档 | 2026-11-16 |
 
 ### 部署与运维
@@ -196,7 +196,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [interview/01-project-evidence.md](interview/01-project-evidence.md) | 证据地图 E-01～E-38：结论、证据、文件行号、可讲边界；文末有 12-16 增补（37 ORM / 70 services / 面试安排与复盘） | 部分现行 | 2026-12-16 |
 | [interview/02-project-walkthrough.md](interview/02-project-walkthrough.md) | 8 步领读 + Mermaid：从入口到检索、Agent、部署与测试 | 现行 | 2026-11-30 |
 | [interview/03-interview-script.md](interview/03-interview-script.md) | 30 秒开场、STAR、六主题展开与追问准备 | 现行 | 2026-11-30 |
-| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照（55 文件 / 428、后端 134）+ 文末 12-16 增补（60/458、188 passed 2 skipped、队列/历史日志/资料档案实测） | 部分现行 | 2026-12-16 |
+| [interview/04-test-and-evaluation.md](interview/04-test-and-evaluation.md) | 测试与评估记录：12-13 历史快照（55 文件 / 428、后端 134）+ 文末 12-16 增补（现行 60/459、191 passed 2 skipped、队列/历史日志/资料档案/助手读屏实测） | 部分现行 | 2026-12-16 |
 | [interview/05-hardening-plan.md](interview/05-hardening-plan.md) | 安全现状、已知缺口与按优先级的加固计划 | 现行 | 2026-11-30 |
 
 ### 评估与专项报告
@@ -210,7 +210,7 @@ PR 目录自己有索引，从这里进入即可，不再重复列一份：[pr/R
 | [2026-12-16-local-llm-presets-report.md](2026-12-16-local-llm-presets-report.md) | 本地 Strata 下全量测试与双通道参数版本：字段隔离、密钥策略、验收与风险；第 9 节更正测试数为 180/451、超时默认 600 | 部分现行 | 2026-12-16 |
 | [2026-12-16-interview-question-bank-refresh.md](2026-12-16-interview-question-bank-refresh.md) | 面试题库拆成三条线的过程记录（390→422→428）；现行分布见第 9 节：428 题 / 18 项目组 / SHA `e4396203b49a` | 部分现行 | 2026-12-16 |
 | [2026-12-16-interview-bank-blog-update.md](2026-12-16-interview-bank-blog-update.md) | 面试题库并入博客 32 题和新项目追问的记录；文末更正为 428 题与最新测试口径 | 部分现行 | 2026-12-16 |
-| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节为 v7.5.0 资料档案（JD/题库/简历） | 现行 | 2026-12-16 |
+| [2026-12-16-interview-plan-ai.md](2026-12-16-interview-plan-ai.md) | AI 模拟面试计划与 JD：三步生成、简历解析、薪资校准、界面与实测；第十至十三节补本地超时放宽、RQ 队列化、本地流式输出、120 分钟 20 题验收与 v7.4.0 生成历史/日志/超时收敛；第十四节为 v7.5.0 资料档案（JD/题库/简历）；第十五节为 v7.6.0 面试助手读屏与知识库接入 | 现行 | 2026-12-16 |
 | [2026-12-16-interview-schedule.md](2026-12-16-interview-schedule.md) | 面试安排与复盘助手：两条新表与迁移 `b2c3d4e5f6a7`、7 个接口、`schedule_items` 周历联动、复盘与下一轮预填、规则版复盘助手与验证基线 | 现行 | 2026-12-16 |
 | [reports/](reports/) | 2026-11-17 专项报告 12 份：DB 索引清理、多用户架构复核、性能审计、字幕清洗 / 重转写、向量版本 | 历史参考 | 2026-11-17 |
 

@@ -11,6 +11,7 @@ import {
 } from '../stores';
 import { selectTodoProjection } from './projections/todo';
 import { profileForQuestion } from '../data/interview/projectProfiles';
+import type { InterviewPlanContext, InterviewPlanQuestionContext } from '../stores/interviewContextStore';
 import { getItemsForCalendarDates, getScheduleItemsForDate } from './projections/calendar';
 import { datePart, timePart } from './scheduleTime';
 import { toLocalDateString } from './date';
@@ -18,7 +19,7 @@ import { endOfWeek, eachDayOfInterval, parseISO, startOfWeek } from 'date-fns';
 import { PHASE_LABELS, type ScheduleItem } from '../types';
 import type { VideoItem } from './videoApi';
 
-const MAX_CONTEXT_CHARS = 9000;
+const MAX_CONTEXT_CHARS = 12000;
 const MAX_TRANSCRIPT_CHARS = 6000;
 const MAX_NOTE_CHARS = 5000;
 const MAX_MD_NOTE_CHARS = 60000;
@@ -282,9 +283,36 @@ function buildMdNotesContext(): AssistantPageContext {
   };
 }
 
+function formatPlanQuestionForAssistant(question: InterviewPlanQuestionContext): string {
+  const reference = question.referenceAnswer
+    ? `参考答案：${truncateText(question.referenceAnswer, 360)}`
+    : question.answerOutline.length
+      ? `参考要点：${truncateText(question.answerOutline.slice(0, 5).join('；'), 360)}`
+      : '';
+  return [
+    `第${question.order}题｜${question.typeLabel || '面试题'}｜${question.difficulty || '难度未标'}｜约${question.minutes || '?'}分钟${question.bankQuestionId ? `｜原题库：${question.bankQuestionId}` : ''}`,
+    `题干：${truncateText(question.question, 500)}`,
+    question.why ? `为什么问：${truncateText(question.why, 180)}` : '',
+    question.assess.length ? `考察点：${question.assess.slice(0, 5).join('；')}` : '',
+    reference,
+    question.followUps.length ? `可能追问：${question.followUps.slice(0, 4).join('；')}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function buildGeneratedPlanContext(planContext: InterviewPlanContext): string {
+  const lines = [
+    `[当前生成计划题目清单（页面正在显示；用户说“第二题 / 第2题 / 这题”时按下列题号定位，不要反问是哪道题）]`,
+    `计划标题：${planContext.title || '未命名面试计划'}`,
+    `公司与岗位：${planContext.company || '未指定公司'} / ${planContext.role || '未填写岗位'}；薪资：${planContext.salary || '未指定'}；总时长：${planContext.durationMinutes || '?'} 分钟；共 ${planContext.questions.length} 道题`,
+    ...planContext.questions.map((question) => formatPlanQuestionForAssistant(question)),
+  ];
+  return lines.join('\n');
+}
+
 function buildInterviewContext(): AssistantPageContext {
-  const { tab, activeQuestion, activeArticle, bookLocation, projectGroups, planDraft } = useInterviewContextStore.getState();
+  const { tab, activeQuestion, activeArticle, bookLocation, projectGroups, planDraft, planContext } = useInterviewContextStore.getState();
   const tabLabel = INTERVIEW_TAB_LABELS[tab] || tab;
+  const hasGeneratedPlan = tab === 'plan' && Boolean(planContext && planContext.questions.length > 0);
   const projectGroupLine = tab === 'project' && projectGroups?.length
     ? `项目题分组（共 ${projectGroups.reduce((sum, group) => sum + group.count, 0)} 题）：${
         projectGroups.map((group) => `${group.label} ${group.count} 题（已掌握 ${group.mastered}）`).join('；')
@@ -296,14 +324,18 @@ function buildInterviewContext(): AssistantPageContext {
   const bookText = tab === 'books' && bookLocation?.text
     ? `\n[当前书页原文开头]\n${truncateText(bookLocation.text, 2400)}`
     : '';
+  const excerptLimit = hasGeneratedPlan ? 700 : 1600;
   const planDraftText = tab === 'plan' && planDraft
     ? [
         '\n[AI 面试计划表单快照]',
         `公司：${planDraft.company || '未填'}；岗位：${planDraft.role || '未填'}；薪资：${planDraft.salary || '未填'}`,
         `时长：${planDraft.durationMinutes} 分钟；风格：${planDraft.styles.join('、') || '默认'}；已生成计划：${planDraft.hasPlan ? '是' : '否'}`,
-        planDraft.jdExcerpt ? `\n[当前 JD 摘要]\n${truncateText(planDraft.jdExcerpt, 1600)}` : '',
-        planDraft.resumeExcerpt ? `\n[当前简历摘要]\n${truncateText(planDraft.resumeExcerpt, 1600)}` : '',
+        planDraft.jdExcerpt ? `\n[当前 JD 摘要]\n${truncateText(planDraft.jdExcerpt, excerptLimit)}` : '',
+        planDraft.resumeExcerpt ? `\n[当前简历摘要]\n${truncateText(planDraft.resumeExcerpt, excerptLimit)}` : '',
       ].filter(Boolean).join('\n')
+    : '';
+  const planContextText = hasGeneratedPlan && planContext
+    ? buildGeneratedPlanContext(planContext)
     : '';
 
   if (!activeQuestion && tab === 'knowledge' && activeArticle) {
@@ -334,6 +366,24 @@ function buildInterviewContext(): AssistantPageContext {
 
   if (!activeQuestion) {
     if (tab === 'plan') {
+      if (hasGeneratedPlan && planContext) {
+        const body = [
+          '当前页面：面试题库',
+          '当前标签：AI 面试计划',
+          `当前页面正在显示已经生成的模拟面试计划：《${planContext.title || '未命名面试计划'}》，共 ${planContext.questions.length} 道题。`,
+          planContextText,
+          planDraftText,
+          '\n当前页面规则：',
+          '- 用户说「第N题 / 第二题 / 这题 / 这第一题 / 第2题咋回事」时，直接定位到 [当前生成计划题目清单] 的第 N 题，先点明题号与题型，再解释题干、为什么问、考察点、参考答案和可能追问。',
+          '- 不要反问是哪一道题，也不要说“当前页面没打开具体题目”；这里说的第 N 题就是当前生成计划里的第 N 题，不是泛指题库。',
+          '- 需要核对原题或项目真实状态时，调用 get_interview_question / get_project_status / search_my_interview_archives；不要编造项目指标和边界。',
+        ].filter(Boolean).join('\n');
+        return {
+          kind: 'interview',
+          label: `已探测 AI 面试计划：共 ${planContext.questions.length} 题`,
+          promptContext: truncateText(body, MAX_CONTEXT_CHARS),
+        };
+      }
       return {
         kind: 'interview',
         label: '已探测 AI 面试计划页',
@@ -344,7 +394,7 @@ function buildInterviewContext(): AssistantPageContext {
           '这一页负责：按目标岗位/薪资生成 JD、载入或上传简历、按面试时长和风格生成带参考答案的模拟面试计划，并导出 Markdown/HTML。',
           '用户问 JD、薪资区间、简历解析、面试时长、题量、出题风格、计划导出或参考答案时，直接围绕这些表单字段和生成结果给可执行说明。',
           '不要声称已经替用户点击生成/上传/导出按钮；如果页面动作未由前端动作系统执行，只能给出操作步骤或提示用户点击对应按钮。',
-          '若用户要练某一道具体题，请他从题库打开题目，或让他提供题号/标题；需要检索题库时调用面试题库工具。',
+          '当前页面还没有展示生成后的计划结果；如果用户问第几题，请先确认计划是否已生成或让他重新生成。',
           planDraftText,
         ].join('\n'),
       };

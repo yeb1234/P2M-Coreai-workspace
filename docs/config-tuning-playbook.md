@@ -1,6 +1,6 @@
 # 配置与阈值调优手册
 
-> 状态：现行（2026-12-16 v7.5.0 核对：超时收敛为计划 900s / JD 600s / 队列 20min；`interview_plan_job_logs` 生成事件日志与历史记录管理；`interview_archives` 独立资料档案表）
+> 状态：现行（2026-12-16 v7.6.0 核对：超时收敛为计划 900s / JD 600s / 队列 20min；`interview_plan_job_logs` 生成事件日志与历史记录管理；`interview_archives` 独立资料档案表；面试页助手上下文上限 12000 字、其他页 2200 字）
 
 这份文档沉淀一个项目上线后**反复调整的不是业务逻辑，而是配置和阈值**的经验。重点不是背数字，而是知道有哪些旋钮、旋钮之间怎么互相约束、P2 现在实际设成了什么。
 
@@ -33,6 +33,7 @@
 | 后台任务 timeout | `20 分钟`（`1200s`） | `interview_plan_jobs.py` 的 `INTERVIEW_JOB_TIMEOUT_SECONDS`；覆盖单次计划 930s 预算 + 检索/入库余量。每次尝试各投递一个 RQ job、各自享有 20min timeout，而不是一个 job 包两次尝试 |
 | 任务最大尝试 | `2 次` | `INTERVIEW_JOB_MAX_ATTEMPTS`；失败后立即重新入队，退额度只退一次 |
 | 前端 / 网关 | 提交任务 POST 60s；状态轮询 GET 2s；日志轮询 3s（仅活跃任务）；nginx `/api` 3600s、上传 300s / 50m | 提交只负责入队，不再等整份计划生成 |
+| 面试页助手上下文 | 面试页 `12000` 字符；其他页面 `2200` 字符；前端页面上下文总上限 `12000` 字符 | `chat_agent.py` 的 `_is_interview_page_context` 分支与 `page_context_limit`；`frontend/src/lib/assistantPageContext.ts` 的 `MAX_CONTEXT_CHARS`。20 题生成计划格式化后约 6–7k 字，2200 字会截到前几题并导致“第 N 题”定位失败；`planContext` 只在有生成结果时注入，草稿表单不注入 |
 
 ### 2.2 队列与状态（与 `background-tasks.md` 互相对照）
 

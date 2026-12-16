@@ -52,6 +52,18 @@ from app.services.interview_library import (
     search_knowledge,
     search_questions,
 )
+from app.services.interview_projects import (
+    format_project_profile,
+    get_project_profile,
+    project_profile_count,
+    profiles as project_profiles,
+    search_projects,
+)
+from app.services.interview_archives import (
+    INTERVIEW_ARCHIVE_KIND_LABELS,
+    get_archive_for_user,
+    list_archives_for_user,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1046,6 +1058,242 @@ def search_interview_knowledge(query: str, limit: int = 3) -> str:
 
 
 @tool
+def get_project_status(project_id: str = "", query: str = "") -> str:
+    """查候选人各项目的当前真实状态知识库（P1–P12、ZB01–03 等）。
+
+    当用户问「P12 现在做到什么程度」「这个项目真实实现是什么」「答案和我项目对得上吗」
+    「项目状态/项目档案/项目边界」时调用。project_id 可填 P12、P4 等；
+    不填 project_id 但给 query 时按关键词搜索相关项目；两者都留空返回全部项目清单。
+    返回内容包含定位、当前状态与真实证据、技术栈和不能吹的边界，回答时必须以此为准。
+    """
+    if (project_id or "").strip():
+        profile = get_project_profile(project_id)
+        if profile is None:
+            return (
+                f"项目状态知识库里没有 {project_id}。"
+                f"可用项目共 {project_profile_count()} 个；可以不带 project_id 调一次看清单。"
+            )
+        return format_project_profile(profile)
+    if (query or "").strip():
+        rows = search_projects(query, limit=5)
+        if not rows:
+            return (
+                f"项目状态知识库里没有找到与「{query}」匹配的项目。"
+                "可以先不带参数调用一次，查看全部项目清单。"
+            )
+        if len(rows) == 1:
+            return format_project_profile(rows[0])
+        lines = [f"项目状态知识库匹配「{query}」的项目（共 {len(rows)} 个）："]
+        lines.extend(format_project_profile(item, brief=True) for item in rows)
+        lines.append("需要某个项目完整证据和边界时，用 get_project_status(project_id=...) 查详情。")
+        return "\n".join(lines)
+    lines = [
+        f"项目状态知识库（当前口径，共 {project_profile_count()} 个项目）：",
+    ]
+    lines.extend(format_project_profile(item, brief=True) for item in project_profiles())
+    lines.append("问某个项目进度/真实实现时，用 get_project_status(project_id=...) 取完整证据与边界。")
+    return "\n".join(lines)
+
+
+def _archive_meta_line(row) -> str:
+    kind_label = INTERVIEW_ARCHIVE_KIND_LABELS.get(row.kind, row.kind)
+    parts = [f"档案ID={row.id}", kind_label, str(row.title or "")]
+    if row.company or row.role:
+        parts.append(f"{row.company or '未指定公司'} / {row.role or '未填写岗位'}")
+    if row.kind == "bank":
+        content = row.content if isinstance(row.content, dict) else {}
+        plan = content.get("plan") if isinstance(content.get("plan"), dict) else {}
+        count = len(plan.get("questions") or [])
+        parts.append(f"{count} 道题")
+    if row.updated_at:
+        parts.append(row.updated_at.strftime("%Y-%m-%d %H:%M"))
+    return "｜".join(str(part) for part in parts if str(part).strip())
+
+
+def _format_archive_detail(row, *, query: str = "", max_chars: int = 5600) -> str:
+    lines = [f"个人面试档案：{_archive_meta_line(row)}"]
+    if row.summary:
+        lines.append(f"摘要：{row.summary}")
+    content = row.content if isinstance(row.content, dict) else {}
+    if row.kind == "bank":
+        plan = content.get("plan") if isinstance(content.get("plan"), dict) else {}
+        questions = plan.get("questions") if isinstance(plan.get("questions"), list) else []
+        normalized = (query or "").strip().lower()
+        matched = []
+        for index, item in enumerate(questions, start=1):
+            if not isinstance(item, dict):
+                continue
+            order = item.get("order") or index
+            haystack = " ".join(
+                str(item.get(key) or "")
+                for key in ("question", "why", "referenceAnswer", "typeLabel", "difficulty")
+            ).lower()
+            if normalized and normalized not in haystack:
+                # 也允许「第2题」「2」这类题号指代直接命中 order
+                if not (normalized in {f"第{order}题", f"第{order}", str(order)}):
+                    continue
+            matched.append((order, item))
+        selected = matched or (questions if not normalized else [])
+        if normalized and not selected:
+            lines.append(f"这份题库里没有直接匹配「{query}」的题目，下面列出全部题目标题供定位：")
+            for index, item in enumerate(questions[:20], start=1):
+                if isinstance(item, dict):
+                    order = item.get("order") or index
+                    lines.append(f"第{order}题｜{str(item.get('question') or '').strip()[:120]}")
+            return "\n".join(lines)[:max_chars]
+        if selected:
+            lines.append(f"题目清单（共 {len(questions)} 题，下面按题号列出）：")
+            for order, item in selected[:20]:
+                q_type = item.get("typeLabel") or item.get("type") or "面试题"
+                difficulty = item.get("difficulty") or "难度未标"
+                minutes = item.get("minutes") or "?"
+                lines.append("")
+                lines.append(f"第{order}题｜{q_type}｜{difficulty}｜约{minutes}分钟")
+                lines.append(f"题干：{str(item.get('question') or '').strip()}")
+                if item.get("why"):
+                    lines.append(f"为什么问：{str(item.get('why'))[:220]}")
+                assess = item.get("assess") or []
+                if isinstance(assess, list) and assess:
+                    lines.append("考察点：" + "；".join(str(x) for x in assess[:5]))
+                answer = item.get("referenceAnswer") or ""
+                if answer:
+                    lines.append("参考答案：" + str(answer)[:360])
+                outline = item.get("answerOutline") or []
+                if isinstance(outline, list) and outline:
+                    lines.append("回答要点：" + "；".join(str(x) for x in outline[:5]))
+                follow = item.get("followUps") or []
+                if isinstance(follow, list) and follow:
+                    lines.append("可能追问：" + "；".join(str(x) for x in follow[:4]))
+        else:
+            lines.append("这份题库没有题目内容。")
+    elif row.kind == "jd":
+        jd_text = str(content.get("jd") or "").strip()
+        lines.append("")
+        lines.append("JD 原文节选：")
+        lines.append(jd_text[:2800])
+        extra = str(content.get("extra") or "").strip()
+        if extra:
+            lines.append(f"补充说明：{extra[:400]}")
+    elif row.kind == "resume":
+        resume_text = str(content.get("resume") or "").strip()
+        lines.append("")
+        lines.append("简历原文节选：")
+        lines.append(resume_text[:2800])
+    return "\n".join(lines).strip()[:max_chars]
+
+
+@tool
+def search_my_interview_archives(
+    kind: str = "",
+    query: str = "",
+    archive_id: str = "",
+) -> str:
+    """检索当前登录用户保存的面试资料档案（之前的题库 / JD / 简历）。
+
+    当用户说「打开/看看我之前的题库」「我之前保存的简历/JD」「历史生成的面试计划」
+    「我之前那份题库第几题」时调用。kind 可填 bank（生成题库/模拟面试计划）、
+    jd（岗位 JD）、resume（简历），不确定就留空；query 填关键词或题号（如 P12、第二题）；
+    已知 archive_id 时直接传 archive_id 看详情。档案按当前登录用户严格隔离。
+    """
+    uid = _tool_user_id.get()
+    if uid is None:
+        return "需要登录后才能检索个人面试档案。"
+    safe_kind = (kind or "").strip().lower()
+    if safe_kind and safe_kind not in INTERVIEW_ARCHIVE_KIND_LABELS:
+        return "kind 只能是 bank / jd / resume，或留空表示全部类型。"
+    db = SessionLocal()
+    try:
+        if (archive_id or "").strip():
+            row = get_archive_for_user(db, uid, archive_id.strip())
+            if row is None:
+                return f"没有找到档案 {archive_id}，或它不属于当前登录用户。"
+            return _format_archive_detail(row, query=query)
+        rows, total = list_archives_for_user(
+            db,
+            uid,
+            kind=safe_kind or None,
+            limit=100,
+            offset=0,
+        )
+        if not rows:
+            kind_text = f"{INTERVIEW_ARCHIVE_KIND_LABELS.get(safe_kind, safe_kind)} " if safe_kind else ""
+            return f"当前账号还没有保存过{kind_text}面试档案。"
+        q = (query or "").strip().lower()
+        if not q:
+            lines = [
+                f"当前账号共有 {total} 份面试档案"
+                + (f"（{INTERVIEW_ARCHIVE_KIND_LABELS.get(safe_kind, safe_kind)}）" if safe_kind else "")
+                + "，最近保存："
+            ]
+            lines.extend("- " + _archive_meta_line(row) for row in rows[:10])
+            lines.append("要查看某份档案完整内容或某道题，传 archive_id；按关键词找请传 query。")
+            return "\n".join(lines)
+        tokens = [token for token in q.replace("，", " ").replace(",", " ").split() if token] or [q]
+        scored: list[tuple[int, object, list[str]]] = []
+        for row in rows:
+            meta = " ".join(
+                str(value or "")
+                for value in (row.title, row.company, row.role, row.salary, row.summary)
+            ).lower()
+            score = 12 if q in meta else 0
+            score += sum(2 for token in tokens if token in meta)
+            snippets: list[str] = []
+            content = row.content if isinstance(row.content, dict) else {}
+            if row.kind == "bank":
+                plan = content.get("plan") if isinstance(content.get("plan"), dict) else {}
+                for index, item in enumerate(plan.get("questions") or [], start=1):
+                    if not isinstance(item, dict):
+                        continue
+                    order = item.get("order") or index
+                    haystack = " ".join(
+                        str(item.get(key) or "")
+                        for key in ("question", "why", "referenceAnswer", "typeLabel", "difficulty")
+                    ).lower()
+                    qscore = 0
+                    if q in haystack or q in {f"第{order}题", f"第{order}", str(order)}:
+                        qscore += 10
+                    qscore += sum(2 for token in tokens if token in haystack)
+                    if qscore > 0:
+                        score += qscore
+                        snippets.append(f"第{order}题：{str(item.get('question') or '').strip()[:150]}")
+                if len(snippets) > 1:
+                    score -= min(4, len(snippets) - 1)
+            elif row.kind == "jd":
+                jd_text = str(content.get("jd") or "").lower()
+                if q in jd_text:
+                    score += 8
+                score += sum(2 for token in tokens if token in jd_text)
+            elif row.kind == "resume":
+                resume_text = str(content.get("resume") or "").lower()
+                if q in resume_text:
+                    score += 8
+                score += sum(2 for token in tokens if token in resume_text)
+            if score > 0:
+                scored.append((score, row, snippets))
+        if not scored:
+            return (
+                f"当前账号的 {total} 份面试档案里没有找到匹配「{query}」的内容。"
+                "可以不带 query 先列出最近档案。"
+            )
+        scored.sort(key=lambda triple: (-triple[0], str(triple[1].title or "")))
+        lines = [f"个人面试档案检索「{query}」命中 {len(scored)} 份（账号共 {total} 份）："]
+        for score, row, snippets in scored[:5]:
+            lines.append("")
+            lines.append("- " + _archive_meta_line(row))
+            for snippet in snippets[:3]:
+                lines.append(f"  {snippet}")
+            if row.summary and not snippets:
+                lines.append(f"  摘要：{row.summary}")
+        lines.append("\n需要完整题库/答案时，用 search_my_interview_archives(archive_id=...) 取详情。")
+        return "\n".join(lines)[:5600]
+    except Exception as exc:  # noqa: BLE001 - 工具失败返回可读文本
+        logger.warning("检索个人面试档案失败: %s", exc)
+        return f"检索个人面试档案失败：{exc}"
+    finally:
+        db.close()
+
+
+@tool
 def ask_user(
     question: str,
     options: list[str],
@@ -1137,5 +1385,7 @@ ALL_TOOLS = [
     search_interview_questions,
     get_interview_question,
     search_interview_knowledge,
+    get_project_status,
+    search_my_interview_archives,
     ask_user,
 ]

@@ -22,6 +22,7 @@ export function useAssistantPageContext(active: boolean) {
   const interviewBookLocation = useInterviewContextStore((state) => state.bookLocation);
   const interviewProjectGroups = useInterviewContextStore((state) => state.projectGroups);
   const interviewPlanDraft = useInterviewContextStore((state) => state.planDraft);
+  const interviewPlanContext = useInterviewContextStore((state) => state.planContext);
 
   // Todo / Calendar / Pomodoro / Time Center 页面上下文订阅。
   // 这些切片引用在 store 未变更时保持稳定，变化时驱动上下文刷新。
@@ -75,6 +76,7 @@ export function useAssistantPageContext(active: boolean) {
     interviewBookLocation?.text,
     interviewProjectGroups,
     interviewPlanDraft,
+    interviewPlanContext,
     scheduleItems,
     scheduleFilter,
     scheduleOrder,

@@ -144,3 +144,10 @@
 - **超时参数现行值**：本地单次下限 300s、`local_timeout_s` 默认 600s（可调 30–1800）；面试计划本地 900s / 预算 930s，JD 600s / 630s；队列作业超时 25 分钟、最多 2 次；`max_tokens` 按题量算（20 题 10200，上限 12000）。旧第 5 节的 180s/45s 为 12-13 时点值。
 - **队列化**：面试计划/JD 从同步 HTTP 改为 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，按 `user_id + kind` 隔离，刷新恢复；细节见 `docs/2026-12-16-interview-plan-ai.md` 第十、十一节与 `docs/background-tasks.md`。
 - **仍不能吹的**：本轮真实链路是内置浏览器手工验收，不是自动化 E2E；面试安排/复盘已重建容器并应用迁移，但尚未做登录态浏览器端到端验收；`local_timeout` 放宽属测试期策略，生产需收紧；没有 token 成本报表、没有全量端点鉴权测试、12 路以上并发未压测。
+
+### 8.1 2026-12-16 v7.6.0 增补（面试助手读屏与知识库）
+
+- **现行回归数字**：后端 **191 passed，2 skipped**（33 个 `test_*.py`）；前端 **60 个文件 / 459 个用例**；`npm run build` 通过；无新增数据库迁移（Alembic head 仍 `e5f6a7b8c9d0`）。
+- **新增用例**：`backend/tests/test_interview_assistant_context.py` 3 例（面试页有效意图与 12000 字上下文保留、项目状态/题库真实状态注入、个人档案按 user_id 隔离）；前端 `assistantPageContext.test.ts`、`chatIntent.test.ts`、`interviewPlanQueue.test.tsx` 补充生成计划题号上下文与「第N题」意图断言。
+- **真实链路实测（Playwright + 本地模型）**：AI 计划页载入 5 题归档计划后问「第二题咋回事」，请求 `intent=interview-question`、`page_context` 含 `[当前生成计划题目清单` 与第 2 题，回答命中当前计划第 2 题（项目追问，原题库 X-MINE-09）；面试页问 P12 项目现状，助手调用 1 次 `get_project_status` 并回答真实证据与“不能吹的边界”。截图 `.ui-audit/v760-assistant-q2.png`。
+- **仍不能吹的**：生成结果上下文由前端快照提供，页面未打开或已清空计划时助手不会再凭空看到该计划；项目档案是静态 JSON 同步副本（前端 `projectProfiles.json` 为唯一真源），不是实时扫描代码仓库；没有 token 成本报表与全量端点鉴权测试。

@@ -115,3 +115,11 @@
 3. 本地 embedding 服务 `host.docker.internal:1234` 未运行，检索降级为纯词法；会影响视频语义召回质量。
 4. 低相关视频过滤已用「量子纠缠」复测通过，但 embedding 恢复后仍需再测一次分数分布。
 5. 快速重建后浏览器可能持旧 `index.html`，动态 import 会 404；验收必须用新 query 参数或硬刷新。
+
+## v7.6.0 增补（2026-12-16）：面试助手读屏与知识库
+
+- **生成结果上下文**：`interviewContextStore.planContext` 保存 AI 计划页当前生成的题目清单（题号/题型/难度/题干/why/assess/followUps/referenceAnswer/answerOutline/bankQuestionId）；`InterviewPlanTab` 在 `plan` 变化时发布并清理，`useAssistantPageContext` 订阅；`assistantPageContext` 输出 `[当前生成计划题目清单]`，规则禁止回答“当前页面没打开具体题目”。
+- **上下文预算**：前端 `MAX_CONTEXT_CHARS` 9000→12000；后端面试页上下文截断 2200→12000（其他页面仍 2200）。20 题计划约 6–7k 字可整份带入。
+- **意图**：前端新增「第N题 / 第N道题 / 第N个题」识别；后端面试页对 None/chat/knowledge-qa/question-answer 兜底为 `interview-question`，写动作意图不抢占。
+- **知识库工具**：`get_project_status`（23 个项目档案，真实证据与不能吹的边界）、`search_my_interview_archives`（按登录用户检索已保存的题库/JD/简历）；`interview-coach` / `lite-interview-coach` 升 1.2.0，单轮工具预算 6。
+- **验收**：2026-12-16 Playwright 实测 AI 计划页问「第二题咋回事」返回当前计划第 2 题（X-MINE-09），面试页问 P12 状态调用 1 次工具并给出真实状态与边界；详见 `docs/2026-12-16-interview-plan-ai.md` 第十五节。

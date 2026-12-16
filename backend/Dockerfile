@@ -68,6 +68,7 @@ COPY configs/ ./configs/
 # 避免先手工复制到 backend/app/data 再忘记同步，导致助手读到旧题库。
 COPY frontend/src/data/interview/questions.json ./app/data/interview_questions.json
 COPY frontend/src/data/interview/knowledge.json ./app/data/interview_knowledge.json
+COPY frontend/src/data/interview/projectProfiles.json ./app/data/interview_projects.json
 
 # 去掉 Windows 检出带来的 CRLF，否则容器会报 "no such file or directory"
 COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

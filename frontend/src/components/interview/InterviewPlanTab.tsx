@@ -357,6 +357,37 @@ export const InterviewPlanTab: React.FC = () => {
     [durationMinutes, styles],
   );
   const setPlanDraftContext = useInterviewContextStore((state) => state.setPlanDraft);
+  const setPlanContext = useInterviewContextStore((state) => state.setPlanContext);
+
+  useEffect(() => {
+    if (!plan || !Array.isArray(plan.questions) || plan.questions.length === 0) {
+      setPlanContext(null);
+      return;
+    }
+    setPlanContext({
+      title: plan.title || '',
+      company: plan.company || '',
+      role: plan.role || '',
+      salary: plan.salary || '',
+      durationMinutes: Number(plan.durationMinutes) || 0,
+      generatedAt: plan.generatedAt || '',
+      questions: plan.questions.map((question, index) => ({
+        order: Number(question.order) > 0 ? Number(question.order) : index + 1,
+        typeLabel: question.typeLabel || question.type || '',
+        difficulty: question.difficulty || '',
+        minutes: Number(question.minutes) || 0,
+        question: question.question || '',
+        why: question.why || '',
+        assess: Array.isArray(question.assess) ? question.assess.slice(0, 6) : [],
+        followUps: Array.isArray(question.followUps) ? question.followUps.slice(0, 5) : [],
+        referenceAnswer: question.referenceAnswer || '',
+        answerOutline: Array.isArray(question.answerOutline) ? question.answerOutline.slice(0, 6) : [],
+        bankQuestionId: question.bankQuestionId || undefined,
+      })),
+      updatedAt: Date.now(),
+    });
+    return () => setPlanContext(null);
+  }, [plan, setPlanContext]);
 
   useEffect(() => {
     setPlanDraftContext({

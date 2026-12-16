@@ -19,6 +19,32 @@ export interface InterviewPlanDraftContext {
   updatedAt: number;
 }
 
+export interface InterviewPlanQuestionContext {
+  order: number;
+  typeLabel: string;
+  difficulty: string;
+  minutes: number;
+  question: string;
+  why: string;
+  assess: string[];
+  followUps: string[];
+  referenceAnswer: string;
+  answerOutline: string[];
+  bankQuestionId?: string;
+}
+
+/** AI 面试计划页当前正在展示的生成结果快照，供助手定位“第二题”这类指代。 */
+export interface InterviewPlanContext {
+  title: string;
+  company: string;
+  role: string;
+  salary: string;
+  durationMinutes: number;
+  generatedAt: string;
+  questions: InterviewPlanQuestionContext[];
+  updatedAt: number;
+}
+
 export interface InterviewBookLocation {
   bookId: string;
   page: number;
@@ -43,12 +69,15 @@ interface InterviewContextState {
   projectGroups: InterviewProjectGroup[] | null;
   /** AI 面试计划页当前表单摘要；只截取前文，避免把整份简历反复塞进全局订阅。 */
   planDraft: InterviewPlanDraftContext | null;
+  /** AI 面试计划页当前生成结果（题干、考察点、参考答案等），辅助定位“第 N 题”。 */
+  planContext: InterviewPlanContext | null;
   setTab: (tab: string) => void;
   setActiveQuestion: (question: InterviewQuestion | null) => void;
   setActiveArticle: (article: KnowledgeArticle | null) => void;
   setBookLocation: (location: InterviewBookLocation | null) => void;
   setProjectGroups: (groups: InterviewProjectGroup[] | null) => void;
   setPlanDraft: (draft: InterviewPlanDraftContext | null) => void;
+  setPlanContext: (plan: InterviewPlanContext | null) => void;
 }
 
 export const useInterviewContextStore = create<InterviewContextState>()((set) => ({
@@ -58,10 +87,12 @@ export const useInterviewContextStore = create<InterviewContextState>()((set) =>
   bookLocation: null,
   projectGroups: null,
   planDraft: null,
+  planContext: null,
   setTab: (tab) => set({ tab }),
   setActiveQuestion: (activeQuestion) => set({ activeQuestion }),
   setActiveArticle: (activeArticle) => set({ activeArticle }),
   setBookLocation: (bookLocation) => set({ bookLocation }),
   setProjectGroups: (projectGroups) => set({ projectGroups }),
   setPlanDraft: (planDraft) => set({ planDraft }),
+  setPlanContext: (planContext) => set({ planContext }),
 }));
