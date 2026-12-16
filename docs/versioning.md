@@ -22,15 +22,15 @@
 
 ## 发布流程
 
-1. 在 `frontend/` 执行 `npm version patch --no-git-tag-version` 或 `npm version minor --no-git-tag-version`（当前是 `minor` 升到 `7.6.0`）。
+1. 在 `frontend/` 执行 `npm version patch --no-git-tag-version` 或 `npm version minor --no-git-tag-version`（当前是 `patch` 升到 `7.6.1`）。
 2. 在 `CHANGELOG.md` 顶部记录这一版用户能感知到的变化。
 3. 运行前端测试与 `npm run build`，确认构建产物里的版本和构建戳已更新。
 4. 重建前端容器后，页面三处会同步显示：登录页左上角 `v<版本>` + `BUILD <构建戳>`、登录后顶栏左上角 `v<版本>`、浏览器标签标题 `P2 <版本> <Media|Lite>`。
 
 ## 当前口径
 
-- 当前版本：`7.6.0`（2026-12-16：面试助手读屏与生成计划第 N 题定位；项目状态知识库工具 `get_project_status`、个人面试档案检索 `search_my_interview_archives`；面试页上下文上限 2200→12000 字、面试页意图兜底；面试教练能力包 1.2.0）。
-- 上一版本：`7.5.0`（2026-12-16：面试资料档案——JD / 生成题库 / 考生简历三类独立存档，自动/手动归档、载入、删除，`interview_archives`）。
+- 当前版本：`7.6.1`（2026-12-16：桌面端 P2M Desktop 1.0.1 刷新/断网白屏修复——F5/Ctrl+R 安全刷新、离线页自动重连、`will-navigate`/延迟加载/`did-finish-load` 三处根因；前端 `AppErrorBoundary` + `vite:preloadError` 单次自动恢复）。
+- 上一版本：`7.6.0`（2026-12-16：面试助手读屏与生成计划第 N 题定位；项目状态知识库工具 `get_project_status`、个人面试档案检索 `search_my_interview_archives`；面试页上下文上限 2200→12000 字、面试页意图兜底；面试教练能力包 1.2.0）。
 - 上一版本：`7.4.0`（2026-12-16：面试计划/JD 生成历史、持久化生成日志（`interview_plan_job_logs`）、历史复用/删除、超时收敛回 900s/20min）。
 - 上一版本：`7.3.1`（2026-12-16：面试计划实时流式输出、本地长任务稳定完成、窄栏统一 `PageTitle` 修复）。
 - 上一功能版本：`7.3.0`（面试安排 + 复盘助手，2026-12-16）。

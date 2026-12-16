@@ -151,3 +151,10 @@
 - **新增用例**：`backend/tests/test_interview_assistant_context.py` 3 例（面试页有效意图与 12000 字上下文保留、项目状态/题库真实状态注入、个人档案按 user_id 隔离）；前端 `assistantPageContext.test.ts`、`chatIntent.test.ts`、`interviewPlanQueue.test.tsx` 补充生成计划题号上下文与「第N题」意图断言。
 - **真实链路实测（Playwright + 本地模型）**：AI 计划页载入 5 题归档计划后问「第二题咋回事」，请求 `intent=interview-question`、`page_context` 含 `[当前生成计划题目清单` 与第 2 题，回答命中当前计划第 2 题（项目追问，原题库 X-MINE-09）；面试页问 P12 项目现状，助手调用 1 次 `get_project_status` 并回答真实证据与“不能吹的边界”。截图 `.ui-audit/v760-assistant-q2.png`。
 - **仍不能吹的**：生成结果上下文由前端快照提供，页面未打开或已清空计划时助手不会再凭空看到该计划；项目档案是静态 JSON 同步副本（前端 `projectProfiles.json` 为唯一真源），不是实时扫描代码仓库；没有 token 成本报表与全量端点鉴权测试。
+
+### 8.2 2026-12-16 v7.6.1 增补（桌面端刷新与断网白屏）
+
+- **现行回归数字**：前端 **61 个文件 / 463 个用例**（新增 `appErrorBoundary.test.tsx` 4 例）；后端不变 **191 passed，2 skipped**；`npm run build` 通过；前端版本 `7.6.1`，桌面壳 `1.0.1`。
+- **桌面端实际验收（Electron/Playwright，开发壳 + win-unpacked 打包 exe）**：在线 F5 刷新正常；断网 F5 / 应用菜单「重新加载」（Ctrl+R 等价）进入本地 `offline.html`（显示目标地址、错误码、配置文件路径、每 3 秒自动检测说明）；服务恢复后自动重连业务页；离线页「立即重新连接」按钮可立即恢复；启动时服务未启动显示离线页、服务启动后自动重连。打包后 `P2M Desktop.exe` 同样通过。
+- **前端兜底实测**：`AppErrorBoundary` 单测覆盖正常渲染与抛错后显示「页面加载失败 + 重新加载」；`claimPreloadAutoReload` 覆盖 15 秒冷却内只自动刷新一次、storage 不可用时交给错误边界。
+- **仍不能吹的**：离线页只负责重连，不缓存业务页面内容（断网时不能继续浏览已加载过的页面）；桌面端自动重连依赖每 3 秒探测目标根路径返回 2xx/3xx，若 nginx 返回 5xx 会继续停留在离线页；没有对真实掉网（拔网线/关 Wi-Fi）与代理超时做长期稳定性压测。

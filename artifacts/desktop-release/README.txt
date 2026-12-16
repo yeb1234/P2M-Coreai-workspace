@@ -1,8 +1,8 @@
-P2M Desktop 1.0.0（Windows x64）
+P2M Desktop 1.0.1（Windows x64）
 ================================
 
 一、安装
-1. 双击 P2M-Desktop-1.0.0-x64.exe。
+1. 双击 P2M-Desktop-1.0.1-x64.exe。
 2. 选择安装目录，桌面和开始菜单会生成 P2M Desktop。
 3. 首次启动默认连接：http://192.168.3.247:12302
 4. 如果服务端还没启动，先启动 Docker；本机可访问：
@@ -60,18 +60,30 @@ P2M Desktop 1.0.0（Windows x64）
 7. 装到别的局域网电脑：安装包本身不需要 Node/Docker，只要能访问 192.168.3.247:12302 即可。
 8. 卸载：Windows 设置 -> 应用 -> P2M Desktop。
 
-六、本次修复校验
-- SHA256：FDD8102A331031284E7166412528FFC5971233ACF7A6CF27927D1A54B4648AC8
-- 视频接口实测：GET /api/videos/43304/file + Range: bytes=0-1023 -> 206，约 40ms。
-- 播放器实测：Electron 内 video.play() 返回 resolved，currentTime 正常推进。
-- 前端构建：npm run build 通过（tsc -b + vite build）。
+六、1.0.1 刷新与断网白屏修复
+- 刷新快捷键：F5 重新加载，Ctrl+R 重新加载，Ctrl+Shift+R 强制重新加载（忽略缓存）。在线时刷新当前业务页；离线时自动回到本地离线重连页。
+- 离线页：显示目标地址、错误码、配置文件路径；桌面端每 3 秒探测一次服务，恢复后自动重新进入业务页；也可点“立即重新连接”。
+- 修复白屏根因：
+  1) 旧版在 did-fail-load 回调里同步 loadFile(offline.html)，会继承上一次失败导航的 ERR_CONNECTION_REFUSED，离线页实际加载失败；
+  2) 旧版 will-navigate 把 file:// 离线页也当外部链接拦截；
+  3) 失败导航后 Chromium 还会发 did-finish-load，若此时重置离线状态会跳过离线页。
+  新版延迟到失败导航收尾后再加载离线页、允许本地 offline.html 导航，并保留内联兜底页防止极端白屏。
+- 前端兜底：路由懒加载 chunk 断网失败时 Vite 触发 vite:preloadError，15 秒冷却内只自动刷新一次；仍失败时由 AppErrorBoundary 显示“页面加载失败 + 重新加载”，不再整页空白。
+- 渲染进程异常退出：桌面壳监听 render-process-gone，800ms 后自动重载当前目标或离线页。
 
-七、当前构建说明
+七、本次构建校验
+- 安装包：P2M-Desktop-1.0.1-x64.exe
+- SHA256：E0C693D4D590419691A71D0B8ACB36C3A4BF27FC97F5736A12B2BCA29E1F06B4
+- Electron 壳实测：在线 F5 刷新；断网 F5 / 菜单重新加载进入 offline.html；服务恢复自动重连；离线页“立即重新连接”按钮恢复；启动时服务未启动显示离线页后自动重连；打包后的 win-unpacked exe 同样通过。
+- 前端构建：npm test 61 文件 / 463 用例通过，npm run build 通过（前端版本 7.6.1）。
+
+八、当前构建说明
 当前可执行壳使用 Electron。原因是本机没有 Rust/MSVC 工具链，Tauri 无法直接编译。
 前端是 React 19 + Vite（不是 Vue），Header、客户端标识和布局分流代码在 React 侧完成，
 后续装好 Rust/MSVC 后可以复用同一套前端逻辑迁移到 Tauri，不需要重写业务代码。
 
 源码位置：
   C:\Users\yeb12\WorkBuddy\Worktrees\SiteYeb\p2u-3-0-langchain-529238b4\desktop-shell
-  C:\Users\yeb12\WorkBuddy\Worktrees\SiteYeb\p2u-3-0-langchain-529238b4\src\lib\clientContext.ts
-  C:\Users\yeb12\WorkBuddy\Worktrees\SiteYeb\p2u-3-0-langchain-529238b4\src\components\layout\DesktopNav.tsx
+  C:\SiteYeb\frontend\src\lib\clientContext.ts
+  C:\SiteYeb\frontend\src\lib\preloadRecovery.ts
+  C:\SiteYeb\frontend\src\components\shared\AppErrorBoundary.tsx

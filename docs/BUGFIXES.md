@@ -116,6 +116,10 @@
 
 ### 2026-12-16
 
+- **[P1] 桌面端 P2M Desktop 断网刷新白屏，离线页实际从未加载成功** —— 用户反馈 exe 桌面端偶尔断网一刷新就白屏，只能看到空白或 Chromium 自带错误页。
+  根因有三层：① `main.cjs` 在 `did-fail-load` 回调里同步调用 `win.loadFile(offline.html)`，此时上一次失败导航未收尾，`loadFile` 继承 `ERR_CONNECTION_REFUSED` 的 rejection，离线页没有加载；② `will-navigate` 把 `file://` 离线页也当外部链接拦截（`shell.openExternal`），离线页导航被阻断；③ 失败导航后 Chromium 仍会对错误页再发 `did-finish-load`，若此时按 URL 重置离线状态会跳过延迟加载的离线页。前端另有路由懒加载 chunk 断网失败无 ErrorBoundary 导致整页空白的问题。
+  修法：桌面壳延迟 60ms 待失败导航收尾后再 `loadFile(offline.html)`；`will-navigate` 放行本地 `offline.html`；`did-finish-load` 在离线切换期不清状态；新增内联兜底页、渲染进程异常退出自动恢复（`render-process-gone`）、`did-fail-provisional-load` 兜底、`ERR_ABORTED` 忽略；F5 / Ctrl+R / Ctrl+Shift+R 统一走安全刷新；离线页每 3 秒探测服务并自动重连，保留手动重试按钮与 `online` 事件；前端新增 `AppErrorBoundary` 与 `vite:preloadError` 15 秒冷却单次自动刷新。桌面壳 1.0.1 + 前端 7.6.1；Electron 实测在线 F5、断网 F5 / 菜单重载、启动即离线、服务恢复自动重连、手动按钮与打包后 exe 均通过。
+
 - **[P1] 面试计划生成过程与历史结果不可追溯** —— 生成中/失败只有容器 stdout，页面刷新后旧计划和 JD 无法找回，也无法复用参数或删除。
   修法：新增 `interview_plan_jobs` 事件日志表 `interview_plan_job_logs`（迁移 `d4e5f6a7b8c9`，按 `job_id/user_id` 索引），双写标准 JSON 日志与 DB（`submitted/enqueued/started/stage/first_output/retry/done/failed/recovered`，写失败只降级）；新增 `GET /api/interview/plan/jobs` 历史分页、`GET /.../{id}/logs`、`DELETE /.../{id}`（进行中 409、跨用户 404，删除同步清日志）；前端新增「生成历史」面板支持查看结果/复用参数/日志/删除；超时收敛为计划 900s / JD 600s / 队列 20 分钟。`7.4.0`
 
