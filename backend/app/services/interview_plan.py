@@ -168,6 +168,8 @@ FULL_PLAN_MAX_QUESTIONS = 160
 # 边生成边看预算：剩余时间不够再跑一批时提前收尾，已生成的题目仍然落库。
 FULL_PLAN_MIN_REMAINING_SECONDS = 45
 FULL_PLAN_EXTERNAL_BUDGET_S = 900
+# 追问不机械固定为 2 条：按题目深度给 2–6 条层层加深的追问，归一化与前端展示同口径。
+MAX_FOLLOW_UPS = 6
 FULL_PLAN_CATEGORY_LABELS = {
     "agent-dev": "常规 Agent 开发",
     "agent-fde": "常规 Agent FDE",
@@ -437,7 +439,7 @@ def _split_multi_question_stem(text: str, follow_ups: list[str]) -> tuple[str, l
         cleaned = _clean_str(item, 140)
         if cleaned and cleaned not in merged:
             merged.append(cleaned)
-        if len(merged) >= 4:
+        if len(merged) >= MAX_FOLLOW_UPS:
             break
     return main, merged
 
@@ -508,7 +510,7 @@ def normalize_plan(
             5,
             120,
         )
-        follow_ups = _str_list(_pick(raw, "followUps", "follow_ups", "followUpsList"), 4, 140)
+        follow_ups = _str_list(_pick(raw, "followUps", "follow_ups", "followUpsList"), MAX_FOLLOW_UPS, 140)
         text, follow_ups = _split_multi_question_stem(text, follow_ups)
         outline = _str_list(
             _pick(raw, "answerOutline", "answer_outline", "answerHints", "answer_hints", "keyPoints"),
@@ -900,12 +902,35 @@ def _plan_prompt(
     # 本地 Qwen4 通道走紧凑模式：输入裁剪 + 输出字数约束，保证 3 分钟内能返回完整 JSON。
     jd_text = jd[:1800] if compact else jd[:4500]
     resume_text = resume[:2200] if compact else resume[:5200]
+    if is_full:
+        why_rule = "why 不超过 40 字，写清所属学习模块、考察点和承接哪一题/哪一层"
+        follow_spec = "2–6 条，按题目深度灵活决定：概念题 2–3 条，项目/场景/架构题 4–6 条；不机械固定 2 条，也不为凑数硬加"
+        follow_rule = (
+            f"followUps（{follow_spec}，每条只问一个独立追问、每条不超过 26 字，"
+            "沿主线层层加深：澄清边界/原理→实现与取舍→指标/验证→失败/降级/复盘；题干里没展开的小问放这里）"
+        )
+        answer_rule = "180–320 字，包含结论、原理、边界和结合简历/项目的答法"
+        outline_rule = "3–4 条回答要点"
+    elif compact:
+        why_rule = "why 不超过 25 字，写清考察点"
+        follow_rule = "followUps（2–4 条，按题目深度灵活决定；每条只问一个独立追问、每条不超过 24 字，层层加深；题干里没展开的小问放这里）"
+        answer_rule = "80–140 字，包含结论、原理和结合简历/项目的答法"
+        outline_rule = "3 条回答要点"
+    else:
+        why_rule = "why 不超过 40 字，写清所属模块、考察点和承接关系"
+        follow_rule = (
+            "followUps（2–6 条，按题目深度灵活决定：概念题 2–3 条，项目/场景/架构题 4–6 条；"
+            "每条只问一个独立追问、每条不超过 26 字，沿主线层层加深：澄清边界/原理→实现与取舍→指标/验证→失败/降级/复盘；"
+            "题干里没展开的小问放这里）"
+        )
+        answer_rule = "80–180 字，包含结论、原理和结合简历/项目的答法"
+        outline_rule = "2–4 条回答要点"
     compact_rules = ""
     if compact and not is_full:
         compact_rules = """
 紧凑输出要求（本次由本地模型执行，必须遵守）：
 - candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
-- 每道题：question 不超过 60 字，只问一个主问题；多个小问拆到 followUps，不要把追问塞进题干；why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2 条（每条不超过 20 字），answerOutline 3 条（每条不超过 20 字），referenceAnswer 80–140 字（结论+原理+结合本项目的可照读答案，不要只列关键词）。
+- 每道题：question 不超过 60 字，只问一个主问题；多个小问拆到 followUps，不要把追问塞进题干；why 不超过 25 字；assess 3 条（每条不超过 12 字），followUps 2–4 条（按题目深度灵活决定，每条不超过 24 字，层层加深），answerOutline 3 条（每条不超过 20 字），referenceAnswer 80–140 字（结论+原理+结合本项目的可照读答案，不要只列关键词）。
 - competencyWeights 4 项，timeline 3–4 段，resumeRisks 3 条，tips 4 条，closingQuestions 3 条。
 - 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
 """
@@ -914,39 +939,48 @@ def _plan_prompt(
         compact_rules = """
 本地模型输出要求（超全学习版必须遵守）：
 - candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
-- 每道题：question 控制在 60–80 字（硬上限 90 字），只问一个主问题；多个小问拆到 followUps；why 不超过 25 字；assess 3 条（每条不超过 12 字）；followUps 2–4 条（每条不超过 20 字）；answerOutline 3–4 条（每条不超过 20 字）；referenceAnswer 180–320 字（结论+原理+结合本项目的可照读答案）。
+- 每道题：question 控制在 60–80 字（硬上限 90 字），只问一个主问题；多个小问拆到 followUps；why 不超过 40 字（写清所属模块、考察点与承接关系）；assess 3 条（每条不超过 12 字）；followUps 2–6 条，按题目深度灵活决定（概念题 2–3 条，项目/场景/架构题 4–6 条；每条不超过 26 字，沿主线层层加深）；answerOutline 3–4 条（每条不超过 20 字）；referenceAnswer 180–320 字（结论+原理+结合本项目的可照读答案）。
 - 所有 JSON 字符串值内部禁止出现未转义的英文双引号（"），需要引用时改用中文引号「」或“”。
 - 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
 """
     if compact and not is_full:
-        question_style_rules = "- 题干只问一个主问题；不要把多个小问用问号或顿号串在同一句里，追问放 followUps。"
+        question_style_rules = "- 题干只问一个主问题；不要把多个小问用问号或顿号串在同一句里，追问放 followUps（数量按题目深度 2–4 条灵活决定）。"
     else:
         question_style_rules = (
             "- 题干控制：每道题的 question 是主问，控制在 60–80 个汉字（硬上限 90 字），一句话说清「场景 + 一个核心问题」。\n"
             "- 只考一个核心问题：不要把「是什么、怎么做、为什么、怎么验证、失败怎么办」等多个小问塞进题干。\n"
-            "- 多小问拆成主问 + 追问：需要继续深挖的内容放到 followUps（2–4 条，每条只问一个独立追问），主问和 followUps 不要重复；模型若把追问误写进题干，只保留最关键的一问作主问。"
+            "- 主问 + 灵活追问：多个小问拆成 followUps（2–6 条，按题目深度灵活决定：概念题 2–3 条，项目/场景/架构题 4–6 条；不机械固定 2 条，也不为凑数硬塞），每条只问一个独立追问，主问和 followUps 不要重复。\n"
+            "- 追问本身也层层加深：按「澄清边界/原理 → 实现细节与取舍 → 指标/验证 → 失败/降级 → 复盘迁移」推进，后一条追问承接前一条的回答继续往下挖；模型若把追问误写进题干，只保留最关键的一问作主问。"
         )
+    sequencing_block = """出题顺序与递进逻辑（先定路线再出题，必须执行）：
+- 综合排序三要素：① 要考察的项目/能力模块（按 JD 权重与简历真实经历排序，核心优先）；② 简易程度（基础概念 → 中档机制/实现 → 高级取舍/排障/架构）；③ 逻辑依赖（前置知识先考，综合应用后考），三者一起决定 questions 顺序，不要随机跳题。
+- 先规划后出题：先在内部排出「考察项目 → 难度 → 逻辑承接」路线（超全学习版写入 coveragePlan），再让 questions 严格按路线顺序输出；timeline 的阶段顺序与路线保持一致。
+- 一道一道加深挖：相邻题目要么沿同一考察主线再深挖一层，要么在前置模块考完后进入依赖它的下一模块；后一题要承接前一题的考点（why 写清承接关系），不要一道难一道易又不相干地乱跳。
+- 同层不重复、跨层可加深：同一考察方向的同一层次只出一题；若沿该方向继续深挖，必须从「概念/原理 → 实现细节 → 权衡取舍 → 指标验证 → 失败排障 → 复盘迁移」提升到更高的新层次，并在 why 里写清承接哪一题、加深的是哪一层；禁止把上一题换措辞、换项目名或换案例重出。
+- 整份计划内每个「主题 + 层次」只保留最有价值的一道题；题型（概念/场景/项目/系统/排障等）可随深度自然变化，但不得为了凑题重复同一层次考点。"""
     if is_full:
         category_label = FULL_PLAN_CATEGORY_LABELS.get(category, "自定义 JD")
         first_batch = FULL_PLAN_BATCH_SIZE
         quantity_block = f"""出题版本：超全学习版（{category_label}）——作为长期学习材料，题目数量由你决定，不设固定上限（本批先输出第 1 批约 {first_batch} 道；后续会按你说的 nextTopics 继续分批生成，直到覆盖完成）。不要为了控制总题数提前结束，也不要为了凑数出重复题或低价值八股。
 学习范围：围绕岗位 JD、简历、联网资料与题库参考，尽量完整覆盖核心能力、常见场景、易错边界和项目追问。"""
         timeline_rule = (
-            "timeline 用学习模块表示：phases 的 minutes 填建议学习时长即可，不要求合计等于某个固定分钟数；"
-            f"questions 本次只输出第 1 批约 {first_batch} 道，并给出 coveragePlan（建议 8–15 个互不重叠的学习模块，覆盖基础概念、工程实现、系统设计/架构取舍、项目深挖、场景排障、评测/成本/安全、行为面）、coveredTopics（本批实际覆盖的 2–4 个主题短词）和 nextTopics（尚未覆盖、下一批继续的 2–5 个模块）；done 先填 false。"
+            "timeline 用学习阶段表示：phases 按由浅入深排列 3–5 个阶段（顺序与 coveragePlan 一致），minutes 填建议学习时长即可，不要求合计等于某个固定分钟数；"
+            f"questions 本次只输出第 1 批约 {first_batch} 道，并给出 coveragePlan（按出题顺序排列的 8–15 个互不重叠学习模块，每项写成「模块名（难度：基础/进阶/高级）」，整体覆盖基础概念→工程实现→项目深挖→场景排障→系统设计/架构取舍→评测/成本/安全→行为面，模块间按依赖递进、不要随机排序）、coveredTopics（按本批实际出题顺序列 2–4 个主题短词）和 nextTopics（按下一批优先出题顺序列 2–5 个模块：优先尚未覆盖的路线模块，或本批刚展开、下一批要继续深挖的模块下一层；第一项必须紧接本批最后一题的深度或逻辑；不要退回已完成的基础模块）；done 先填 false。"
         )
         template_extra = """,
-  "coveragePlan": ["计划覆盖的 8–15 个学习模块，互不重叠"],
-  "coveredTopics": ["第 1 批实际覆盖的 2–4 个主题短词"],
-  "nextTopics": ["尚未覆盖、下一批继续的 2–5 个模块"],
+  "coveragePlan": ["按出题顺序排列的 8–15 个学习模块，每项写「模块名（难度：基础/进阶/高级）」"],
+  "coveredTopics": ["第 1 批按出题顺序实际覆盖的 2–4 个主题短词"],
+  "nextTopics": ["下一批按优先顺序继续的 2–5 个模块（优先未覆盖路线模块或本批展开主线的下一层；第一项紧接本批最后一题）"],
   "done": false"""
         full_rules = f"""
 超全学习版额外要求：
 - 题目要能当学习材料：每题 referenceAnswer 写到 180–320 字，讲清结论、机制、边界与面试口径；不要编造简历事实。
 - 第一批只输出完整框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 1 批题目，不要一次输出全部题。
-- 必须输出 coveragePlan、coveredTopics、nextTopics、done 字段；后续批次会只续写 questions/coveredTopics/nextTopics/done，并会带上已覆盖主题和已生成题干避免重复。
-- 覆盖计划要完整：先规划 8–15 个学习模块，再按 nextTopics 逐批覆盖；核心模块和重点场景没有覆盖完时 done 必须为 false，不要用 48/50 题当作条数上限。
-- 题型要混合，避免连续多题同一问法；题干控制在 60–80 字（最多不超过 90 字），只问一个主问题，多个小问拆成 followUps，不要把多个大问题塞进一道题。
+- 出题顺序不是分类罗列：先定 coveragePlan 路线，再按路线顺序出本批题；同一批内也按「基础→进阶→高级」和逻辑依赖推进，后一题承接前一题加深一层，不要把难题和简单题无序混排，也不要按题型随机拼盘。
+- 必须输出 coveragePlan、coveredTopics、nextTopics、done 字段；后续批次会只续写 questions/coveredTopics/nextTopics/done，并带上已覆盖主题、全部已生成题干和上一题停点，从停点继续往深处出题并严格避重。
+- 覆盖计划要完整：先规划 8–15 个学习模块，再按 nextTopics 顺序逐批覆盖；核心模块和重点场景没有覆盖完时 done 必须为 false，不要用 48/50 题当作条数上限。
+- 题型要混合，避免连续多题同一问法；题干控制在 60–80 字（最多不超过 90 字），只问一个主问题，多个小问拆成 followUps（数量按难度 2–6 条灵活决定），不要把多个大问题塞进一道题。
+- 追问也要递进：followUps 2–6 条，概念题 2–3 条、项目/场景/架构题 4–6 条；每条只问一个独立追问，并沿主线继续加深（边界/原理→实现/取舍→指标/验证→失败/降级→复盘），不要机械固定 2 条或重复主问。
 - JSON 字符串值内禁止出现未转义的英文双引号（"），需要引用时用中文引号「」或“”；不要输出尾随逗号。"""
         intro = (
             "你是一名严格但务实的技术面试官兼学习导师。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，"
@@ -990,6 +1024,8 @@ def _plan_prompt(
 风格偏好：{style_names}
 {style_rules}
 
+{sequencing_block}
+
 题干与追问写法：
 {question_style_rules}
 
@@ -999,7 +1035,7 @@ def _plan_prompt(
 2.1 优先使用 <question_bank> 里与 JD/简历匹配的个人题库题：复用或改写后，在 bankQuestionId 里填对应题库 id（如 "P2-..." / "B-..."）；如果题库里没有合适题或完全新写，bankQuestionId 留空，不要编造不存在的 id。尽量让至少一半题目来自个人题库。
 2.2 把岗位判断落实到计划里：jobSummary 开头先说明这是单岗位、同义改写还是多岗位融合（融合岗要写清主岗、兼岗与权重）；competencyWeights 与题目要覆盖融合后的公共能力和各方向差异化能力，不能只按原始岗位名称字面出题。例如 AI 应用开发 + FDE 融合岗，既要考 LLM/RAG/Agent 工程，也要考需求拆解、现场部署与排障。
 2.3 薪资写法只用于校准岗位级别与回答深度：保持用户原文口径（月薪/年薪/×薪/面议），不要改成别的区间，也不要在题目里写与用户填写冲突的薪资。
-3. 每道题给出：question、type、difficulty、minutes、why（为什么问这题，结合 JD/简历）、bankQuestionId、assess（3–5 个考察点）、followUps（2–4 条追问，每条只问一个独立追问；题干里没展开的小问放这里）、referenceAnswer（可直接照读的完整参考答案，80–180 字，包含结论、原理和结合简历/项目的答法）、answerOutline（2–4 条回答要点）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
+3. 每道题给出：question、type、difficulty、minutes、why（{why_rule}）、bankQuestionId、assess（3–5 个考察点）、{follow_rule}、referenceAnswer（可直接照读的完整参考答案，{answer_rule}）、answerOutline（{outline_rule}）。若复用个人题库，参考答案要吸收题库答案摘要并按本候选人改写，不能只给一句空话。
 4. {timeline_rule}
 5. 不要编造候选人没写过的经历；简历里没证据的点要放进 resumeRisks。
 6. type 只能用：{allowed_types}。
@@ -1223,9 +1259,10 @@ def _external_chunk_prompt(
 ## 分段生成要求（第 1/{total_chunks} 段，优先于上文“题目数量”要求）
 - 本次先输出完整计划框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 {start}–{end} 题，共 {count} 道题。
 - questions 数组只放这 {count} 道题，不要一次写满 {total_questions} 道；剩余题目下一轮续写。
-- 前半段主题分配：优先覆盖岗位最高频、最核心的主题，但不要把核心主题一次用尽；必须为后半段预留至少 2–3 个互补主题（例如系统设计、排障、项目取舍、评测或工程化），并让题型与难度在后半段有继续展开的空间。
-- 在 JSON 顶层额外输出 "coveredTopics": ["前半段已覆盖的主题关键词", "…"]（3–8 个短词），供后一阶段避让。
-- 题干规则：每题 question 只问一个主问题，控制在 60–80 个字（硬上限 90 字）；不要把多个小问塞进题干，多个小问拆到 followUps。
+- 出题顺序与递进：按「基础概念 → 核心机制 → 工程实现 → 项目深挖 → 场景排障 → 系统设计/架构取舍 → 评测/成本/安全/综合复盘」由浅入深排题，结合 JD 权重与简历真实项目决定先后；同一段内后一题承接前一题加深一层，不要把难题和简单题无序混排，也不要按题型随机拼盘。
+- 前半段主题分配：优先覆盖岗位最高频、最核心的主题，但不要把核心主题一次用尽；必须为后半段预留至少 2–3 个互补主题（例如系统设计、排障、项目取舍、评测或工程化），并让题型与难度在后半段有继续展开的空间；第 {start}–{end} 题应停在某条主线的中段深度，方便后一段接着往下挖，不要提前耗尽高级综合题。
+- 在 JSON 顶层额外输出 "coveredTopics": ["前半段已覆盖的主题关键词，按出题顺序", "…"]（3–8 个短词），供后一阶段避让。
+- 题干规则：每题 question 只问一个主问题，控制在 60–80 个字（硬上限 90 字）；多个小问拆到 followUps（数量按题目深度 2–6 条灵活决定，层层加深），不要堆进题干。
 - timeline 仍按整场 {total_questions} 道题规划；只输出一个合法 JSON 对象，不要代码围栏。"""
     prior = "\n".join(f"- 第{i + 1}题：{text[:100]}" for i, text in enumerate(prior_questions))
     topics = "、".join(covered_topics[:16]) if covered_topics else ""
@@ -1236,12 +1273,13 @@ def _external_chunk_prompt(
 - 前半段已覆盖主题：{topics or '（未单独标注，请根据下面前半段题干自行归纳）'}
 - 已生成题目：
 {prior or '（无）'}
+- 承接上一段（必须衔接）：本段从上一段最后一题停下的深度继续（第 {start - 1} 题 → 第 {start} 题）：优先沿同一主线再深挖一层，或在前置模块考完后进入下一个依赖模块；不要退回基础概念从头讲，也不要把后半段题目排成简单/困难随机乱序。
 - **后半段避重约束（必须执行）**：
-  1. 后半段避免重复前半段主题：不得再以已覆盖主题作为主考点，也不要只换措辞、换项目名或换公司名把前半段题目重出。
-  2. 优先覆盖前半段没有考到的能力维度、场景、题型和难度层次（例如前半段以概念与常规场景为主，后半段转向排障、系统设计、项目取舍或综合方案）。
+  1. 后半段避免重复前半段主题：不得再以已覆盖主题作为主考点，也不要只换措辞、换项目名或换公司名把前半段题目重出；同一主题若要继续深挖，必须换到更高考察层次（原理→实现→取舍→指标/验证→排障/架构），且 why 写清承接哪一题。
+  2. 优先覆盖前半段没有考到的能力维度、场景、题型和难度层次（例如前半段以概念与常规场景为主，后半段转向排障、系统设计、项目取舍或综合方案），整体按由浅入深和逻辑依赖排序。
   3. 如果确实要提到已覆盖主题，只能把它当作新题的背景约束，核心考点必须落在新主题上。
-  4. 同一段内也不要连续出同主题题；题目之间要保持考点互补。
-- 题干规则：每题 question 只问一个主问题，控制在 60–80 个字（硬上限 90 字）；多个小问拆到 followUps，不要堆进题干。
+  4. 同一段内也不要连续出同主题题；题目之间要保持考点互补，并逐题加深而不是重复。
+- 题干规则：每题 question 只问一个主问题，控制在 60–80 个字（硬上限 90 字）；多个小问拆到 followUps（数量按题目深度 2–6 条灵活决定，层层加深），不要堆进题干。
 - 每道题字段完整，只输出合法 JSON，不要代码围栏和解释。"""
 
 
@@ -1383,35 +1421,43 @@ def _full_continuation_prompt(
     batch_size: int,
     covered_topics: list[str] | None = None,
 ) -> str:
-    """超全学习版续写提示：带上已覆盖主题和全部已生成题干，LLM 自己决定何时 done。"""
+    """超全学习版续写提示：带路线顺序、停点、已覆盖主题和全部题干，从停点继续加深并避重。"""
     prior = "\n".join(
         f"- 第{i + 1}题：{text[:100]}" for i, text in enumerate(prior_questions)
     )
-    planned = "、".join(coverage_plan[:16]) or "（按上一批内容继续）"
-    covered = "、".join((covered_topics or [])[:32]) or "（见已生成题目，按题干判断）"
-    pending = "、".join(next_topics[:12]) or "（由你判断还有哪些高价值空白）"
+    planned = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(coverage_plan[:16])) or "（按上一批内容继续）"
+    covered = "\n".join(f"{i + 1}. {topic}" for i, topic in enumerate((covered_topics or [])[:32])) or "（见已生成题目，按题干判断）"
+    pending = "\n".join(f"{i + 1}. {topic}" for i, topic in enumerate(next_topics[:12])) or "（由你判断还有哪些高价值空白）"
+    last_stem = prior_questions[-1][:140] if prior_questions else "（无）"
+    next_number = len(prior_questions) + 1
     return f"""你正在续写同一套「超全学习版」技术面试学习题库（第 {chunk_index + 1} 批；已累计 {len(prior_questions)} 道题）。
 
-## 覆盖计划（coveragePlan）
+## 出题路线图（coveragePlan，按顺序由浅入深；已出过的模块按顺序跳过）
 {planned}
 
-## 已经覆盖的主题（不得重复作为主考点）
+## 已经覆盖的主题（按已出题顺序，不得重复作为主考点）
 {covered}
 
-## 下一批优先补的模块（nextTopics）
+## 下一批优先补的模块（nextTopics，按顺序）
 {pending}
+
+## 上一批停点（必须从这里继续）
+上一批最后一题（第 {len(prior_questions)} 题）：{last_stem}
+- 本批第 {next_number} 题必须承接它的逻辑与深度：沿同一主线再深挖一层（原理→实现→取舍→指标/验证→失败/降级→复盘迁移），或进入 coveragePlan 中紧随其后的依赖模块；禁止退回简单概念从头讲，也不要另起一个毫不相干的新起点。
+- 若之前因时间或批次打断了某条主线，优先补齐它的下一层，再推进尚未覆盖的模块。
 
 ## 已生成题目（全部列出，绝对不能重复，也不要只换措辞重出）
 {prior or '（无）'}
 
 ## 续写要求
 1. 只输出一个 JSON 对象：{{"questions": [...], "coveredTopics": [...], "nextTopics": [...], "done": false}}，不要代码围栏和解释；顶层必须同时包含这四个字段，尤其是 done 布尔字段不能省略。
-2. 本批生成约 {batch_size} 道新题，优先覆盖 nextTopics 里的模块和覆盖计划里尚未考到的模块；同一批里也不要有两道题考同一主题。
-3. **主题避重（必须执行）**：已生成的题目和已覆盖模块都不能换个措辞、换个项目名重出；已覆盖主题只能作为新题的背景约束，主考点必须落在尚未覆盖的新主题上。
-4. 覆盖判断：如果 coveragePlan 的核心模块和重点场景已经覆盖完整、没有足够高价值的新题，就返回 "questions": []、显式 "done": true，并把 nextTopics 留空；否则显式输出 "done": false，在 coveredTopics 写本批实际覆盖的 2–4 个主题短词，在 nextTopics 写下一批还想补的 2–5 个模块。不要因为已经出了较多题就提前 done。
-5. 每道题字段与第一批一致且完整：question、type、difficulty、minutes、why、bankQuestionId、assess、followUps、referenceAnswer、answerOutline。
-6. 题目要当成长期学习材料写：question 只问一个主问题，控制在 60–80 字（最多不超过 90 字），多个小问拆到 followUps（2–4 条，每条一个独立追问），不要把多个问题堆进题干；referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
-7. JSON 字符串值内禁止出现未转义的英文双引号（"），需要引用时用中文引号「」或“”；不要尾随逗号，必须闭合所有括号。"""
+2. 本批生成约 {batch_size} 道新题，按 coveragePlan 与 nextTopics 的顺序继续出题；同一批内也按「基础→进阶→高级」和逻辑依赖排列，后一题承接前一题加深一层，不要随机跳题或把难题/简单题无序混排；同一批里也不要有两道题考同一主题。
+3. **主题避重（必须执行）**：已生成的题目和已覆盖模块都不能换个措辞、换个项目名或换案例重出；已覆盖主题只能作为新题的背景约束：不同模块的新题，主考点必须落在尚未覆盖的新主题上；同一主线若要继续，只能按第 4 条提升到更高的考察层次。
+4. **一道一道加深挖（不是重复）**：同一主考点只有在提升考察层次时才能继续出现——按「概念/原理 → 实现细节 → 权衡取舍 → 指标验证 → 失败排障 → 复盘迁移」逐层加深，并在 why 里写清承接第几题、加深的是哪一层；如果新题与已有题「主考点 + 核心答题框架」相同，即使换了公司/项目名也算重复，必须跳过。整批按由浅入深排序，不要出一道高级题又退回一道基础题。
+5. 覆盖判断：如果 coveragePlan 的核心模块和重点场景已经覆盖完整、没有足够高价值的新题，就返回 "questions": []、显式 "done": true，并把 nextTopics 留空；否则显式输出 "done": false，在 coveredTopics 按本批出题顺序写实际覆盖的 2–4 个主题短词，在 nextTopics 按下一批优先顺序写 2–5 个模块（优先尚未覆盖的路线模块，或本批刚展开、下一批要继续深挖的模块下一层；第一项必须紧接本批最后一题的深度或逻辑；不要退回已完成的基础模块）。不要因为已经出了较多题就提前 done。
+6. 每道题字段与第一批一致且完整：question、type、difficulty、minutes、why、bankQuestionId、assess、followUps、referenceAnswer、answerOutline。
+7. 题目要当成长期学习材料写：question 只问一个主问题，控制在 60–80 字（最多不超过 90 字），多个小问拆到 followUps（2–6 条，按题目深度灵活决定：概念题 2–3 条，项目/场景/架构题 4–6 条；不机械固定 2 条），不要把多个问题堆进题干；每条追问只问一个独立追问、不超过 26 字，并沿主线层层加深（澄清边界/原理→实现与取舍→指标/验证→失败/降级→复盘迁移），不要重复主问或彼此重复；referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
+8. JSON 字符串值内禁止出现未转义的英文双引号（"），需要引用时用中文引号「」或“”；不要尾随逗号，必须闭合所有括号。"""
 
 
 def _emit_full_plan_event(
@@ -1497,7 +1543,7 @@ def _invoke_full_plan(
                     model = build_chat_model(  # type: ignore[arg-type]
                         "local",
                         temperature=0.4,
-                        max_tokens=max(6000, min(12000, 2400 + request_batch_size * 560)),
+                        max_tokens=max(7000, min(12000, 2800 + request_batch_size * 720)),
                         timeout_s=timeout_s,
                         streaming=True,
                         model=model_override,
@@ -1514,7 +1560,7 @@ def _invoke_full_plan(
                     model = build_chat_model(  # type: ignore[arg-type]
                         "external",
                         temperature=0.4,
-                        max_tokens=max(6500, min(10000, 2200 + request_batch_size * 600)),
+                        max_tokens=max(7000, min(11000, 2200 + request_batch_size * 640)),
                         timeout_s=timeout_s,
                         streaming=False,
                         model=model_override,

@@ -26,7 +26,7 @@
 | `OBJECT_CACHE_SCHEMA_VERSION` | `v1` | `cache_store` 对象缓存 key 结构 |
 | `EVENT_LOG_SCHEMA_VERSION` | `v1` | `system_event_logs` 行结构 |
 | `JOB_LOG_SCHEMA_VERSION` | `v1` | `interview_plan_job_logs` 事件结构 |
-| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.17.4` | 面试计划提示词 / 输入口径（含超全学习版分段续写提示词、已覆盖主题、JSON 双引号约束与题干/追问写法约束） |
+| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.17.5` | 面试计划提示词 / 输入口径（含超全学习版出题路线顺序、停点续写、同层避重与跨层加深、2–6 条灵活追问、JSON 双引号约束） |
 | `INTERVIEW_JD_PROMPT_VERSION` | `ip-jd-2026.12.16.2` | JD 提示词 / 输入口径 |
 | `INTERVIEW_RESULT_SCHEMA_VERSION` | `1` | 出题结果结构 |
 
@@ -44,7 +44,7 @@
 
 ## 发布流程
 
-1. 在 `frontend/` 执行 `npm version patch --no-git-tag-version`（修复/性能/文案）或 `npm version minor --no-git-tag-version`（新功能模块）；以当前 `7.7.3` 为起点。
+1. 在 `frontend/` 执行 `npm version patch --no-git-tag-version`（修复/性能/文案）或 `npm version minor --no-git-tag-version`（新功能模块）；以当前版本号为起点。
 2. 同步修改 `backend/app/core/versions.py` 的 `FALLBACK_APP_VERSION`，运行 `backend/tests/test_interview_generation_cache.py` 的版本防漂移断言。
 3. 在 `CHANGELOG.md` 顶部记录这一版用户能感知到的变化，并同步 `docs/guides/versioning.md` 的「当前口径」。
 4. 运行前端测试与 `npm run build`，确认构建产物里的版本和构建戳已更新；后端跑相关定向测试与 `python -m compileall app`。
@@ -54,7 +54,8 @@
 
 ## 当前口径
 
-- 当前版本：`7.7.4`（2026-12-17：超全学习版解除 48 题隐性上限——本地/外部统一每批约 10 题、最多 16 批 / 160 题保护上限；每批带 `coveredTopics` 与全量已生成题干，单批 JSON 抖动只重试当前批；任务日志记录分批进度；实时预览明确只是尾部缓存，不是结果截断；提示词版本升至 `ip-plan-2026.12.17.4`；详见 `docs/interview/2026-12-16-interview-plan-ai.md`）。
+- 当前版本：`7.7.5`（2026-12-17：出题路线递进与灵活追问——超全学习版与外部分段按「考察项目 → 难度 → 逻辑依赖」综合排序，`coveragePlan` 作为带难度的顺序路线图，续写从上一批停点继续深挖并区分同层避重与跨层加深；追问放宽为 2–6 条按深度灵活决定；提示词版本升至 `ip-plan-2026.12.17.5`；详见 `docs/interview/2026-12-16-interview-plan-ai.md`）。
+- 上一版本：`7.7.4`（2026-12-17：超全学习版解除 48 题隐性上限——本地/外部统一每批约 10 题、最多 16 批 / 160 题保护上限；每批带 `coveredTopics` 与全量已生成题干，单批 JSON 抖动只重试当前批；任务日志记录分批进度；实时预览明确只是尾部缓存，不是结果截断；提示词版本升至 `ip-plan-2026.12.17.4`；详见 `docs/interview/2026-12-16-interview-plan-ai.md`）。
 - 上一版本：`7.7.3`（2026-12-17：继续收口性能热点——keep-alive 最近 8 页 LRU 上限、旧会话标题批量回填、回答后补充视频引用 rerank 加单次/短超时预算且失败保留 RRF 不降 LLM；详见 `docs/quality/PERFORMANCE.md`）。
 - 再上一版本：`7.7.2`（2026-12-17：全量性能审计与低风险热点修复——聊天历史去掉多余 COUNT 查询、会话摘要压缩移出 SSE/同步响应收尾路径并后台执行、流式会话预落库改线程池、历史消息跳过已存视频提及的重复回表查询；面试页书库/知识库/题目抽屉拆为按需加载 chunk；详见 `docs/quality/PERFORMANCE.md`）。
 - 再上一版本：`7.7.1`（2026-12-17：出题提示词优化——外部分段后半段强制避让前半段主题并输出 `coveredTopics` 供续写；统一题干 60–80 字、主问只问一个核心问题、多个小问拆成 `followUps`；归一化对过长多问号题干做轻量拆分兜底；提示词版本升至 `ip-plan-2026.12.17.3`）。

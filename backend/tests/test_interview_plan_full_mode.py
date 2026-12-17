@@ -56,6 +56,11 @@ def test_full_mode_prompt_has_no_fixed_question_count():
     assert "60–80" in prompt
     assert "只问一个主问题" in prompt
     assert "多个小问拆成 followUps" in prompt
+    assert "出题顺序与递进逻辑" in prompt
+    assert "一道一道加深挖" in prompt
+    assert "2–6" in prompt
+    assert "4–6" in prompt
+    assert "按出题顺序排列" in prompt
 
 
 def test_normalize_plan_full_mode_keeps_all_questions():
@@ -303,7 +308,35 @@ def test_normalize_plan_splits_long_multi_question_stem_into_main_and_followups(
     assert "为什么不能只用唯一索引？" in question["followUps"]
     assert "如果 Redis 不可用又怎么降级？" in question["followUps"]
     assert "已有追问：怎么验证去重效果？" in question["followUps"]
-    assert len(question["followUps"]) <= 4
+    assert len(question["followUps"]) <= 6
+
+
+def test_normalize_plan_keeps_up_to_six_followups():
+    raw = {
+        "title": "灵活追问测试",
+        "questions": [
+            {
+                "question": "制造业报工 Agent 在弱网现场如何保证报工数据不丢不重？",
+                "followUps": [f"第 {i} 层追问：继续往下挖一层？" for i in range(1, 9)],
+            }
+        ],
+        "timeline": [{"phase": "模块一", "minutes": 60, "goal": "测试", "questionCount": 1}],
+    }
+    plan = interview_plan.normalize_plan(
+        raw,
+        company="深圳",
+        role="制造业 AI Agent FDE",
+        salary="25-35K",
+        duration_minutes=60,
+        styles=["scenario"],
+        target_question_count=1,
+        web_result={"used": False, "sources": []},
+        bank_refs=[],
+    )
+    follow_ups = plan["questions"][0]["followUps"]
+    assert len(follow_ups) == 6
+    assert follow_ups[0].startswith("第 1 层追问")
+    assert follow_ups[-1].startswith("第 6 层追问")
 
 
 def test_full_mode_local_prompt_uses_full_batch_and_no_conflicting_compact_limits():
@@ -531,7 +564,12 @@ def test_full_continuation_prompt_keeps_all_prior_questions_and_covered_topics()
     )
     assert "第1题" in prompt
     assert "第100题" in prompt
-    assert "RAG 召回、任务幂等" in prompt
+    assert "1. RAG 召回" in prompt
+    assert "2. 任务幂等" in prompt
+    assert "上一批停点" in prompt
+    assert "本批第 101 题必须承接" in prompt
+    assert "一道一道加深挖" in prompt
+    assert "2–6 条" in prompt and "4–6 条" in prompt
     assert "约 10 道新题" in prompt
     assert "不要因为已经出了较多题就提前 done" in prompt
     assert "尤其是 done 布尔字段不能省略" in prompt

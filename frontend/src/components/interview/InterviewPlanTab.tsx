@@ -517,7 +517,7 @@ export const InterviewPlanTab: React.FC<{
         question: question.question || '',
         why: question.why || '',
         assess: Array.isArray(question.assess) ? question.assess.slice(0, 6) : [],
-        followUps: Array.isArray(question.followUps) ? question.followUps.slice(0, 5) : [],
+        followUps: Array.isArray(question.followUps) ? question.followUps.slice(0, 6) : [],
         referenceAnswer: question.referenceAnswer || '',
         answerOutline: Array.isArray(question.answerOutline) ? question.answerOutline.slice(0, 6) : [],
         bankQuestionId: question.bankQuestionId || undefined,
