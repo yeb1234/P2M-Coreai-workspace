@@ -173,6 +173,7 @@
 | [quality/BUGFIXES.md](quality/BUGFIXES.md) | 缺陷修复台账，带 commit 溯源 | 现行 | 2026-12-17 |
 | [quality/lessons.md](quality/lessons.md) | 开关、鉴权、并发、阈值与后台任务经验 | 现行 | 2026-12-16 |
 | [quality/2026-12-17-local-llm-full-test-7800xt.md](quality/2026-12-17-local-llm-full-test-7800xt.md) | RX 7800 XT 本地模型全量实测与双向兜底验证 | 现行 | 2026-12-17 |
+| [quality/2026-12-17-strata-llm-stress-test.md](quality/2026-12-17-strata-llm-stress-test.md) | Strata `qwen4-35b-a3b-gsq-rco-q3_k_xxs` 10 场景压测、29.6k 上下文、并发与模型名修复记录 | 现行 | 2026-12-17 |
 | [quality/2026-12-16-local-llm-presets-report.md](quality/2026-12-16-local-llm-presets-report.md) | 本地 Strata 全量测试与双通道参数版本 | 部分现行 | 2026-12-17 |
 | [quality/2026-12-13-qwen4-local-offline-eval.md](quality/2026-12-13-qwen4-local-offline-eval.md) | 本机 Strata Qwen4 离线评估：稳定性、延迟、工具路由与 RAG | 现行 | 2026-12-13 |
 | [quality/2026-12-13-lmstudio-qwen4-3070ti-report.md](quality/2026-12-13-lmstudio-qwen4-3070ti-report.md) | LM Studio Qwen4 + bge-m3 在 3070 Ti 的实测历史记录 | 历史参考 | 2026-12-16 |

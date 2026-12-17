@@ -155,7 +155,7 @@
 ## 6. 2026-12-17 增补（模型快捷选型、退避策略与检索限流）
 
 - **规模与测试更新**：76 个 service 模块（新增 `upstream_rate_limit.py`，2026-12-17 实测）、35 个后端测试文件；新增 `test_upstream_rate_limit.py` 14 例通过（提交 `aa59ca7`），模型选型定向验证后端 49 passed、前端 Vitest 22 passed。
-- **模型快捷选型（`e344afb`）**：聊天助手与 AI 面试计划/JD 页支持单次选择本地/外部通道与具体模型；本地默认 Strata `qwen4-35b-a3b-compact`，外部默认端砚 `deepseek-v4.1-flash-1017`；设置页提供外部常用模型 chips。显式 `local` / `external` 严格单通道，只有 `auto` 才按 `llm_usage_policy` 跨通道兜底。
+- **模型快捷选型（`e344afb`）**：聊天助手与 AI 面试计划/JD 页支持单次选择本地/外部通道与具体模型；本地默认 Strata `qwen4-35b-a3b-gsq-rco-q3_k_xxs`，外部默认端砚 `deepseek-v4.1-flash-1017`；设置页提供外部常用模型 chips。显式 `local` / `external` 严格单通道，只有 `auto` 才按 `llm_usage_policy` 跨通道兜底。
 - **LLM 退避策略**：`services/llm.py` 统一九类错误分类（仅 `network / rate_limit / upstream` 重试，`quota` 文案优先于 429 状态码）、`ProviderThrottle`（外部 0.3s 最小间隔、本地串行、共享冷却单次上限 10s）、`call_with_retry`（默认本地 2 次 / 外部 3 次，指数退避 1.0→8.0s，429 计算 `max(5s, Retry-After, 指数退避)` 封顶 30s，支持 `budget_s`）与 `call_with_fallback`（按 `fallback_order` 跨通道并返回 `CallMeta`；SSE 已吐字不重放）。生产库 2026-12-17 实测：本地 600s/2 次、外部 120s/3 次、退避 1.0→8.0s、策略 `local_first`（12-17 晚设定；`local_only` 版本 `df6b8b05` 保留）。
 - **业务差异**：面试计划/JD 与模拟面试评估在本地通道 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s、评估预算 330s），外部按设置 3 次；模型重试耗尽后才进入 `interview_plan_jobs` 最多 2 次 job 级重试（每次 20 分钟、独立入队）。
 - **检索侧限流（`aa59ca7`）**：新增按 URL 复用的 RPM+TPM 60s 滑动窗口（默认 embedding 300 RPM / 150k TPM、rerank 300 RPM / 100k TPM）；embedding 总尝试 5 次（1→30s）、rerank 4 次（1→20s），429 优先 `Retry-After`、无头时指数退避 ±20% jitter 并写共享冷却；其他 4xx 不重试；embedding 锁只包单次 POST，失败降级纯词法；rerank 耗尽返回 `None` 回退 LLM listwise。2026-12-17 真实检索返回 `cross_encoder`、无降级；此前“embedding 本地 bge-m3 / rerank 无重试 / 本地 180s”的旧口径不再适用。
@@ -169,7 +169,7 @@
 
 - **代码证据**：`backend/app/routers/interview.py`（题库/知识库/搜索/评估/`plan/jd`、`plan/generate`、`plan/jobs*`、`archives*`、`schedules*`）、`services/interview_plan.py`、`services/interview_input_analysis.py`、`services/interview_plan_jobs.py`、`services/interview_generation_cache.py`、`services/resume_parser.py`、`worker.py` 的 `interview_plan` 队列与独立 `interview-worker`；前端 `InterviewPlanTab.tsx`、`MockInterviewTab.tsx`、`InterviewScheduleTab.tsx`、`QuestionBankTab.tsx`、`InterviewSearch.tsx`。
 - **输入理解**：岗位、JD、简历、薪资多写法、目标公司/团队地址、多岗位融合判断；不是单字段模板填空。
-- **上下文与生成**：428 题题库 + 知识库 + 项目档案 + 可选联网搜索；生成面试计划 / JD / 追问 / rubric；本地 `qwen4-35b-a3b-compact` 与外部 `deepseek-v4.1-flash-1017` 可快捷选型，显式单通道，`local_first` 只用于 `auto` 兜底。
+- **上下文与生成**：428 题题库 + 知识库 + 项目档案 + 可选联网搜索；生成面试计划 / JD / 追问 / rubric；本地 `qwen4-35b-a3b-gsq-rco-q3_k_xxs` 与外部 `deepseek-v4.1-flash-1017` 可快捷选型，显式单通道，`local_first` 只用于 `auto` 兜底。
 - **工程化**：计划/JD 走 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，有任务日志、刷新恢复、worker 启动对账与 job 重试；同输入 + 提示词 + 题库版本 + 模型路由指纹命中缓存时不联网、不调模型、不扣额度；结果自动归档到资料档案，可继续 Mock、安排、复盘。
 - **规模更新**：当前仓库统计 40 个 ORM 模型、20 个后端路由模块、21 个受治理 Agent 工具、37 个后端测试文件、62 个前端测试文件 / 476 用例；不要再用 12-13 的 34 模型 / 19 路由 / 18 工具。
 - **验证口径**：出题任务与缓存见 `docs/interview/2026-12-16-interview-plan-ai.md`、`docs/architecture/2026-12-16-cache-version-logging.md`；模型退避与 7800 XT 实测见 `docs/architecture/2026-12-17-model-backoff-strategy.md`、`docs/quality/2026-12-17-local-llm-full-test-7800xt.md`。

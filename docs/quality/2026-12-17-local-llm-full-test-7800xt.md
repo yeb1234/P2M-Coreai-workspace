@@ -1,6 +1,7 @@
 # P2 本地 LLM 全量测试与互相兜底参数记录（RX 7800 XT，2026-12-17）
 
 > 状态：现行实测记录。测试时点：2026-12-17 02:00–02:10（Asia/Shanghai）。
+> 后续变更（2026-12-17 14:52）：本机 Strata 当前加载模型为 `qwen4-35b-a3b-gsq-rco-q3_k_xxs`，生产库与 `.env` 的 `local_model` 已同步，详见 [2026-12-17-strata-llm-stress-test.md](2026-12-17-strata-llm-stress-test.md)。
 
 ## 1. 版本与运行环境
 

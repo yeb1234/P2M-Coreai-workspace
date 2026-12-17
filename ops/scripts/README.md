@@ -6,7 +6,7 @@
 
 ## 运维与部署
 
-`diagnose.sh`、`logq.sh`、`logq.mjs`、`preflight.sh`、`backup.sh`、`restore.sh`、`full-check.sh`、`start-p2.ps1`、`transcribe-workers.ps1`、`fetch-whisper-model.sh`、`p2_desktop_qwen_handoff.ps1`、`lmstudio_lan_proxy.py`
+`diagnose.sh`、`logq.sh`、`logq.mjs`、`preflight.sh`、`backup.sh`、`restore.sh`、`full-check.sh`、`start-p2.ps1`、`transcribe-workers.ps1`、`fetch-whisper-model.sh`、`p2_desktop_qwen_handoff.ps1`、`lmstudio_lan_proxy.py`、`strata_llm_stress.py`
 
 ## 数据修复、向量与字幕
 

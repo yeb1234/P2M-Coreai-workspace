@@ -7,7 +7,7 @@
 
 | 角色 | 通道 | 默认模型 | 地址 | 失败时最终退路 |
 | --- | --- | --- | --- | --- |
-| 本地 LLM | `local` | `qwen4-35b-a3b-compact`（本机 Strata） | `http://host.docker.internal:47832/v1` | 按策略切外部通道，或直接报错 |
+| 本地 LLM | `local` | `qwen4-35b-a3b-gsq-rco-q3_k_xxs`（本机 Strata，2026-12-17 压测通过） | `http://host.docker.internal:47832/v1` | 按策略切外部通道，或直接报错 |
 | 外部 LLM | `external` | `deepseek-v4.1-flash-1017`（端砚） | `https://discovery-api.intern-ai.org.cn/v1` | 按策略切本地通道，或直接报错 |
 | Embedding | 外部免费模型 | `BAAI/bge-m3`（1024 维） | SiliconFlow API | 抛 `EmbeddingError`，检索降级为纯词法 |
 | Reranker | 外部免费模型 | `BAAI/bge-reranker-v2-m3` | SiliconFlow API | 返回 `None`，检索回退 LLM listwise |
@@ -159,7 +159,7 @@ flowchart LR
 
 | 配置 | 位置 | 当前值（2026-12-17） |
 | --- | --- | --- |
-| 本地/外部 LLM 地址、模型、密钥 | `app_settings.assistant_runtime_settings`（设置页 → 灵境小助手） | 本地 `qwen4-35b-a3b-compact` @ Strata 47832；外部 `deepseek-v4.1-flash-1017` @ 端砚 |
+| 本地/外部 LLM 地址、模型、密钥 | `app_settings.assistant_runtime_settings`（设置页 → 灵境小助手） | 本地 `qwen4-35b-a3b-gsq-rco-q3_k_xxs` @ Strata 47832；外部 `deepseek-v4.1-flash-1017` @ 端砚 |
 | LLM 超时 / 尝试次数 / 退避基数与上限 | 同上（`local_*` / `external_*` 字段） | 本地 600s / 2 / 1.0→8.0s；外部 120s / 3 / 1.0→8.0s |
 | LLM 跨通道策略 | 同上 `llm_usage_policy` | 生产库实测 `local_first`（12-17 晚；12-16 `local_only` 版本仍保留） |
 | LLM 429 退避计算上限 | `llm.py` 常量 `RATE_LIMIT_MAX_WAIT_S` | 30s（写入 provider 共享冷却时再受单次 10s 上限约束） |
