@@ -205,3 +205,33 @@ def test_salary_guard_replaces_stale_jd_range():
     missing = ensure_requested_salary("# 岗位\n\n职责内容。", "25-35K")
     assert "25-35K" in missing
 
+
+def test_full_learning_banks_are_varied_and_clean():
+    """内置三套完整版学习题库：题量各不相同、按模块递进、追问灵活且不重复。"""
+    from collections import Counter
+
+    full = [item for item in questions() if str(item.get("id") or "").startswith("FULL-")]
+    counts = Counter(item["resumeGroup"] for item in full)
+    assert counts == {
+        "full-agent-dev": 93,
+        "full-agent-fde": 80,
+        "full-manufacturing-fde": 86,
+    }
+    assert len(full) == 259
+    assert len({item["id"] for item in full}) == len(full)
+
+    by_category: dict[str, set[str]] = {}
+    chapters: dict[str, set[str]] = {}
+    for item in full:
+        group = item["resumeGroup"]
+        normalized = " ".join(str(item["question"]).split())
+        seen = by_category.setdefault(group, set())
+        assert normalized not in seen, f"{group} 存在重复题干：{item['title']}"
+        seen.add(normalized)
+        chapters.setdefault(group, set()).add(item["chapter"])
+        assert 2 <= len(item.get("followUps") or []) <= 6
+        assert len(str(item.get("answer") or "")) >= 240
+        assert item.get("oralAnswer")
+        assert len(item.get("rubric") or []) >= 4
+    assert all(len(names) >= 7 for names in chapters.values())
+

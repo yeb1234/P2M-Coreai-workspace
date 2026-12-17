@@ -95,6 +95,7 @@ import {
   type PlanQuestionFavoriteMap,
 } from '../../lib/interviewPlanFavorites';
 import { useInterviewContextStore } from '../../stores/interviewContextStore';
+import { FULL_BANK_COUNTS } from '../../data/interview/bankCounts';
 import './InterviewPlanTab.css';
 
 const STORAGE_KEY = 'p2.interview.plan.v1';
@@ -227,21 +228,21 @@ export const FULL_PLAN_PRESETS: Array<{
     id: 'full-agent-dev',
     label: '常规 Agent 开发',
     role: 'AI Agent / LLM 应用开发工程师',
-    count: 48,
+    count: FULL_BANK_COUNTS['full-agent-dev'] ?? 0,
     desc: 'RAG、工具调用、Agent 编排、评测与工程化',
   },
   {
     id: 'full-agent-fde',
     label: '常规 Agent FDE',
     role: 'AI Agent FDE（前沿部署工程师）',
-    count: 48,
+    count: FULL_BANK_COUNTS['full-agent-fde'] ?? 0,
     desc: '需求发现、现场交付、排障、采用率与私有化',
   },
   {
     id: 'full-manufacturing-fde',
     label: '制造业 FDE',
     role: '制造业 AI Agent FDE',
-    count: 48,
+    count: FULL_BANK_COUNTS['full-manufacturing-fde'] ?? 0,
     desc: 'MES/QMS/ERP、工业数据、质检与车间落地',
   },
 ];
@@ -1951,7 +1952,7 @@ export const InterviewPlanTab: React.FC<{
               </div>
               <p className="ip-full-preset-hint">
                 {activeFullPreset
-                  ? `已选择「${activeFullPreset.label}」：建议直接打开内置题库查看 48 道学习题；如需按当前 JD 重新生成，也会走超全学习版分段续写。`
+                  ? `已选择「${activeFullPreset.label}」：建议直接打开内置题库查看 ${activeFullPreset.count} 道学习题；如需按当前 JD 重新生成，也会走超全学习版分段续写。`
                   : '当前为自定义 JD：系统会先出第 1 批框架与题目，再根据 LLM 给出的 nextTopics 自动分批续写到覆盖完成（由 LLM 决定何时停止）。'}
               </p>
             </div>

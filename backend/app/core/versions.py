@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 # 与 frontend/package.json 同步；容器镜像无前端目录时作为兜底。
-FALLBACK_APP_VERSION = "7.7.5"
+FALLBACK_APP_VERSION = "7.7.6"
 
 # 缓存 key 结构变更时递增，保证旧 key 自然失效。
 API_CACHE_SCHEMA_VERSION = "v1"
