@@ -1,5 +1,7 @@
 # ADR-0002：笔记 AI 与 MCP 能力层
 
+> 状态：现行（Accepted；最后校对 2026-12-17）
+
 ## 状态
 
 Accepted

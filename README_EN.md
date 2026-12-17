@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">中文主页</a> · <a href="docs/2026-11-20-p2-7.2-media-split.md">Architecture &amp; split</a> · <a href="docs/README.md">Documentation</a>
+  <a href="README.md">中文主页</a> · <a href="docs/releases/2026-11-20-p2-7.2-media-split.md">Architecture &amp; split</a> · <a href="docs/README.md">Documentation</a>
 </p>
 
 ![P2 runtime architecture](docs/assets/architecture.svg)
@@ -19,14 +19,14 @@
 
 P2 is not another course bookmark manager. It brings local videos, subtitles, notes, tasks, calendar, Pomodoro, time tracking and an AI assistant into one workspace, then turns subtitles and semantic chunks into searchable, citable learning evidence. Learning paths are bound to videos that actually exist in the library.
 
-The current line is **P2 7.6.1**. One repository ships four modes:
+The current line is **P2 7.7.3**. One repository ships four modes:
 
 | Mode | Default entry | Purpose |
 |---|---|---|
-| **P2 7.3 Media** | `80` / `12302` | Main site: video browsing, subtitle reading, search, notes, workspace, learning paths and the AI assistant |
-| **P2 7.3 Transcribe** | `127.0.0.1:12703` | Local control console: scan video folders, batch transcribe / summarize, pause the queue and inspect workers |
-| **P2 7.3 Lite** | `12305` / `12705` | 2 GB lightweight profile: keeps the agent, questions, notes, tasks and calendar; drops video, vectors and workers |
-| **P2 7.3 Lite Demo** | `12306` / `12706` | Separate demo database with seeded sample data; the login page is prefilled with `demo / P2Demo2026` |
+| **P2 Media** | `80` / `12302` | Main site: video browsing, subtitle reading, search, notes, workspace, learning paths and the AI assistant |
+| **P2 Transcribe** | `127.0.0.1:12703` | Local control console: scan video folders, batch transcribe / summarize, pause the queue and inspect workers |
+| **P2 Lite** | `12305` / `12705` | 2 GB lightweight profile: keeps the agent, questions, notes, tasks and calendar; drops video, vectors and workers |
+| **P2 Lite Demo** | `12306` / `12706` | Separate demo database with seeded sample data; the login page is prefilled with `demo / P2Demo2026` |
 
 When P5 and P6 run on the same host, Lite uses `12315` / `12715` and Lite Demo uses `12316` / `12716`. These overrides belong in each profile's local `.env`, not in the shared Compose defaults.
 
@@ -50,11 +50,11 @@ Data baseline (measured 2026-12-17): `videos` 14,369; `content_chunks` 98,473 (0
 - **Learning paths**: generate a step-by-step path from profile, target role, deadline and weekly time. Every step points to a real video in the library, can be opened directly, and exposes progress to the chat agent.
 - **Learning trail**: levels, weekly comparison, streaks, achievement badges and a 90-day heatmap.
 - **Daily workspace**: tasks, month / week calendar, Pomodoro, time center, sticky notes and Markdown notes; the left plugin rail expands by workflow.
-- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Twenty governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling, Todo creation, interview question bank / knowledge base / project state / personal interview archives. The interview assistant can read the current generated plan outline and resolve references such as “what about question 2”.
-- **Interview agent**: the question bank is split into General (294) / My Project Follow-ups (56, grouped across 18 projects) / Hand-written Code (78), 428 questions total. It supports mock interviews, AI-generated JDs and interview plans (web search + personal question-bank references + local resume file parsing); long generation runs on an RQ background queue and survives page refreshes. Plan / JD history and archives are isolated per account, with persistent job logs, and an Interview Schedule tab links schedules to JDs and rounds, syncs events into the weekly calendar, stores post-interview reviews and prefills the next round.
-- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local LLM (Strata `qwen4-35b-a3b-compact`) and external LLM (default `deepseek-v4.1-flash-1017` via Duanyan) switch on a fallback policy, with per-channel parameter presets; chat and interview-plan generation also offer quick per-request local / external and model selection (explicit selection stays strictly single-channel). Error classification, exponential backoff, 429 / `Retry-After`, budgets and cross-channel degradation are documented in [Model backoff strategy](docs/2026-12-17-model-backoff-strategy.md).
+- **Lingjing assistant**: a LangGraph ReAct agent with SSE streaming and cancellation. Twenty-one governed tools cover retrieval, video search, profile lookup, path lookup, video recommendations, note search and save, calendar scheduling, Todo creation, interview question bank / knowledge base / project state / personal interview archives, and web search. The interview assistant can read the current generated plan outline and resolve references such as “what about question 2”.
+- **Interview / question-generation agent**: 572 static questions — original 428 (General 294 / My Project Follow-ups 56 across 18 projects / Hand-written Code 78) plus 144 full learning-bank questions (Agent Development / Agent FDE / Manufacturing FDE, 48 each) — and a per-account custom question area stored in PostgreSQL. Local / external model quick selection, AI-generated JDs, mock interview plans (web search + personal bank + resume parsing), separate `interview_plan` queue, resumable progress, 120-minute / 20-question mode and an unlimited full-learning mode, external segmented generation with topic de-duplication and 60–80 character main questions plus follow-ups. Plan / JD history and archives are isolated per account, with persistent job logs, and an Interview Schedule tab links schedules to JDs and rounds, syncs events into the weekly calendar, stores post-interview reviews and prefills the next round.
+- **Tool contracts separate from model routing**: intent selects the tool set for the turn, while the registry, budgets, timeouts, circuit breakers and audit layer enforce the boundary. Local LLM (Strata `qwen4-35b-a3b-compact`) and external LLM (default `deepseek-v4.1-flash-1017` via Duanyan) switch on a fallback policy, with per-channel parameter presets; chat and interview-plan generation also offer quick per-request local / external and model selection (explicit selection stays strictly single-channel). Error classification, exponential backoff, 429 / `Retry-After`, budgets and cross-channel degradation are documented in [Model backoff strategy](docs/architecture/2026-12-17-model-backoff-strategy.md).
 - **Confirmable, reversible writes**: saving a note, calendar event or Todo opens a LangGraph `interrupt` confirmation card. Nothing is written before confirmation; at most one write action is allowed per turn, followed by a receipt and an undo entry in the message.
-- **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search (SiliconFlow `BAAI/bge-m3`, 1024 dimensions) and video-level metadata, fuses with weighted RRF and reranks with SiliconFlow `BAAI/bge-reranker-v2-m3`; client-side RPM + TPM sliding windows, 429 backoff and shared cooldown protect the free tier, falling back to lexical search or LLM listwise rerank. See [SiliconFlow rate limits](docs/2026-12-16-siliconflow-rate-limit.md).
+- **Memory and retrieval**: four memory layers (raw messages, conversation summaries, long-term memory and a profile KV store). Retrieval combines lexical `pg_trgm + ILIKE`, HNSW vector search (SiliconFlow `BAAI/bge-m3`, 1024 dimensions) and video-level metadata, fuses with weighted RRF and reranks with SiliconFlow `BAAI/bge-reranker-v2-m3`; client-side RPM + TPM sliding windows, 429 backoff and shared cooldown protect the free tier, falling back to lexical search or LLM listwise rerank. See [SiliconFlow rate limits](docs/architecture/2026-12-16-siliconflow-rate-limit.md).
 - **Configuration and governance**: seven configuration assets—prompts, retrieval, vectors, LLM routing, database policy and tool governance—live in a PostgreSQL-native version store with commit, branch, tag, diff, merge, rollback, release and audit.
 - **Lite / Lite Demo**: an independent profile that does not import the video, category, AI job, retrieval, learning path, watch event or ops route groups; it creates no vector tables and starts no video scan or embedding warm-up, making it suitable for a 2 GB shared data plane.
 
@@ -73,7 +73,7 @@ The frontend is a React single-page application. Nginx serves the static assets 
 | `interview-worker` | Dedicated consumer for the `interview_plan` queue (interview plans / JD), isolated from long transcription jobs |
 | Model channel | Local Strata Qwen4 / external DeepSeek V4.1 Flash; quick per-request model selection, `auto` follows policy while explicit choice stays single-channel; per-channel parameter presets |
 
-**P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See the [7.2 product split](docs/2026-11-20-p2-7.2-media-split.md), [retrieval and metadata design](docs/retrieval-metadata-design.md) and [deployment guide](docs/deploy.md) for request flows, retrieval strategy and deployment details.
+**P2 Transcribe is a control plane, not a second data plane.** It calls `/api/ops` with `X-Ops-Token` and shares the same `videos` table, `ai_jobs`, RQ queues and workers with the main site. The main site is responsible for browsing and retrieval only. See the [7.2 product split](docs/releases/2026-11-20-p2-7.2-media-split.md), [retrieval and metadata design](docs/architecture/retrieval-metadata-design.md) and [deployment guide](docs/operations/deploy.md) for request flows, retrieval strategy and deployment details.
 
 ## Stack
 
@@ -115,7 +115,7 @@ Or use Compose directly:
 docker compose --env-file .env -f infra/docker-compose.yml up -d
 ```
 
-Then open `http://localhost` or `http://localhost:12302`. For troubleshooting and the development loop, see [docs/run.md](docs/run.md).
+Then open `http://localhost` or `http://localhost:12302`. For troubleshooting and the development loop, see [docs/guides/run.md](docs/guides/run.md).
 
 ## Ports
 
@@ -146,7 +146,14 @@ SiteYeb/
   ops/                  start, stop, diagnostics, logs and backup scripts
   artifacts/            demos, monitors and design assets
   data/                 video library, models, logs and caches (not tracked by default)
-  docs/                 architecture, releases, troubleshooting, operations and showcase assets
+  docs/                 documentation center (see docs/README.md)
+    guides/             setup, testing, migrations, logging, tuning and versioning
+    architecture/       architecture, model backoff, retrieval, memory, tool governance
+    operations/         deployment, Docker, cloud, tracing and security
+    interview/          interview plans, question bank, schedules and materials
+    quality/            performance, bugfixes, test records and delivery audit
+    releases/           release and milestone records
+    archive/            historical reports and superseded proposals
     assets/             README architecture and brand mark
     demo/assets/        README screenshots and demo recordings
 ```
@@ -164,7 +171,7 @@ python -m compileall app
 pytest
 ```
 
-Current baseline (2026-12-16): 60 frontend files / 455 test cases; backend 184 passed, 2 skipped (isolated test DB + Redis DB 1); `npm run build` passes. The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
+Current baseline (2026-12-17, v7.7.3): frontend **62 files / 479 test cases pass** and `npm run build` passes; the latest complete backend baseline is **228 passed / 2 skipped** on an RX 7800 XT (isolated test DB + Redis DB 1, before later regression additions), with 48 targeted tests passing for v7.7.3. The full backend suite includes live-probe / external-dependency cases and did not finish in this round, so it is not claimed as a full pass. See [Testing workflow](docs/guides/testing-workflow.md). The 189.8 MiB Lite peak with four concurrent agents is a historical measurement from 2026-11-20.
 
 ## Operations and troubleshooting
 
@@ -175,16 +182,19 @@ Current baseline (2026-12-16): 60 frontend files / 455 test cases; backend 184 p
 
 ## Documentation
 
-- [Documentation index](docs/README.md)
-- [Runbook](docs/run.md)
-- [Docker and container layout](docs/docker.md)
-- [Deployment](docs/deploy.md)
-- [Testing workflow](docs/testing-workflow.md)
-- [Configuration and tuning playbook](docs/config-tuning-playbook.md)
-- [Background tasks and queues](docs/background-tasks.md)
-- [MCP and note AI](docs/mcp.md)
-- [Performance notes](docs/PERFORMANCE.md)
-- [Bugfix log](docs/BUGFIXES.md)
+- [Documentation center](docs/README.md)
+- [Project structure and layout rules](docs/architecture/project-structure.md)
+- [Delivery-grade structure audit (2026-12-17)](docs/quality/2026-12-17-delivery-structure-audit.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+- [Runbook](docs/guides/run.md)
+- [Docker and container layout](docs/operations/docker.md)
+- [Deployment](docs/operations/deploy.md)
+- [Testing workflow](docs/guides/testing-workflow.md)
+- [Configuration and tuning playbook](docs/guides/config-tuning-playbook.md)
+- [Background tasks and queues](docs/guides/background-tasks.md)
+- [MCP and note AI](docs/guides/mcp.md)
+- [Performance notes](docs/quality/PERFORMANCE.md)
+- [Bugfix log](docs/quality/BUGFIXES.md)
 - [Changelog](CHANGELOG.md)
 
 ## Scope
@@ -195,4 +205,4 @@ P2 is currently an internal tool for individuals, families and small teams on a 
 
 ## License
 
-MIT
+[MIT](LICENSE)

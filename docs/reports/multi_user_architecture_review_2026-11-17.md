@@ -1,10 +1,12 @@
 # P2 多用户架构评审：身份、权限边界、数据隔离与配额
 
+> 状态：历史参考（2026-11-17 评审，修复状态见文首）
+
 > 2026-11-17 修复状态：P1/P2 已全部落地，验证记录见 `multi_user_p1p2_fix_2026-11-17.md`；P0 的 `demo` 管理员按用户要求保留，P3 本轮未动。
 
 日期：2026-11-17  
 范围：`backend/app/models.py`、`auth.py`、`routers/*`、`agents/tools.py`、`services/profile.py`、`services/quota.py`、`services/rate_limit.py`、`scripts/test_multi_user.py`，以及当前 PostgreSQL / 运行态数据。  
-性质：只读评审；本轮不修改多用户代码，不覆盖 `docs/multi-user-report.md` 的历史诊断结论。
+性质：只读评审；本轮不修改多用户代码，不覆盖 `docs/archive/multi-user-report.md` 的历史诊断结论。
 
 ## 结论先说
 
@@ -82,7 +84,7 @@ graph LR
 **证据**
 
 - `users` 表 `demo` 的 `id=32`、`role=admin`、`is_active=true`。
-- `docs/demo-video-script.md` 仍保留固定登录口令。
+- `docs/archive/demo-video-script.md` 仍保留固定登录口令。
 - 本轮实际用该口令登录 `demo`，`/api/auth/me` 返回 `role=admin`；不在本报告中复述口令。
 
 **影响**

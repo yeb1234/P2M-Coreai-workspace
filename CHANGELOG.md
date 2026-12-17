@@ -15,13 +15,13 @@
 ## 2026-12-17（v7.7.3：继续收口性能热点）
 
 - 页面保活最多保留最近 8 个页面（LRU），避免长时间使用后几十个隐藏页面的 DOM、定时器和订阅常驻内存；最近使用的页面仍保留状态，切回更早页面时重新挂载。
-- 旧会话标题改为批量回填，列表接口少掉逐条查询和逐条提交；回答后的相关视频延伸卡片对 rerank 设置单次短超时预算，上游限流时直接保留 RRF 排序，不再拖慢聊天收尾。详细记录见 `docs/PERFORMANCE.md`。
+- 旧会话标题改为批量回填，列表接口少掉逐条查询和逐条提交；回答后的相关视频延伸卡片对 rerank 设置单次短超时预算，上游限流时直接保留 RRF 排序，不再拖慢聊天收尾。详细记录见 `docs/quality/PERFORMANCE.md`。
 
 ---
 
 ## 2026-12-17（v7.7.2：性能热点修复）
 
-- 内部性能优化，无界面变化：聊天历史去掉多余计数查询、会话摘要压缩移到后台执行、流式会话预落库改线程池、读历史消息跳过已存视频链接的重复查表；面试页书库 / 知识库 / 题目抽屉改为按需加载，首屏 chunk 缩小。详细记录见 `docs/PERFORMANCE.md`。
+- 内部性能优化，无界面变化：聊天历史去掉多余计数查询、会话摘要压缩移到后台执行、流式会话预落库改线程池、读历史消息跳过已存视频链接的重复查表；面试页书库 / 知识库 / 题目抽屉改为按需加载，首屏 chunk 缩小。详细记录见 `docs/quality/PERFORMANCE.md`。
 
 ---
 
@@ -36,7 +36,7 @@
 
 ### 文档
 
-- 更新 `docs/2026-12-16-interview-plan-ai.md`、`docs/versioning.md` 与 `docs/README.md`。
+- 更新 `docs/interview/2026-12-16-interview-plan-ai.md`、`docs/guides/versioning.md` 与 `docs/README.md`。
 
 ---
 
@@ -56,7 +56,7 @@
 
 ### 文档
 
-- 更新 `docs/2026-12-16-interview-plan-ai.md` 第二十三节与 `docs/2026-12-17-question-bank-new-area-discussion.md` 第八节，记录分段续写机制、题库导入、验证与部署。
+- 更新 `docs/interview/2026-12-16-interview-plan-ai.md` 第二十三节与 `docs/interview/2026-12-17-question-bank-new-area-discussion.md` 第八节，记录分段续写机制、题库导入、验证与部署。
 
 ---
 
@@ -83,7 +83,7 @@
 
 ### 文档
 
-- 新增 `docs/2026-12-17-model-backoff-strategy.md` 作为模型退避策略总章，并同步 README / 后端 README / 调优手册 / 性能 / 缺陷 / 日志 / 面试解释材料与文档索引。
+- 新增 `docs/architecture/2026-12-17-model-backoff-strategy.md` 作为模型退避策略总章，并同步 README / 后端 README / 调优手册 / 性能 / 缺陷 / 日志 / 面试解释材料与文档索引。
 
 ---
 
@@ -319,7 +319,7 @@
 - 冒烟覆盖 `/ready`、登录、面试题、笔记、待办、日历、Lite Skill 清单；被裁路由返回 404。
 - 个人动作联动真实浏览器验收：聊天确认创建 Todo / 日历后页面即时出现；撤回后页面消失且数据库软删；点 B 取消不产生任何行；聊天待办可被番茄钟关联。便签页与 Markdown 笔记页分别验证“确认保存 → 页面计数 +1 / 卡片出现 → 撤回 → 计数回落、服务端笔记删除”；同一确认按钮双击只落一条 Todo。
 - Media 站点同代码链路用 API 级 SSE 验收：确认卡出现 A/B；选 A 后 `schedule_items` 出现待办；选 B 后不产生行；测试数据已删除。
-- 详见 [docs/2026-11-20-p2-7.2-lite.md](docs/2026-11-20-p2-7.2-lite.md)。
+- 详见 [docs/releases/2026-11-20-p2-7.2-lite.md](docs/releases/2026-11-20-p2-7.2-lite.md)。
 
 ---
 
@@ -522,7 +522,7 @@
 - 全栈 Docker 化（前端 + 后端 + PostgreSQL + Redis + worker），一条 compose 起全站。
 - 新增腾讯云演示方案：媒体子集打包、三层限流（边缘 / 网关 / 应用）、
   按用户每日配额（对话 200/天、路径生成 20/天，管理员 5 倍）。
-- 新增 `start.sh` / `start.bat` 一键启动，`docs/deploy.md` 部署说明。
+- 新增 `start.sh` / `start.bat` 一键启动，`docs/operations/deploy.md` 部署说明。
 
 ---
 

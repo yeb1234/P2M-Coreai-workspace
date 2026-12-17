@@ -557,7 +557,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
         <span class="tag b">ADR-003</span>
         <h4 style="margin-top:8px">子目录扫描不删全库</h4>
         <p class="small muted">只扫一门课时 <code>prune_missing=False</code>，避免把其它课程当“缺失”清掉；全库扫描才保留清理语义。</p>
-        <p class="small"><code>docs/2026-11-20-p2-7.2-media-split.md:78</code></p>
+        <p class="small"><code>docs/releases/2026-11-20-p2-7.2-media-split.md:78</code></p>
       </div>
     </div>
   </div>
@@ -1060,7 +1060,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
           <tr><td>上下文溢出</td><td>只带摘要 + 最近 N 条；超窗压缩</td><td><code>memory.py:230,264</code></td><td class="warnText">摘要可能丢细节，且多一次模型调用</td></tr>
           <tr><td>静默失败</td><td>工具结果截断 + 错误归一化；SSE <code>error</code> 事件</td><td><code>tool_runtime.py</code></td><td class="badText">没有“生成了但没进展”的自动判定</td></tr>
           <tr><td>Token / 成本爆炸</td><td>工具预算、每日额度、provider 节流</td><td><code>quota.py:99</code>、<code>llm.py:307</code></td><td class="badText">无按请求成本聚合与告警</td></tr>
-          <tr><td>理解负债</td><td>ADR 文档、模块 docstring、证据页</td><td><code>docs/2026-11-20-p2-7.2-media-split.md</code></td><td class="warnText">个人项目，无第二人 review</td></tr>
+          <tr><td>理解负债</td><td>ADR 文档、模块 docstring、证据页</td><td><code>docs/releases/2026-11-20-p2-7.2-media-split.md</code></td><td class="warnText">个人项目，无第二人 review</td></tr>
           <tr><td>认知投降</td><td>写操作必须人工确认；可撤回</td><td><code>write_guard.py:37</code>、<code>agent_actions.py:151</code></td><td class="warnText">只读结论仍可能被直接采信</td></tr>
         </tbody>
       </table>
@@ -1537,7 +1537,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel-2
           <tr><td>E-31</td><td>双 LLM 通道与四种策略</td><td>services/llm.py；assistant_runtime_settings</td><td><span class="tag g">已验证</span></td></tr>
           <tr><td>E-32</td><td>SDK 不重试，业务层统一重试</td><td>ChatOpenAI(max_retries=0)；call_with_retry</td><td><span class="tag g">已验证</span></td></tr>
           <tr><td>E-33</td><td>SSE 降级元数据与前端提示</td><td>provider / degraded_from / degraded_notice</td><td><span class="tag g">实测通过</span></td></tr>
-          <tr><td>E-34</td><td>Langfuse v4 trace 与 fail-open</td><td>core/tracing.py；docs/langfuse-tracing.md</td><td><span class="tag g">已验证</span></td></tr>
+          <tr><td>E-34</td><td>Langfuse v4 trace 与 fail-open</td><td>core/tracing.py；docs/operations/langfuse-tracing.md</td><td><span class="tag g">已验证</span></td></tr>
           <tr><td>E-35</td><td>视频任务用 job_id 关联 trace</td><td>AiJob.id；job_scope(job_id=...)</td><td><span class="tag g">已验证</span></td></tr>
         </tbody>
       </table>

@@ -1,5 +1,7 @@
 # 多用户 P1/P2 修复记录（2026-11-17）
 
+> 状态：历史参考（2026-11-17 修复记录）
+
 ## 结论
 
 上一份评审报告里的 **P1 5 项、P2 5 项已全部落地**，P0 的 `demo` 管理员按用户要求保留，P3 本轮未动。
@@ -42,7 +44,7 @@
 
 ## 边界说明
 
-- 本轮没有改 P0 的 `demo` 管理员，也没有改 `docs/demo-video-script.md` 的固定口令。
+- 本轮没有改 P0 的 `demo` 管理员，也没有改 `docs/archive/demo-video-script.md` 的固定口令。
 - 本轮没有做 P3：长度/存储上限、`page_size` 收口、sprite 匿名 ffmpeg、logout 撤销 JWT、固定测试账号清理。
 - `AgentRun` 的长期保留策略（30/90 天）仍是产品决策，不在本轮 P1/P2 代码内。
 - 修复搜索时顺带修了一个既有 Pydantic 校验问题：`HybridSearchOut.timings` 原来只接受 `float`，而 `embed_cache` 返回 `"hit"/"miss"`，匿名首次搜索会 500；已改为 `float | str` 并通过烟测。

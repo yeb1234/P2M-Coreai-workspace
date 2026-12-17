@@ -16,7 +16,7 @@
 审计完发现不能。根因不是代码写得差，是**它从设计上就假设只有一个人用** ——
 一台机器、一个浏览器、没人会恶意访问。这个假设在 5 月成立，在「给别人用」时同时失效于三处。
 
-实测发现的 P0（完整的见 `docs/security-audit.md`）：
+实测发现的 P0（完整的见 `docs/operations/security-audit.md`）：
 
 | 问题 | 危害 |
 |---|---|
@@ -80,7 +80,7 @@ curl -s -o /dev/null -w "公开视频库 -> %{http_code}\n" 'http://localhost/ap
 # 6. 限流：第 9 次错误密码 429
 ```
 
-实测结果全部通过，细节见 `docs/security-audit.md`。
+实测结果全部通过，细节见 `docs/operations/security-audit.md`。
 
 ---
 

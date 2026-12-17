@@ -1,5 +1,7 @@
 # 数据库索引与连接池收敛记录（2026-11-17）
 
+> 状态：历史参考（2026-11-17 专项报告）
+
 ## 结论
 
 本轮只执行了审计里**确定安全**的三项索引删除，没有动 `ix_subtitle_segments_text_trgm`，也没有动 `ix_subtitle_segments_video_id`。

@@ -183,7 +183,7 @@ flowchart TB
 - 本地：`host.docker.internal:47832/v1`（Strata 引擎），Qwen4-35B-A3B-Compact；外部：`discovery-api.intern-ai.org.cn/v1`，默认 DeepSeek V4.1 Flash（`deepseek-v4.1-flash-1017`）。
 - 两条通道各自保存超时、最大尝试、退避、no reasoning、系统提示追加、报错提示、降级提示。
 - 四种模式：`local_first`、`external_first`、`local_only`、`external_only`；2026-12-17 晚生产库实测为 `local_first`（本地优先、外部兜底；`local_only` 版本 `df6b8b05` 保留作断网演示）。聊天助手与 AI 面试计划支持快捷选具体通道/模型：显式选 `local` 或 `external` 时严格单通道，不跨通道切换；只有 `auto` 才按策略 `fallback_order` 兜底。
-- 业务代码不写死模型；`ProviderRuntime` + `build_chat_model` + `fallback_order` 把“模型是谁”变成配置。详细错误分类与实测见第 6 节，完整策略见 `docs/2026-12-17-model-backoff-strategy.md`。
+- 业务代码不写死模型；`ProviderRuntime` + `build_chat_model` + `fallback_order` 把“模型是谁”变成配置。详细错误分类与实测见第 6 节，完整策略见 `docs/architecture/2026-12-17-model-backoff-strategy.md`。
 
 **最可能追问：意图识别会不会误判？**
 
@@ -241,7 +241,7 @@ flowchart TB
 
 - **2026-12-13 快照（历史）**：外部正常时简单对话 0.7–1.4s，面试评估 13.8–19.9s；本地简单对话 2.53s、面试评估 45.12s 超时 502（当时本地超时 45s）。该快照现在只用于说明“为什么后来放宽超时并队列化”。
 - **2026-12-17 现行口径**：本地 120 分钟 / 20 题面试计划 304.1s 完成（v7.3.1 验收）；真实检索返回 `cross_encoder`、无降级；`test_upstream_rate_limit.py` 14 例通过，模型选型定向后端 49 passed / 前端 22 passed。
-- 双向 SSE 兜底在 2026-12-13 验证过（外部坏地址 → 本地 16.455s；本地坏地址 → 外部 1.068s）；2026-12-17 晚在 RX 7800 XT 机器上用真实本地 Qwen4 + 真实外部 V4.1 Flash 复验 `call_with_fallback`：`local_first` 本地故障 → 外部成功（346–386ms，`degraded_from=local`），`external_first` 外部故障 → 本地成功（205ms，`degraded_from=external`）；显式快捷选型不走跨通道。详见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。
+- 双向 SSE 兜底在 2026-12-13 验证过（外部坏地址 → 本地 16.455s；本地坏地址 → 外部 1.068s）；2026-12-17 晚在 RX 7800 XT 机器上用真实本地 Qwen4 + 真实外部 V4.1 Flash 复验 `call_with_fallback`：`local_first` 本地故障 → 外部成功（346–386ms，`degraded_from=local`），`external_first` 外部故障 → 本地成功（205ms，`degraded_from=external`）；显式快捷选型不走跨通道。详见 `docs/quality/2026-12-17-local-llm-full-test-7800xt.md`。
 - 完整矩阵与风险见 `03-interview-script.md` 第 3 题和 `04-test-and-evaluation.md` 第 4 节，不在两份材料里重复。
 
 **最可能追问：为什么 SDK 不自己重试？**
@@ -300,7 +300,7 @@ flowchart TB
 
 ## 9. 出题 Agent 与面试业务线（2026-12-17 增补，3 分钟）
 
-> 主链路之外的第二条业务线；彩色功能图见 `docs/interview/index.html#interview-arch` 的 02B / 02C，完整方案见 `docs/2026-12-17-question-bank-new-area-discussion.md` 与 `docs/2026-12-16-interview-plan-ai.md`。
+> 主链路之外的第二条业务线；彩色功能图见 `docs/interview/index.html#interview-arch` 的 02B / 02C，完整方案见 `docs/interview/2026-12-17-question-bank-new-area-discussion.md` 与 `docs/interview/2026-12-16-interview-plan-ai.md`。
 
 **1. 出题 Agent 为什么不是一次 prompt**
 

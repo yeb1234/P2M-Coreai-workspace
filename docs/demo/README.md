@@ -21,7 +21,7 @@
 | [evaluation.md](evaluation.md) | 本轮测试、构建、Lint、覆盖缺口的真实结果 | 被问“测试怎么样/还有什么没做” |
 | [diagrams.md](diagrams.md) | 5 张 Mermaid 图，可直接贴进文档/幻灯片 | 需要把架构图放进 README 或 PPT 时 |
 | [assets/](assets/) | 演示账号实拍截图（工作台、视频站、学习路径、聊天历史） | 演示页内嵌，或单独发给别人 |
-| [../tencent-cloud-ready-demo.md](../tencent-cloud-ready-demo.md) | 腾讯云轻量假演示的资源、启动、数据边界 | 租服务器前看，或部署时照着做 |
+| [../tencent-cloud-ready-demo.md](../operations/tencent-cloud-ready-demo.md) | 腾讯云轻量假演示的资源、启动、数据边界 | 租服务器前看，或部署时照着做 |
 
 ## 演示边界（先看这段）
 
@@ -82,5 +82,5 @@
 - [docs/README.md](../README.md)：全项目文档索引与口径。
 - [demo-prep.html](../interview/demo-prep.html)：配套的演示面试准备页（8 分钟计时路线、追问库、翻车预案；内部使用，不投屏）。
 - [docs/project-story.html](../project-story.html)：更长的项目复盘页。
-- [docs/demo-video-script.md](../demo-video-script.md)：旧版三镜头脚本，保留作对照。
-- [docs/deploy-tencent.md](../deploy-tencent.md)：腾讯云覆盖层的详细说明。
+- [docs/archive/demo-video-script.md](../archive/demo-video-script.md)：旧版三镜头脚本，保留作对照。
+- [docs/operations/deploy-tencent.md](../operations/deploy-tencent.md)：腾讯云覆盖层的详细说明。

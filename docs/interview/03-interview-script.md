@@ -4,7 +4,7 @@
 >
 > 用途：面试口述版。代码细节见 `02-project-walkthrough.md`，证据清单见 `01-project-evidence.md`，测试口径见 `04-test-and-evaluation.md`。
 >
-> 数字来源：模型与测试数字以 2026-12-17 文档为准——完整策略见 `docs/2026-12-17-model-backoff-strategy.md`，硅基流动限流见 `docs/2026-12-16-siliconflow-rate-limit.md`；最近一次全量测试基线为 2026-12-16 v7.6.1（后端 191 passed / 2 skipped，前端 61 文件 / 463 用例），12-17 新增 `test_upstream_rate_limit.py` 14 例通过、全量未重跑。
+> 数字来源：模型与测试数字以 2026-12-17 文档为准——完整策略见 `docs/architecture/2026-12-17-model-backoff-strategy.md`，硅基流动限流见 `docs/architecture/2026-12-16-siliconflow-rate-limit.md`；最近一次全量测试基线为 2026-12-16 v7.6.1（后端 191 passed / 2 skipped，前端 61 文件 / 463 用例），12-17 新增 `test_upstream_rate_limit.py` 14 例通过、全量未重跑。
 
 ## 30 秒电梯版
 
@@ -40,7 +40,7 @@ LLM 做了双通道：外部 DeepSeek V4.1 Flash 和本地 Strata 的 Qwen4，�
 
 **R（25 秒）**
 
-当前库（2026-12-17 实测）14,369 个视频、98,473 个语义块、566 万条字幕。最近全量测试基线（2026-12-17 晚 v7.6.1，RX 7800 XT + 本地 Qwen4 + SiliconFlow）后端 228 passed / 2 skipped（35 个测试文件），前端 61 个文件 469 个用例通过；详见 `docs/2026-12-17-local-llm-full-test-7800xt.md`。
+当前库（2026-12-17 实测）14,369 个视频、98,473 个语义块、566 万条字幕。最近全量测试基线（2026-12-17 晚 v7.6.1，RX 7800 XT + 本地 Qwen4 + SiliconFlow）后端 228 passed / 2 skipped（35 个测试文件），前端 61 个文件 469 个用例通过；详见 `docs/quality/2026-12-17-local-llm-full-test-7800xt.md`。
 
 2026-12-16/17 口径：本地 120 分钟 20 题面试计划 304.1 秒完成；真实检索返回 `cross_encoder`、无降级；模型快捷选型定向测试后端 49 passed、前端 22 passed。
 

@@ -12,7 +12,7 @@
 > - **P2 7.2 Lite**：独立轻量 profile，不建 pgvector、不跑视频/转写/embedding/worker；只保留 Agent、面试题、笔记、待办、日历等 OLTP 页面，另带 3 个不接后端的静态产品演示页（视频检索 Mock / P2 Media / P2 Transcribe），与 P1 共用一套 2GB PostgreSQL 和 Redis（`db_p2` / Redis DB 1 / `p2:` key 前缀）。默认入口 `http://127.0.0.1:12305`；本机与 P5 同时运行时，本地 `.env` 使用 `12315` / `12715`。
 > - **P2 7.2 Lite Demo**：独立演示库 `db_p2_demo`（Redis DB 5 / `p2demo:`），默认入口 `http://127.0.0.1:12306`；本机与 P6 同时运行时，本地 `.env` 使用 `12316` / `12716`。登录页预填 `demo / P2Demo2026`，自带便签、笔记、待办、日历、番茄、面试和 AI 会话样例数据。导航新增“产品线”分组：视频检索 Mock、P2 Media 真能力、P2 Transcribe 控制台三个静态演示页，不接 Lite 后端。部署与重置见 [infra/lite-demo/README.md](infra/lite-demo/README.md)。
 >
-> 拆分说明见 [docs/2026-11-20-p2-7.2-media-split.md](docs/2026-11-20-p2-7.2-media-split.md)；Lite 边界、共享库与内存验收见 [docs/2026-11-20-p2-7.2-lite.md](docs/2026-11-20-p2-7.2-lite.md)。
+> 拆分说明见 [docs/releases/2026-11-20-p2-7.2-media-split.md](docs/releases/2026-11-20-p2-7.2-media-split.md)；Lite 边界、共享库与内存验收见 [docs/releases/2026-11-20-p2-7.2-lite.md](docs/releases/2026-11-20-p2-7.2-lite.md)。
 
 一个本地优先的个人学习工作台：React 前端 + FastAPI 后端 + PostgreSQL 17（pgvector）+ Redis（RQ 队列）。适合个人日常使用，也适合在局域网里给小团队、工作室或家庭设备改造使用。当前不是开箱即用的公网 SaaS，更像一个可以继续加固、继续接 AI 能力的开源底座。
 
@@ -23,14 +23,14 @@
 > 主库已从 SQLite 迁移到 **PostgreSQL 17 + pgvector**，检索从「失效的中文 FTS5 + 319 万条废向量」换成
 > **pg_trgm 词法 + HNSW 语义 + 视频级元数据三路召回 + 加权 RRF + 重排**；
 > 灵境小助手在这一版升级为 **LangChain ReAct Agent**（当时 9 个工具、SSE 流式、会话记忆），并新增 **LangGraph 学习路径规划**。
-> 完整设计取舍与实测数据见 [docs/2026-11-15-3.0-architecture.md](docs/2026-11-15-3.0-architecture.md)。
+> 完整设计取舍与实测数据见 [docs/archive/2026-11-15-3.0-architecture.md](docs/archive/2026-11-15-3.0-architecture.md)。
 > 项目复盘（架构 / 演进 / 十个坑 / 面试问答）单页版：[docs/project-story.html](docs/project-story.html)，浏览器直接打开即可。
 >
 > **安全加固（2026-11-15）**
 >
 > 上线前审计发现并修复 9 个 P0：密码从无盐 SHA-256 换成 PBKDF2（600k 迭代、登录时透明升级）、
 > 22 个管理端点补上管理员校验、埋点与画像 / 路径按用户隔离、堵住 SSRF、数据库端口收回本地回环。
-> 完整问题清单、证据与「没修的问题及原因」见 [docs/security-audit.md](docs/security-audit.md)。
+> 完整问题清单、证据与「没修的问题及原因」见 [docs/operations/security-audit.md](docs/operations/security-audit.md)。
 >
 > **首次部署必读**：`ALLOW_REGISTRATION=true` 注册第一个账号（自动成为管理员），之后改回 `false`；
 > `JWT_SECRET` 必须换成长随机串。公网部署必须前置 HTTPS。
@@ -42,7 +42,7 @@
 > （建号 / 改角色 / 停用 / 重置密码 / 删除，含三条防呆规则）。
 >
 > 上线能力：`docker-compose.https.yml` + `Caddyfile` 自动证书、`scripts/backup.sh` 备份、
-> `scripts/preflight.sh` 16 项自检。完整步骤见 **[docs/deploy.md](docs/deploy.md)**。
+> `scripts/preflight.sh` 16 项自检。完整步骤见 **[docs/operations/deploy.md](docs/operations/deploy.md)**。
 
 ## 当前能力
 
@@ -87,9 +87,9 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 ```
 
 一次起全套：PostgreSQL(pgvector) + Redis + backend + worker + frontend。
-GPU 转写、数据迁移、常见问题见 [docs/docker.md](docs/docker.md)。
+GPU 转写、数据迁移、常见问题见 [docs/operations/docker.md](docs/operations/docker.md)。
 
-视频库位置、相对路径与跨盘挂载见 [docs/runtime-paths.md](docs/runtime-paths.md)。默认约定是：
+视频库位置、相对路径与跨盘挂载见 [docs/guides/runtime-paths.md](docs/guides/runtime-paths.md)。默认约定是：
 Docker 用 `.env` 的 `VIDEO_HOST_PATH=../data/video-library` 挂到容器 `/videos`；容器内的
 `VIDEO_FOLDER` 始终是 `/videos`，不要改成宿主机的 `D:/ITJC`。项目在 C 盘、素材在 D 盘时，
 用 junction / symlink 在 `data/video-library` 建挂载点，配置保持相对路径。
@@ -230,7 +230,7 @@ cd ../backend && python -m compileall app
 ## 文档
 
 设计记录、踩坑记录、更新日志与部署说明的完整索引见 [docs/README.md](docs/README.md)（文档索引统一维护）。
-根目录 `CHANGELOG.md` 记录用户可感知的功能变化，`docs/BUGFIXES.md` 记录缺陷修复，`docs/PERFORMANCE.md` 记录性能改动。
+根目录 `CHANGELOG.md` 记录用户可感知的功能变化，`docs/quality/BUGFIXES.md` 记录缺陷修复，`docs/quality/PERFORMANCE.md` 记录性能改动。
 
 ## License
 

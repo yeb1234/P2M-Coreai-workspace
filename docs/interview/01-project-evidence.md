@@ -43,7 +43,7 @@
 - 应用：FastAPI 单体，路由按域拆 19 组；Agent 编排在进程内，SSE 直出。
 - 数据：PostgreSQL 17 同时承载 OLTP 与向量（pgvector `halfvec` + HNSW），Redis 承载队列/缓存/限流。
 - 异步：RQ `ai_jobs` / `summary_jobs` / `background` 三条队列，worker 复用后端镜像。
-- 关键取舍：转写做成**独立控制面**而非第二套数据面（ADR-001，`docs/2026-11-20-p2-7.2-media-split.md:54`）。
+- 关键取舍：转写做成**独立控制面**而非第二套数据面（ADR-001，`docs/releases/2026-11-20-p2-7.2-media-split.md:54`）。
 
 ### Core Capabilities｜核心能力
 
@@ -120,11 +120,11 @@
 | E-32 | 每通道独立超时/重试/退避/no reasoning/提示 | `app_settings.assistant_runtime_settings`、`backend/app/schemas.py` | 设置页 + DB | 已验证 |
 | E-33 | SDK 内层重试关闭，业务层统一重试 | `ChatOpenAI(max_retries=0)`、`call_with_retry` / `call_with_fallback` | 代码 + 实测 | 已验证 |
 | E-34 | SSE 降级元数据与前端提示 | `provider` / `degraded_from` / `degraded_notice` | 双向坏地址实测 | 已验证 |
-| E-35 | Langfuse v4 trace 与 fail-open | `backend/app/core/tracing.py`、`docs/langfuse-tracing.md` | 真实 trace 落库 | 已验证 |
+| E-35 | Langfuse v4 trace 与 fail-open | `backend/app/core/tracing.py`、`docs/operations/langfuse-tracing.md` | 真实 trace 落库 | 已验证 |
 | E-36 | 视频任务用 `job_id` 关联 trace 与业务 | `AiJob.id`、`job_scope(job_id=...)`、`AiJob.video_id` | 代码 + worker 验证 | 已验证（边界见 §4） |
 | E-37 | 面试计划/JD 持久化任务队列与刷新恢复 | `services/interview_plan_jobs.py`、`routers/interview.py`、`worker.py`（`interview_plan` 队列、20s 对账） | `tests/test_interview_plan_jobs.py`、`interviewPlanQueue.test.tsx` + 浏览器实测 296s/19 题 | 已验证 |
-| E-38 | 本地模型测试期超时下限与动态输出预算 | `services/llm.py`（`LOCAL_TEST_TIMEOUT_FLOOR_S=300`）、`services/interview_plan.py`（计划 900/930、JD 600/630、`_plan_max_tokens`） | 实测 + `docs/2026-12-16-interview-plan-ai.md`、`docs/config-tuning-playbook.md` | 已验证 |
-| E-39 | 出题结果缓存、统一对象缓存、版本口径与事件日志 | `services/interview_generation_cache.py`、`services/cache_store.py`、`core/versions.py`、`core/event_log.py`、迁移 `f6a7b8c9d0e1`（`system_event_logs` + 任务表缓存列 + 索引清理） | `tests/test_interview_generation_cache.py` 9 例 + 定向回归 85 项通过；线上 `alembic_version=f6a7b8c9d0e1`、`/health` 返回 `7.6.1`、`ix_*` 索引 114→98；`docs/2026-12-16-cache-version-logging.md` | 已验证 |
+| E-38 | 本地模型测试期超时下限与动态输出预算 | `services/llm.py`（`LOCAL_TEST_TIMEOUT_FLOOR_S=300`）、`services/interview_plan.py`（计划 900/930、JD 600/630、`_plan_max_tokens`） | 实测 + `docs/interview/2026-12-16-interview-plan-ai.md`、`docs/guides/config-tuning-playbook.md` | 已验证 |
+| E-39 | 出题结果缓存、统一对象缓存、版本口径与事件日志 | `services/interview_generation_cache.py`、`services/cache_store.py`、`core/versions.py`、`core/event_log.py`、迁移 `f6a7b8c9d0e1`（`system_event_logs` + 任务表缓存列 + 索引清理） | `tests/test_interview_generation_cache.py` 9 例 + 定向回归 85 项通过；线上 `alembic_version=f6a7b8c9d0e1`、`/health` 返回 `7.6.1`、`ix_*` 索引 114→98；`docs/architecture/2026-12-16-cache-version-logging.md` | 已验证 |
 
 ## 4. 缺口与不能吹的部分
 
@@ -149,7 +149,7 @@
 - **面试安排与复盘**：`interview_schedules` / `interview_reviews` 两张表，安排可关联 JD 快照、轮次、高层/老板出席，保存即向 `schedule_items` upsert 周历事件（取消/删除软删、恢复复用同一条）；复盘保存推进为 completed 并支持一键预填下一轮；复盘助手为规则提示，不调 LLM、不扣额度。
 - **新能力**：AI 模拟面试计划与 JD 生成（联网搜索 MCP `web_search` + 本题库参考 + 简历解析 + 按题量动态 `max_tokens`）；任务走 `interview_plan_jobs` 表 + RQ `interview_plan` 队列 + 独立 `interview-worker`，按 `user_id` 隔离，刷新自动恢复；本地模型测试期超时放宽（单次 floor 300s / 默认 600s，计划 900/930、JD 600/630）。
 - **实测**：120 分钟约 20 题 296s 完成 19 题（`attempts=1`），20 分钟 3 题 66s；此前会报 `local: Request timed out`。
-- **面试表述要点**：会讲“为什么同步 HTTP 改队列、超时预算怎么对齐、幂等退额度怎么做”，不把 12-13 旧数字（134 passed / 55 文件 / 428 用例）当现行；调优方法论见 `docs/config-tuning-playbook.md`，队列细节见 `docs/background-tasks.md`。
+- **面试表述要点**：会讲“为什么同步 HTTP 改队列、超时预算怎么对齐、幂等退额度怎么做”，不把 12-13 旧数字（134 passed / 55 文件 / 428 用例）当现行；调优方法论见 `docs/guides/config-tuning-playbook.md`，队列细节见 `docs/guides/background-tasks.md`。
 - **2026-12-16 晚 `d5de91f` 增补（缓存 / 版本 / 日志）**：出题结果缓存按「用户 + 规范化输入 + 提示词 / 结果 / 题库数据 / 模型路由版本」命中，提交命中不扣额度不入队、worker 命中退额度；对象缓存收敛为 `cache_store`（L1 256 条 / 16MB / 上限 60s + Redis L2、2MB 单条上限、20s 熔断降级）；`system_event_logs` 统一事件表记录归档 / 面试安排 / 缓存清理，任务日志新增 `cache_hit`；`core/versions.py` 统一产品 / 缓存 / 日志 / 提示词 / 结果结构版本，管理端新增 `/api/admin/versions`、`/api/admin/event-logs`、扩展 `/api/admin/cache/*`；生产库迁移到 `f6a7b8c9d0e1`，`ix_*` 索引 114→98。测试新增 `test_interview_generation_cache.py` 9 例，本轮定向回归 85 项通过，全量未重跑。
 
 ## 6. 2026-12-17 增补（模型快捷选型、退避策略与检索限流）
@@ -159,7 +159,7 @@
 - **LLM 退避策略**：`services/llm.py` 统一九类错误分类（仅 `network / rate_limit / upstream` 重试，`quota` 文案优先于 429 状态码）、`ProviderThrottle`（外部 0.3s 最小间隔、本地串行、共享冷却单次上限 10s）、`call_with_retry`（默认本地 2 次 / 外部 3 次，指数退避 1.0→8.0s，429 计算 `max(5s, Retry-After, 指数退避)` 封顶 30s，支持 `budget_s`）与 `call_with_fallback`（按 `fallback_order` 跨通道并返回 `CallMeta`；SSE 已吐字不重放）。生产库 2026-12-17 实测：本地 600s/2 次、外部 120s/3 次、退避 1.0→8.0s、策略 `local_first`（12-17 晚设定；`local_only` 版本 `df6b8b05` 保留）。
 - **业务差异**：面试计划/JD 与模拟面试评估在本地通道 `max_attempts=1`（计划 900s/预算 930s、JD 600s/630s、评估预算 330s），外部按设置 3 次；模型重试耗尽后才进入 `interview_plan_jobs` 最多 2 次 job 级重试（每次 20 分钟、独立入队）。
 - **检索侧限流（`aa59ca7`）**：新增按 URL 复用的 RPM+TPM 60s 滑动窗口（默认 embedding 300 RPM / 150k TPM、rerank 300 RPM / 100k TPM）；embedding 总尝试 5 次（1→30s）、rerank 4 次（1→20s），429 优先 `Retry-After`、无头时指数退避 ±20% jitter 并写共享冷却；其他 4xx 不重试；embedding 锁只包单次 POST，失败降级纯词法；rerank 耗尽返回 `None` 回退 LLM listwise。2026-12-17 真实检索返回 `cross_encoder`、无降级；此前“embedding 本地 bge-m3 / rerank 无重试 / 本地 180s”的旧口径不再适用。
-- **面试表述入口**：讲失败处理时说清“错误分类 → 单通道节流/重试 → 同通道换模型 → 跨通道降级”四层，以及显式选型不跨通道；完整材料见 `docs/2026-12-17-model-backoff-strategy.md`，硅基流动官方口径与每日用量见 `docs/2026-12-16-siliconflow-rate-limit.md`。
+- **面试表述入口**：讲失败处理时说清“错误分类 → 单通道节流/重试 → 同通道换模型 → 跨通道降级”四层，以及显式选型不跨通道；完整材料见 `docs/architecture/2026-12-17-model-backoff-strategy.md`，硅基流动官方口径与每日用量见 `docs/architecture/2026-12-16-siliconflow-rate-limit.md`。
 
 ## 7. 2026-12-17 增补（出题 Agent、题库建表方案与真实面试路线）
 
@@ -172,7 +172,7 @@
 - **上下文与生成**：428 题题库 + 知识库 + 项目档案 + 可选联网搜索；生成面试计划 / JD / 追问 / rubric；本地 `qwen4-35b-a3b-compact` 与外部 `deepseek-v4.1-flash-1017` 可快捷选型，显式单通道，`local_first` 只用于 `auto` 兜底。
 - **工程化**：计划/JD 走 `interview_plan_jobs` + RQ `interview_plan` 队列 + 独立 `interview-worker`，有任务日志、刷新恢复、worker 启动对账与 job 重试；同输入 + 提示词 + 题库版本 + 模型路由指纹命中缓存时不联网、不调模型、不扣额度；结果自动归档到资料档案，可继续 Mock、安排、复盘。
 - **规模更新**：当前仓库统计 40 个 ORM 模型、20 个后端路由模块、21 个受治理 Agent 工具、37 个后端测试文件、62 个前端测试文件 / 476 用例；不要再用 12-13 的 34 模型 / 19 路由 / 18 工具。
-- **验证口径**：出题任务与缓存见 `docs/2026-12-16-interview-plan-ai.md`、`docs/2026-12-16-cache-version-logging.md`；模型退避与 7800 XT 实测见 `docs/2026-12-17-model-backoff-strategy.md`、`docs/2026-12-17-local-llm-full-test-7800xt.md`。
+- **验证口径**：出题任务与缓存见 `docs/interview/2026-12-16-interview-plan-ai.md`、`docs/architecture/2026-12-16-cache-version-logging.md`；模型退避与 7800 XT 实测见 `docs/architecture/2026-12-17-model-backoff-strategy.md`、`docs/quality/2026-12-17-local-llm-full-test-7800xt.md`。
 
 ### 7.2 题库建表方案（讨论稿，尚未实施）
 
@@ -180,7 +180,7 @@
 - **已发现的隐患**：前端 `QuestionBankTab` 一次请求 `limit=400`，而题库有 428 题，存在展示截断；新增“新题区”必须改服务端筛选/分页，而不是继续把摘要全拉到浏览器过滤。
 - **推荐方案（待评审）**：PostgreSQL 主库 + 混合建模——主表 `interview_questions` 放 `id / zone / status / track / type / difficulty / domain / created_at / updated_at / published_at / version`；`rubric / follow_ups / tags / extra` 用 JSONB；引用独立子表 `interview_question_citations`（类型、标题、作者、URL、页码、引用片段、访问时间）；分类拆轴（行业 / 岗位 / 技术栈），规范版用 `question_categories` + 关联表，轻量版先 `domain + role_family + tags`。
 - **分阶段**：Phase 1 新题区表与老 JSON 合并读（加题库版本号做缓存失效）→ Phase 2 428 题幂等迁移、JSON 降为构建快照 / Lite 导出 → Phase 3 增量 embedding + rerank。AI 生成题只能进草稿，人工审核后发布。
-- **不能吹**：这套表目前只在讨论稿里，**没有建表、没有迁移、没有管理 API**；面试时定位为“数据库选型与演进方案”，不是上线成果。完整讨论见 `docs/2026-12-17-question-bank-new-area-discussion.md`。
+- **不能吹**：这套表目前只在讨论稿里，**没有建表、没有迁移、没有管理 API**；面试时定位为“数据库选型与演进方案”，不是上线成果。完整讨论见 `docs/interview/2026-12-17-question-bank-new-area-discussion.md`。
 
 ### 7.3 真实面试场景（规划，未实现）
 

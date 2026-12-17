@@ -10,7 +10,7 @@
 #   docker compose --env-file infra/lite/.env \
 #     -f infra/docker-compose.lite.yml up -d --build
 #
-# 共享 PG / Redis 的初始化见 infra/docker-compose.shared.yml 与 docs/2026-11-20-p2-7.2-lite.md。
+# 共享 PG / Redis 的初始化见 infra/docker-compose.shared.yml 与 docs/releases/2026-11-20-p2-7.2-lite.md。
 
 name: p2lite
 

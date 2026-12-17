@@ -11,7 +11,7 @@
 
 <p align="center">
   中文 · <a href="README_EN.md">English</a> ·
-  <a href="docs/2026-11-20-p2-7.2-media-split.md">架构与拆分</a> ·
+  <a href="docs/releases/2026-11-20-p2-7.2-media-split.md">架构与拆分</a> ·
   <a href="docs/README.md">文档索引</a>
 </p>
 
@@ -21,14 +21,14 @@
 
 P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、待办、日历、番茄钟、时间中心和 AI 助手收进同一个工作台，再把字幕和语义块变成可检索、可引用的学习证据，让学习路径能绑定视频库里真实存在的视频。
 
-当前主线为 **P2 7.6.1**，同一套仓库提供四种使用形态：
+当前主线为 **P2 7.7.3**，同一套仓库提供四种使用形态：
 
 | 形态 | 默认入口 | 定位 |
 |---|---|---|
-| **P2 7.3 Media** | `80` / `12302` | 主站：视频浏览、字幕阅读、搜索、笔记、工作台、学习路径与 AI 助手 |
-| **P2 7.3 Transcribe** | `127.0.0.1:12703` | 本机控制台：扫描视频目录、批量转写 / 补总结、暂停队列、观察 worker |
-| **P2 7.3 Lite** | `12305` / `12705` | 2GB 目标轻量 profile：保留 Agent、题目、笔记、待办、日历，裁掉视频、向量与 worker |
-| **P2 7.3 Lite Demo** | `12306` / `12706` | 独立演示库与预置样例数据，登录页预填 `demo / P2Demo2026` |
+| **P2 Media** | `80` / `12302` | 主站：视频浏览、字幕阅读、搜索、笔记、工作台、学习路径与 AI 助手 |
+| **P2 Transcribe** | `127.0.0.1:12703` | 本机控制台：扫描视频目录、批量转写 / 补总结、暂停队列、观察 worker |
+| **P2 Lite** | `12305` / `12705` | 2GB 目标轻量 profile：保留 Agent、题目、笔记、待办、日历，裁掉视频、向量与 worker |
+| **P2 Lite Demo** | `12306` / `12706` | 独立演示库与预置样例数据，登录页预填 `demo / P2Demo2026` |
 
 本机同时运行 P5 / P6 时，Lite 用 `12315` / `12715`，Lite Demo 用 `12316` / `12716`。端口只改各自本地 `.env`，不动 Compose 默认值。
 
@@ -53,10 +53,10 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 - **学习轨迹**：等级、本周对比、连续天数、成就徽章和 90 天热力图。
 - **日常工作台**：待办、月历 / 周历、番茄钟、时间中心、便签与 Markdown 笔记；左侧插件导航可按工作流展开。
 - **灵境小助手**：LangGraph ReAct Agent，SSE 流式输出，支持中止生成；21 个受治理工具覆盖检索片段、搜视频、看画像、查路径、推荐视频、搜索和保存笔记、安排日历、创建 Todo、面试题库/知识库/项目状态/个人面试档案与联网搜索（百炼 WebSearch MCP，返回标题/URL 并标注外部不可信来源）。面试页助手能读取当前生成计划的题目清单，直接定位“第二题咋回事”这类指代。
-- **面试 Agent**：题库拆成常规题（294）/ 我的项目追问（56，按 18 个项目归组）/ 手撕代码（78），共 428 题；支持模拟面试、AI 生成 JD 与模拟面试计划（联网检索 + 个人题库参考 + 本地上传简历解析），长任务走 RQ 后台队列，刷新页面可恢复进度与结果；计划/JD 生成历史按账号隔离保存，可查看结果、复用参数、展开持久化生成日志与删除；新增「资料档案」面板，JD、生成的题库（模拟面试计划）与考生简历三类独立存档：生成成功/上传简历自动归档，也可手动存入，支持按类筛选、载入表单/题库、删除；面试助手接入项目状态知识库与个人档案检索，能结合真实项目证据和边界作答。新增「面试安排」标签页：关联 JD 与轮次（含高层领导/老板出席标记）、自动联动周历、面试后写复盘并一键安排下一轮，附确定性规则版复盘助手（不耗 AI 额度）。
-- **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM（Strata `qwen4-35b-a3b-compact`）与外部 LLM（默认端砚 `deepseek-v4.1-flash-1017`）双通道可按策略兜底切换，聊天与面试出题支持快捷选择本地/外部及具体模型（显式选型严格单通道），支持按通道隔离的参数版本，工具契约和权限边界不变。统一错误分类、指数退避、429/`Retry-After`、总预算与跨通道降级见 [模型退避策略](docs/2026-12-17-model-backoff-strategy.md)。
+- **面试 Agent / 出题 Agent**：静态题库共 572 题——原有 428 题（常规题 294 / 我的项目追问 56，按 18 个项目归组 / 手撕代码 78）+ 三类完整版学习题库 144 题（常规 Agent 开发 / 常规 Agent FDE / 制造业 FDE 各 48）；另有按账号隔离的个人新题区（PostgreSQL，运行时合并展示，支持星标收藏与加入题库）。支持本地/外部模型快捷出题与 AI 生成 JD、模拟面试计划（联网检索 + 个人题库参考 + 本地上传简历解析），长任务走独立 `interview_plan` RQ 队列，刷新页面可恢复进度与结果；120 分钟 20 题与不限题数的完整版学习模式并存，外部分段生成带后半段主题避重、60–80 字主问与 `followUps` 追问约束。计划/JD 生成历史按账号隔离保存，可查看结果、复用参数、展开持久化生成日志与删除；「资料档案」面板独立存档 JD、生成题库与考生简历；面试助手接入项目状态知识库与个人档案检索。新增「面试安排」标签页：关联 JD 与轮次（含高层领导/老板出席标记）、自动联动周历、面试后写复盘并一键安排下一轮，附确定性规则版复盘助手（不耗 AI 额度）。
+- **工具契约与模型通道解耦**：意图只决定本轮工具集，工具仍由统一注册表、预算、超时、熔断和审计层执行；本地 LLM（Strata `qwen4-35b-a3b-compact`）与外部 LLM（默认端砚 `deepseek-v4.1-flash-1017`）双通道可按策略兜底切换，聊天与面试出题支持快捷选择本地/外部及具体模型（显式选型严格单通道），支持按通道隔离的参数版本，工具契约和权限边界不变。统一错误分类、指数退避、429/`Retry-After`、总预算与跨通道降级见 [模型退避策略](docs/architecture/2026-12-17-model-backoff-strategy.md)。
 - **写动作可确认、可撤回**：保存笔记、日历事件和 Todo 由 LangGraph `interrupt` 弹出确认卡，确认后才写库；每轮最多 1 个写动作，写入后生成回执，可在消息里撤回。
-- **记忆与检索**：四层记忆（原始消息、会话摘要、长期记忆、用户档案 KV）；检索走词法 `pg_trgm + ILIKE`、HNSW 向量（SiliconFlow `BAAI/bge-m3`，1024 维）和视频级元数据三路召回，加权 RRF 融合后再用 SiliconFlow `BAAI/bge-reranker-v2-m3` 重排；embedding / rerank 有客户端 RPM+TPM 滑动窗口、429 退避与共享冷却，失败分别降级纯词法或 LLM listwise，详见 [硅基流动限流配置](docs/2026-12-16-siliconflow-rate-limit.md)。
+- **记忆与检索**：四层记忆（原始消息、会话摘要、长期记忆、用户档案 KV）；检索走词法 `pg_trgm + ILIKE`、HNSW 向量（SiliconFlow `BAAI/bge-m3`，1024 维）和视频级元数据三路召回，加权 RRF 融合后再用 SiliconFlow `BAAI/bge-reranker-v2-m3` 重排；embedding / rerank 有客户端 RPM+TPM 滑动窗口、429 退避与共享冷却，失败分别降级纯词法或 LLM listwise，详见 [硅基流动限流配置](docs/architecture/2026-12-16-siliconflow-rate-limit.md)。
 - **配置与治理**：提示词、检索、向量、LLM 路由、数据库策略和工具治理共 7 个配置资产纳入 PostgreSQL 原生版本库，支持提交、分支、标签、diff、合并、回滚、发布与审计。
 - **Lite / Lite Demo**：独立 profile，不导入视频、分类、AI 任务、检索、学习路径、观看事件和 ops 七组路由；不建向量表、不启动视频扫描与 embedding 预热，适合 2GB 级共享数据底座。
 
@@ -75,7 +75,7 @@ P2 不是一个“课程收藏夹”。它把本地视频、字幕、笔记、�
 | `interview-worker` | 面试计划 / JD 专用队列消费者，单独消费 `interview_plan`，与转写长任务互不堵塞 |
 | 模型通道 | 本地 Strata Qwen4 / 外部 DeepSeek V4.1 Flash；聊天/面试出题可快捷选型，`auto` 按策略切换、显式选型严格单通道；参数版本按通道隔离 |
 
-**P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略、模型退避与部署形态见 [7.2 产品线拆分](docs/2026-11-20-p2-7.2-media-split.md)、[检索与元数据设计](docs/retrieval-metadata-design.md)、[模型退避策略](docs/2026-12-17-model-backoff-strategy.md) 与 [部署文档](docs/deploy.md)。
+**P2 Transcribe 是控制面，不是第二套数据面。** 它通过 `X-Ops-Token` 调用 `/api/ops`，与主站共用同一套 `videos`、`ai_jobs`、RQ 队列和 worker；主站只负责浏览和检索。更完整的请求链路、检索策略、模型退避与部署形态见 [7.2 产品线拆分](docs/releases/2026-11-20-p2-7.2-media-split.md)、[检索与元数据设计](docs/architecture/retrieval-metadata-design.md)、[模型退避策略](docs/architecture/2026-12-17-model-backoff-strategy.md) 与 [部署文档](docs/operations/deploy.md)。
 
 ## 技术栈
 
@@ -120,7 +120,7 @@ Windows 双击 `ops\start.bat`，菜单选择：
 docker compose --env-file .env -f infra/docker-compose.yml up -d
 ```
 
-启动后访问 `http://localhost` 或 `http://localhost:12302`。更细的排障和开发路径见 [docs/run.md](docs/run.md)。
+启动后访问 `http://localhost` 或 `http://localhost:12302`。更细的排障和开发路径见 [docs/guides/run.md](docs/guides/run.md)。
 
 ## 端口
 
@@ -151,7 +151,14 @@ SiteYeb/
   ops/                  启动、停止、诊断、日志与备份脚本
   artifacts/            demo、监控、设计稿等展示物
   data/                 视频库、模型、日志、缓存等运行时数据（默认不入库）
-  docs/                 架构、发布、踩坑、运维与展示资产
+  docs/                 文档中心（见 docs/README.md）
+    guides/             上手、测试、迁移、日志、配置调优与版本规则
+    architecture/       架构、模型退避、检索、记忆、工具治理与目录规约
+    operations/         部署、Docker、云主机、追踪与安全审计
+    interview/          面试计划、题库、安排复盘与面试材料
+    quality/            性能、缺陷台账、实测记录与交付审计
+    releases/           版本发布与阶段记录
+    archive/            历史报告与旧提案
     assets/             README 架构图与品牌标识
     demo/assets/        README 界面截图与演示录像
 ```
@@ -169,7 +176,7 @@ python -m compileall app
 pytest
 ```
 
-当前测试基线（2026-12-16 v7.6.1）：前端 **61 个文件 / 463 个用例**；后端 **191 passed，2 skipped**（隔离测试库 + Redis DB 1，v7.6.0 时点；同日 `d5de91f` 新增 `test_interview_generation_cache.py` 9 例，缓存 / 日志 / 版本 / 面试相关定向回归 85 项通过，全量未重跑）；前端 `npm run build` 通过。Lite 4 路并发 Agent 峰值约 189.8 MiB 为 2026-11-20 历史实测数据。
+当前测试基线（2026-12-17 v7.7.3）：前端 **62 个文件 / 479 个用例通过**，`npm run build` 通过；后端最新完整基线为 RX 7800 XT 实测 **228 passed / 2 skipped**（隔离测试库 + Redis DB 1，早于之后新增的回归用例），v7.7.3 定向回归 48 passed；后端全量套件包含实时探活/外部依赖用例，本轮未跑完，不宣称全量通过。测试盘点与缺口见 [测试工作流](docs/guides/testing-workflow.md)。Lite 4 路并发 Agent 峰值约 189.8 MiB 为 2026-11-20 历史实测数据。
 
 ## 治理与排障
 
@@ -180,19 +187,22 @@ pytest
 
 ## 文档
 
-- [文档索引](docs/README.md)
-- [运行说明](docs/run.md)
-- [Docker 与容器组成](docs/docker.md)
-- [部署说明](docs/deploy.md)
-- [测试工作流](docs/testing-workflow.md)
-- [配置与阈值调优手册](docs/config-tuning-playbook.md)
-- [后台任务与队列](docs/background-tasks.md)
-- [出题缓存、版本口径与事件日志](docs/2026-12-16-cache-version-logging.md)
-- [版本号规则](docs/versioning.md)
-- [日志规范](docs/logging.md)
-- [MCP 与笔记 AI](docs/mcp.md)
-- [性能记录](docs/PERFORMANCE.md)
-- [缺陷修复记录](docs/BUGFIXES.md)
+- [文档中心](docs/README.md)
+- [项目结构与目录规约](docs/architecture/project-structure.md)
+- [商业交付级结构审计（2026-12-17）](docs/quality/2026-12-17-delivery-structure-audit.md)
+- [参与开发与交付](CONTRIBUTING.md) · [安全策略](SECURITY.md)
+- [运行说明](docs/guides/run.md)
+- [Docker 与容器组成](docs/operations/docker.md)
+- [部署说明](docs/operations/deploy.md)
+- [测试工作流](docs/guides/testing-workflow.md)
+- [配置与阈值调优手册](docs/guides/config-tuning-playbook.md)
+- [后台任务与队列](docs/guides/background-tasks.md)
+- [出题缓存、版本口径与事件日志](docs/architecture/2026-12-16-cache-version-logging.md)
+- [版本号规则](docs/guides/versioning.md)
+- [日志规范](docs/guides/logging.md)
+- [MCP 与笔记 AI](docs/guides/mcp.md)
+- [性能记录](docs/quality/PERFORMANCE.md)
+- [缺陷修复记录](docs/quality/BUGFIXES.md)
 - [更新日志](CHANGELOG.md)
 
 ## 使用边界
@@ -203,4 +213,4 @@ P2 目前定位为个人、家庭和小团队在可信局域网里使用的内�
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -1,5 +1,7 @@
 # P2 性能审计：数据库、缓存与请求链路
 
+> 状态：历史参考（2026-11-17 审计）
+
 日期：2026-11-17  
 范围：`backend/app/database.py`、`services/lexical.py`、`services/hybrid_search.py`、`services/vector_store.py`、`services/profile.py`、`routers/videos.py`、`services/background_tasks.py`、`services/admin_ai_queue.py`、Redis / PostgreSQL 运行态。  
 性质：只读审计；本轮没有修改代码。测量发生在批量转写 / 向量化期间，绝对耗时受 LM Studio 队列影响，但瓶颈归属和相对差距可用。
