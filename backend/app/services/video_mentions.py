@@ -130,11 +130,16 @@ def resolve_mentioned_videos(
     answer: str,
     db,
     trusted_videos: list[tuple[int, str]] | None = None,
+    *,
+    skip_texts: set[str] | None = None,
 ) -> list[dict]:
     """把正文里的《标题》映射成 `[{text, video_id}]`，供前端渲染可点链接。
 
     返回项按正文里每段不同写法分别保留：模型可能第一次写全称、后文写简称，
     两者都应能点开同一个视频。
+
+    skip_texts 是调用方历史上已经存过链接的原文写法（含书名号）。读历史消息时
+    这些条目无需再回表模糊匹配，避免每打开一次长会话就做一轮 N+1 标题查询。
     """
     raw_titles = _BRACKET_TITLE_RE.findall(answer or "")
     if not raw_titles:
@@ -156,7 +161,7 @@ def resolve_mentioned_videos(
     seen_texts: set[str] = set()
     for raw in raw_titles:
         text = f"《{raw}》"
-        if text in seen_texts:
+        if text in seen_texts or (skip_texts and text in skip_texts):
             continue
         candidate = _TIME_TAIL_RE.sub("", raw).strip()
         if len(candidate) < 2:

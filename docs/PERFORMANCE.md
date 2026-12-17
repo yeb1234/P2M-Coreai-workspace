@@ -15,6 +15,27 @@
 
 ### 2026-12-17
 
+#### v7.7.2：全量性能审计与低风险热点修复
+
+- **改了什么**：
+  - Agent / 后端：`services/memory.py::load_conversation()` 不再每轮对话额外执行 `COUNT(*)`，直接复用 `ChatSession.message_count`；`routers/assistant.py` 的同步 `/chat` 与流式 `/chat/stream` 把 `maybe_compress()` 从响应收尾路径移到后台 2 线程池（同一会话去重，关库由线程内独立 Session 负责），流式入口把返回响应前的 `ensure_session + append_message` 转到 `asyncio.to_thread`，避免数据库/摘要 LLM 阻塞事件循环。
+  - 历史消息：`services/video_mentions.py::resolve_mentioned_videos()` 支持 `skip_texts`，`GET /api/assistant/sessions/{id}/messages` 对已保存的 `mentioned_videos` 写法直接跳过，不再每次打开长会话为旧《标题》做 N+1 回表 `ilike` 匹配；新增回归测试验证全部已存写法时零数据库查询。
+  - 前端：`components/interview/InterviewPage.tsx` 把书库、知识库、题目抽屉从面试页主 chunk 拆成按需 `React.lazy` chunk，并加 `Suspense` 占位；默认题库仍保持同步首屏。
+- **优化前**：
+  - 每次聊天构建历史都多一次 `messages COUNT(*)`；长会话超过压缩阈值时，同步调用摘要 LLM（单次最长 20s，本地/外部两路尝试）发生在 SSE `finally` 内，会阻塞整个 FastAPI 事件循环，且用户要等摘要结束才收到流关闭；流式接口返回前的会话创建/用户消息写入也在事件循环线程同步执行。
+  - 每次打开会话历史，只要助手消息里含《》，就对该消息的每个《标题》重新查视频表（`ilike` + 最多 300 行候选），即使链接早已随消息持久化。
+  - Vite 构建里 `InterviewPage` 约 95.2KB；书库、知识库、题目抽屉被一起打进首屏 chunk，即使用户只看默认题库也要下载并解析。
+- **优化后（结构性收益，未编造毫秒数）**：
+  - 每轮聊天少一次 `COUNT(*)` 查询；摘要压缩不再占用 SSE 收尾或同步接口响应时间，流式 done 后立即释放连接与事件循环；并发聊天时不会被某个会话的摘要 LLM 调用卡住；后台压缩按会话去重，失败只记日志不影响回答保存。
+  - 读取已保存链接的历史消息时跳过重复回表；只有旧消息缺链接时才触发标题匹配，长会话历史打开开销随已存链接数下降。
+  - 重新构建后 `InterviewPage` 主 chunk 从约 95.2KB 降到 **39.31KB**（gzip 12.06KB），拆出 `KnowledgeBaseTab` 44.71KB、`QuestionDrawer` 8.36KB、`BookReaderTab` 7.45KB；进入面试页默认题库不再下载/解析这三块代码。
+  - 本次同时核对：前端 62 个测试文件 / 479 用例通过；后端定向回归 81 passed（含 1 例新增视频提及跳过查询测试），`npm run build` 通过。
+- **未改但值得后续关注（按优先级）**：
+  1. `AppLayout` 的 keep-alive 会保留所有访问过的页面，长时间浏览 20+ 页面后隐藏 DOM 与订阅仍常驻内存；可考虑 LRU 上限（例如保留最近 8 个页面），但会改变旧页面回到时是否保留状态，需产品确认。
+  2. `GET /api/assistant/sessions` 仍会对标题为「新对话」的单个会话逐条 `backfill_session_title`，首次遇到旧会话时是小规模 N+1，可后续合并预取；日常标题已生成后不再触发。
+  3. `chat_agent.py` 回答结束后的补充视频引用在未调用检索工具时仍会跑一轮 `hybrid_search(use_rerank=True)`（外部 rerank 网络往返），它决定引用卡片质量，本次保留；若要进一步压低尾延迟，可改为先返回 `done` 再异步补引用，但需要前端支持引用后到。
+- **依据**：`backend/tests/test_memory_cache_window.py`、`backend/tests/test_video_mentions.py`、前端 `npm run build` 输出、`npx vitest run` 全量结果。
+
 #### 硅基流动 embedding / rerank 限流退避与 embedding 锁粒度优化（提交 `aa59ca7`）
 
 - **改了什么**：

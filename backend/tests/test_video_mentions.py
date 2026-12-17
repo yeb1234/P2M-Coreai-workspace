@@ -118,3 +118,22 @@ def test_resolve_skips_unmatched_or_too_short_titles():
         assert resolve_mentioned_videos("《完全不存在的课程》和《AI》", db) == []
     finally:
         db.close()
+
+
+def test_resolve_skips_already_stored_mentions_without_querying_db():
+    """历史消息里已经存过链接的《标题》不应再次回表模糊匹配。"""
+
+    class _NoQueryDb:
+        def query(self, *args, **kwargs):  # noqa: D401 - 测试桩
+            raise AssertionError("已存过的视频提及不应再查数据库")
+
+    answer = (
+        "先看《30：加班，对于菜鸟不是坏事 3:16-8:27》，"
+        "再看《270：新的课程》。"
+    )
+    links = resolve_mentioned_videos(
+        answer,
+        _NoQueryDb(),
+        skip_texts={"《30：加班，对于菜鸟不是坏事 3:16-8:27》", "《270：新的课程》"},
+    )
+    assert links == []

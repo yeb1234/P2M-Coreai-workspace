@@ -237,7 +237,9 @@ def load_conversation(db: Session, session_id: str, recent_limit: int = KEEP_REC
     if session is None:
         return ConversationContext(session_id=session_id)
 
-    total = db.query(ChatMessage).filter(ChatMessage.session_id == session_id).count()
+    # message_count 由 append_message 在同一事务里维护；每轮对话单独再跑一次
+    # COUNT(*) 纯属浪费（长会话下还要扫一遍索引），这里直接复用会话计数。
+    total = int(session.message_count or 0)
     # 只读「摘要之后」的消息。压缩不会删除原文，如果这里仍按最近 N 条读，
     # 已进摘要的旧消息会被重复塞回 prompt：既浪费 token，又让每轮前缀右移，
     # DeepSeek 的上下文缓存永远接不上。

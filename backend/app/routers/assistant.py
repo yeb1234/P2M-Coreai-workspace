@@ -23,9 +23,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -125,6 +127,60 @@ INTERVIEW_MODEL_PRESETS = [
 
 _EXTERNAL_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
 _EXTERNAL_MODELS_TTL_S = 300
+
+# 会话摘要压缩内部可能同步调用本地/外部 LLM（最长约 20 秒）。它只影响下一轮
+# 提示词里的旧摘要，不影响本轮回答，因此放到后台小线程池，不占 SSE 关闭前
+# 的时间，也不阻塞 FastAPI 事件循环。同一会话同时只允许一个压缩任务，避免
+# 阈值刚跨过时并发重复调用模型。
+_COMPRESS_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="chat-compress")
+_COMPRESS_LOCK = threading.Lock()
+_COMPRESS_PENDING: set[str] = set()
+
+
+def _compress_session_background(session_id: str) -> None:
+    db = SessionLocal()
+    try:
+        maybe_compress(db, session_id)
+    except Exception:  # noqa: BLE001 - 后台任务失败只记日志，不影响已返回的回答
+        logger.exception("后台压缩会话失败 session=%s", session_id)
+    finally:
+        db.close()
+
+
+def _schedule_session_compress(session_id: str) -> None:
+    with _COMPRESS_LOCK:
+        if session_id in _COMPRESS_PENDING:
+            return
+        _COMPRESS_PENDING.add(session_id)
+    try:
+        future = _COMPRESS_EXECUTOR.submit(_compress_session_background, session_id)
+    except Exception:
+        with _COMPRESS_LOCK:
+            _COMPRESS_PENDING.discard(session_id)
+        logger.exception("提交会话压缩任务失败 session=%s", session_id)
+        return
+
+    def _cleanup(_future) -> None:
+        with _COMPRESS_LOCK:
+            _COMPRESS_PENDING.discard(session_id)
+
+    future.add_done_callback(_cleanup)
+
+
+def _prepare_stream_session(payload: AssistantChatCreate, user_id: int, is_resume: bool) -> tuple[str, str | None]:
+    """把流式接口返回响应前的会话/用户消息落库挪到线程池，避免阻塞事件循环。"""
+    db = SessionLocal()
+    try:
+        session = ensure_session(
+            db, payload.session_id, video_id=payload.video_id, user_id=user_id
+        )
+        user_message_id: str | None = None
+        if not is_resume:
+            user_message = append_message(db, session.id, "user", payload.message)
+            user_message_id = user_message.id
+        return session.id, user_message_id
+    finally:
+        db.close()
 
 
 @router.get("/capabilities")
@@ -299,9 +355,10 @@ def assistant_chat(payload: AssistantChatCreate, user: User = Depends(get_curren
         db2 = SessionLocal()
         try:
             append_message(db2, session_id, "assistant", result.answer, intent=payload.intent)
-            maybe_compress(db2, session_id)
         except Exception:
             logger.exception("保存助手消息失败")
+        else:
+            _schedule_session_compress(session_id)
         finally:
             db2.close()
 
@@ -336,23 +393,15 @@ async def assistant_chat_stream(payload: AssistantChatCreate, user: User = Depen
         # resume 是同一轮请求的继续，不重复限流、不重复扣当天额度。
         quota = None
 
-    db = SessionLocal()
     try:
-        session = ensure_session(
-            db, payload.session_id, video_id=payload.video_id, user_id=user.id
+        session_id, user_message_id = await asyncio.to_thread(
+            _prepare_stream_session, payload, user.id, is_resume
         )
-        session_id = session.id
-        user_message_id = None
-        if not is_resume:
-            user_message = append_message(db, session_id, "user", payload.message)
-            user_message_id = user_message.id
     except Exception:
         # 还没开始流式生成就失败（会话无法建立/用户消息写不进去），退额度。
         if quota is not None:
             quota.refund(user.id)
         raise
-    finally:
-        db.close()
 
     ctx = AgentContext(
         session_id=session_id,
@@ -423,9 +472,11 @@ async def assistant_chat_stream(payload: AssistantChatCreate, user: User = Depen
                         actions=rich.get("actions"),
                         intent=payload.intent,
                     )
-                    maybe_compress(db2, session_id)
                 except Exception:
                     logger.exception("保存助手消息失败")
+                else:
+                    # 摘要压缩可能要调 LLM，放到后台线程，SSE 发完 done 立刻收尾。
+                    _schedule_session_compress(session_id)
                 finally:
                     db2.close()
             elif interrupted:
@@ -517,7 +568,14 @@ def get_session_messages(
                     if item.get("video_id")
                 ]
                 try:
-                    for item in resolve_mentioned_videos(row.content or "", db, trusted_videos=trusted):
+                    # 已经存过的写法直接跳过，不再为每条旧消息反复 ilike 标题表。
+                    resolved = resolve_mentioned_videos(
+                        row.content or "",
+                        db,
+                        trusted_videos=trusted,
+                        skip_texts=existing,
+                    )
+                    for item in resolved:
                         if item["text"] not in existing:
                             rich["mentioned_videos"].append(item)
                             existing.add(item["text"])

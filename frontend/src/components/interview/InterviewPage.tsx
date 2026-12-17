@@ -39,9 +39,7 @@ import {
 } from '../../lib/interviewApi';
 import { userScopedStorage } from '../../lib/userScopedStorage';
 import { QuestionBankTab } from './QuestionBankTab';
-import { BookReaderTab, type BookTarget } from './BookReaderTab';
-import { KnowledgeBaseTab } from './KnowledgeBaseTab';
-import { QuestionDrawer } from './QuestionDrawer';
+import type { BookTarget } from './BookReaderTab';
 import { P5CompareDrawer } from './P5CompareDrawer';
 import { InterviewSearch } from './InterviewSearch';
 import type { InterviewPlanQuickRequest } from './InterviewPlanTab';
@@ -58,6 +56,20 @@ const InterviewPlanTab = React.lazy(() =>
 
 const InterviewScheduleTab = React.lazy(() =>
   import('./InterviewScheduleTab').then((module) => ({ default: module.InterviewScheduleTab }))
+);
+
+// 书库、知识库和题目抽屉都只在进入对应标签/点击题目后才出现；拆成独立 chunk，
+// 面试页首屏只下载默认题库需要的代码。
+const BookReaderTab = React.lazy(() =>
+  import('./BookReaderTab').then((module) => ({ default: module.BookReaderTab }))
+);
+
+const KnowledgeBaseTab = React.lazy(() =>
+  import('./KnowledgeBaseTab').then((module) => ({ default: module.KnowledgeBaseTab }))
+);
+
+const QuestionDrawer = React.lazy(() =>
+  import('./QuestionDrawer').then((module) => ({ default: module.QuestionDrawer }))
 );
 
 type TabKey = 'all' | 'project' | 'handwrite' | 'mock' | 'plan' | 'schedule' | 'books' | 'knowledge';
@@ -666,34 +678,54 @@ export const InterviewPage: React.FC = () => {
         </Suspense>
       )}
       {tab === 'books' && (
-        <BookReaderTab
-          target={bookTarget}
-          onClearTarget={() => {
-            setBookTarget(null);
-            setBookQuestion(null);
-          }}
-        />
+        <Suspense fallback={(
+          <div className="iv-bank">
+            <div className="iv-empty">
+              <RefreshCw size={26} />
+              <p>书库模块加载中…</p>
+            </div>
+          </div>
+        )}>
+          <BookReaderTab
+            target={bookTarget}
+            onClearTarget={() => {
+              setBookTarget(null);
+              setBookQuestion(null);
+            }}
+          />
+        </Suspense>
       )}
       {tab === 'knowledge' && (
-        <KnowledgeBaseTab
-          onOpenQuestion={openQuestion}
-          onOpenP5Compare={() => openP5Compare()}
-          focusArticle={knowledgeFocus}
-        />
+        <Suspense fallback={(
+          <div className="iv-bank">
+            <div className="iv-empty">
+              <RefreshCw size={26} />
+              <p>知识库模块加载中…</p>
+            </div>
+          </div>
+        )}>
+          <KnowledgeBaseTab
+            onOpenQuestion={openQuestion}
+            onOpenP5Compare={() => openP5Compare()}
+            focusArticle={knowledgeFocus}
+          />
+        </Suspense>
       )}
 
       {selectedQuestion && (
-        <QuestionDrawer
-          question={selectedQuestion}
-          state={progress[selectedQuestion.id]}
-          onClose={closeQuestion}
-          onAssistant={openAssistant}
-          onStar={toggleStar}
-          onMastered={setMastered}
-          onConfidence={setConfidence}
-          onPractice={startPractice}
-          onOpenBook={openBook}
-        />
+        <Suspense fallback={null}>
+          <QuestionDrawer
+            question={selectedQuestion}
+            state={progress[selectedQuestion.id]}
+            onClose={closeQuestion}
+            onAssistant={openAssistant}
+            onStar={toggleStar}
+            onMastered={setMastered}
+            onConfidence={setConfidence}
+            onPractice={startPractice}
+            onOpenBook={openBook}
+          />
+        </Suspense>
       )}
 
       <P5CompareDrawer
