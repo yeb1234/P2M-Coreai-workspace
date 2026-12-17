@@ -460,14 +460,18 @@ export const InterviewPlanTab: React.FC<{
   const activePlanJobId = generatingPlan && planJob ? planJob.id : null;
   const activeJdJobId = generatingJd && jdJob ? jdJob.id : null;
   // 本地模型流式输出预览：只截取尾部 5000 字展示，避免长计划把 DOM 拖重；完整结果仍等 done 后解析。
+  // 服务端只保留尾部 24000 字进度缓冲，两者都是“预览窗口”，不是最终结果截断。
+  const STREAM_PROGRESS_BUFFER_MAX_CHARS = 24000;
+  const STREAM_PREVIEW_MAX_CHARS = 5000;
   const activeProgressText = generatingPlan
     ? (planJob?.progressText ?? '')
     : generatingJd
       ? (jdJob?.progressText ?? '')
       : '';
-  const progressPreview = activeProgressText.length > 5000
-    ? activeProgressText.slice(-5000)
+  const progressPreview = activeProgressText.length > STREAM_PREVIEW_MAX_CHARS
+    ? activeProgressText.slice(-STREAM_PREVIEW_MAX_CHARS)
     : activeProgressText;
+  const progressPreviewCapped = activeProgressText.length >= STREAM_PROGRESS_BUFFER_MAX_CHARS;
 
   useEffect(() => {
     const el = streamPreviewRef.current;
@@ -1510,7 +1514,9 @@ export const InterviewPlanTab: React.FC<{
     ? [
         '① 调用联网搜索 MCP（阿里云百炼 WebSearch）检索岗位资料',
         '② 从本应用个人题库里检索与 JD / 简历最贴合的参考题',
-        `③ ${activeProviderLabel} 结合 JD、简历、岗位资料与个人题库生成约 ${estimatedCount} 道开放式题`,
+        `③ ${activeProviderLabel} ${isFullMode
+          ? '按模块分批生成超全学习版题库（题量由 LLM 根据覆盖情况决定）'
+          : `结合 JD、简历、岗位资料与个人题库生成约 ${estimatedCount} 道开放式题`}`,
       ]
     : [
         '① 调用联网搜索 MCP（阿里云百炼 WebSearch）检索岗位职责与技能要求',
@@ -1522,7 +1528,7 @@ export const InterviewPlanTab: React.FC<{
     : (JD_STAGE_STEP[activeStage] ?? 0);
   const activeStageLabel = generatingPlan
     ? activeStage === 'generating'
-      ? `③ ${activeProviderLabel} 正在生成结构化题目（长计划可能需要几分钟）`
+      ? `③ ${activeProviderLabel} 正在${isFullMode ? '分批' : ''}生成结构化题目（${isFullMode ? '超全学习版可能需要十几分钟' : '长计划可能需要几分钟'}）`
       : (PLAN_STAGE_LABEL[activeStage] ?? activeStage)
     : activeStage === 'generating'
       ? `② ${activeProviderLabel} 正在生成 Markdown JD`
@@ -2640,11 +2646,21 @@ export const InterviewPlanTab: React.FC<{
               <div className="ip-stream-preview" data-testid="interview-plan-stream-preview">
                 <div className="ip-stream-head">
                   <span>模型实时输出</span>
-                  <span>已输出 {activeProgressText.length.toLocaleString()} 字符</span>
+                  <span>
+                    {progressPreviewCapped
+                      ? '预览仅保留最近片段'
+                      : `已输出 ${activeProgressText.length.toLocaleString()} 字符`}
+                  </span>
                 </div>
                 <pre ref={streamPreviewRef} className="ip-stream-body">{progressPreview}</pre>
                 <p className="ip-stream-foot">
-                  先在下面预览模型正在写的内容；完成后会自动解析为结构化题目并替换为正式计划。
+                  这里只预览最近 {Math.min(progressPreview.length, STREAM_PREVIEW_MAX_CHARS).toLocaleString()} 字
+                  {progressPreviewCapped
+                    ? `（服务端最多保留尾部 ${STREAM_PROGRESS_BUFFER_MAX_CHARS.toLocaleString()} 字缓存）`
+                    : ''}
+                  ，不是结果截断；{isFullMode
+                    ? '超全学习版会按批继续生成，完成后解析全部批次并替换为正式计划。'
+                    : '完成后会自动解析为结构化题目并替换为正式计划。'}
                 </p>
               </div>
             )}

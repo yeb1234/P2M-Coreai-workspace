@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 # 与 frontend/package.json 同步；容器镜像无前端目录时作为兜底。
-FALLBACK_APP_VERSION = "7.7.3"
+FALLBACK_APP_VERSION = "7.7.4"
 
 # 缓存 key 结构变更时递增，保证旧 key 自然失效。
 API_CACHE_SCHEMA_VERSION = "v1"
@@ -24,7 +24,7 @@ EVENT_LOG_SCHEMA_VERSION = "v1"
 JOB_LOG_SCHEMA_VERSION = "v1"
 
 # 出题提示词版本：改 _plan_prompt / _jd_prompt / 外部分段提示后必须递增。
-INTERVIEW_PLAN_PROMPT_VERSION = "ip-plan-2026.12.17.3"
+INTERVIEW_PLAN_PROMPT_VERSION = "ip-plan-2026.12.17.4"
 INTERVIEW_JD_PROMPT_VERSION = "ip-jd-2026.12.16.2"
 # 生成结果 JSON 结构版本：改结果字段契约后递增。
 INTERVIEW_RESULT_SCHEMA_VERSION = "1"

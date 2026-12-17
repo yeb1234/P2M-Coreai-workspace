@@ -584,3 +584,64 @@ def test_worker_passes_explicit_provider_and_logs_actual_channel(job_env, monkey
     assert "外部 LLM" in done_log.message
     assert done_log.detail["provider"] == "external"
     assert done_log.detail["model"] == "deepseek-v4.1-flash"
+
+
+def test_worker_caps_progress_buffer_and_records_batch_event(job_env, monkeypatch):
+    Session = job_env.Session
+    holder: dict[str, str] = {}
+
+    def fake_generate_plan(**kwargs):
+        job_id = holder["id"]
+        kwargs["progress"]("generating")
+        # 模拟完整版跨批输出远超 24000 字：进度字段只保留尾部 24000 字预览
+        kwargs["on_delta"]("A" * 10000 + "B" * 20000)
+        with Session() as db:
+            row = db.query(InterviewPlanJob).filter_by(id=job_id).one()
+            assert row.progress_text is not None
+            assert len(row.progress_text) == 24000
+            assert row.progress_text.startswith("A" * 4000)
+            assert row.progress_text.endswith("B" * 20000)
+            assert jobs.job_to_dict(row)["progressText"] == row.progress_text
+        kwargs["on_event"](
+            "batch",
+            "超全学习版第 1 批完成：本批 10 题，累计 10 题；下一批优先主题 3 个",
+            {"batch": 1, "totalQuestions": 10, "done": False},
+        )
+        return {
+            "title": "超全学习版测试",
+            "questions": [{"question": "讲讲 P2 的任务队列"}],
+            "provider": "local",
+        }
+
+    monkeypatch.setattr(jobs, "generate_plan", fake_generate_plan)
+    with Session() as db:
+        job, _ = jobs.submit_interview_job(
+            db,
+            user=_user(1),
+            kind="plan",
+            payload={"role": "AI Agent 开发工程师", "plan_mode": "full"},
+        )
+        holder["id"] = job.id
+
+    jobs.run_interview_plan_job(holder["id"])
+
+    with Session() as db:
+        row = db.query(InterviewPlanJob).filter_by(id=holder["id"]).one()
+        batch_log = (
+            db.query(InterviewPlanJobLog)
+            .filter_by(job_id=holder["id"], event="batch")
+            .one()
+        )
+        events = [
+            log.event
+            for log in db.query(InterviewPlanJobLog)
+            .filter_by(job_id=holder["id"])
+            .order_by(InterviewPlanJobLog.id.asc())
+            .all()
+        ]
+    assert row.status == "done"
+    assert row.progress_text is None
+    assert "batch" in events
+    assert jobs.job_log_to_dict(batch_log)["eventLabel"] == "分批进度"
+    assert "第 1 批完成" in batch_log.message
+    assert batch_log.detail["batch"] == 1 and batch_log.detail["totalQuestions"] == 10

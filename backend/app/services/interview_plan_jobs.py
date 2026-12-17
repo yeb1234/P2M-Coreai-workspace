@@ -61,11 +61,11 @@ logger = logging.getLogger(__name__)
 INTERVIEW_JOB_KINDS = ("plan", "jd")
 INTERVIEW_JOB_KIND_LABELS = {"plan": "模拟面试计划", "jd": "面试 JD 生成"}
 
-# 单次尝试最多重试 2 次（含首次）。本地计划单次预算 930s，
-# 两次都超时最多约 31 分钟，不会让用户干等一小时。
+# 单次尝试最多重试 2 次（含首次）；失败后只重试一次，避免任务无限挂住。
 INTERVIEW_JOB_MAX_ATTEMPTS = 2
-# RQ 单次尝试超时：必须盖住本地计划 930s budget + 联网检索 + 入库余量。
-INTERVIEW_JOB_TIMEOUT_SECONDS = 20 * 60
+# RQ 单次尝试超时：必须盖住本地计划 930s budget + 联网检索 + 入库余量；
+# 超全学习版多批累计预算最长 1500s，因此统一抬到 30 分钟（1800s）。
+INTERVIEW_JOB_TIMEOUT_SECONDS = 30 * 60
 # 结果已经写进 DB，Redis 里的 RQ 记录只留几分钟供对账看状态即可。
 INTERVIEW_JOB_RESULT_TTL_SECONDS = 300
 INTERVIEW_JOB_FAILURE_TTL_SECONDS = 600
@@ -110,6 +110,7 @@ JOB_LOG_EVENT_LABELS = {
     "started": "开始执行",
     "stage": "阶段切换",
     "first_output": "开始输出",
+    "batch": "分批进度",
     "cache_hit": "命中缓存",
     "retry": "失败重试",
     "done": "生成完成",
@@ -924,6 +925,17 @@ def run_interview_plan_job(job_id: str) -> None:
         last_flush = now_m
         flushed_chars = stream_chars
 
+    def on_event(event: str, message: str, detail: dict[str, Any] | None = None) -> None:
+        """超全学习版分批进度等业务事件落到任务日志表，前端历史日志可直接查看。"""
+        _append_job_log(
+            job_id,
+            user_id,
+            "info",
+            event,
+            message,
+            {"attempt": attempts, **(detail or {})},
+        )
+
     requested_provider = normalize_llm_provider(payload.get("llm_provider"))
     try:
         if kind == "jd":
@@ -952,6 +964,7 @@ def run_interview_plan_job(job_id: str) -> None:
                 full_category=str(payload.get("full_category") or ""),
                 progress=progress,
                 on_delta=on_delta,
+                on_event=on_event,
             )
         else:
             raise RuntimeError(f"未知的面试任务类型 kind={kind}")

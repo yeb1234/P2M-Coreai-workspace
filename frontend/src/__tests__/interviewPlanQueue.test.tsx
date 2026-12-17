@@ -338,6 +338,32 @@ describe('面试计划后台任务队列（刷新恢复 / 用户任务）', () =
     expect(screen.queryByTestId('interview-plan-stream-preview')).toBeNull();
   });
 
+  it('预览缓冲达到 24000 字时明确提示只是尾部预览，不误导为结果被截断', async () => {
+    const active = makePlanJob({
+      id: 'job-stream-cap-12345678',
+      status: 'running',
+      stage: 'generating',
+      attempts: 1,
+      progressText: 'A'.repeat(24000),
+      startedAt: '2026-12-16T12:00:01+08:00',
+    });
+    mockedLatest.mockImplementation(async (kind) => {
+      if (kind === 'plan') return { job: active } as never;
+      return { job: null } as never;
+    });
+    mockedFetchJob.mockResolvedValue(active as never);
+
+    render(<InterviewPlanTab />);
+    await flush();
+
+    const preview = screen.getByTestId('interview-plan-stream-preview');
+    expect(screen.getByText('模型实时输出')).toBeTruthy();
+    expect(screen.getByText('预览仅保留最近片段')).toBeTruthy();
+    expect(screen.queryByText(/已输出 24,000 字符/)).toBeNull();
+    expect(preview.textContent).toContain('服务端最多保留尾部 24,000 字缓存');
+    expect(preview.textContent).toContain('不是结果截断');
+  });
+
   it('任务失败时显示错误并恢复生成按钮，不再持有生成中状态', async () => {
     mockedSubmitPlan.mockResolvedValue(makePlanJob({ id: 'job-fail-12345678' }));
     mockedFetchJob.mockResolvedValue(

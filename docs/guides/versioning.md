@@ -26,7 +26,7 @@
 | `OBJECT_CACHE_SCHEMA_VERSION` | `v1` | `cache_store` 对象缓存 key 结构 |
 | `EVENT_LOG_SCHEMA_VERSION` | `v1` | `system_event_logs` 行结构 |
 | `JOB_LOG_SCHEMA_VERSION` | `v1` | `interview_plan_job_logs` 事件结构 |
-| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.17.3` | 面试计划提示词 / 输入口径（含超全学习版分段续写提示词、后半段主题避重与题干/追问写法约束） |
+| `INTERVIEW_PLAN_PROMPT_VERSION` | `ip-plan-2026.12.17.4` | 面试计划提示词 / 输入口径（含超全学习版分段续写提示词、已覆盖主题、JSON 双引号约束与题干/追问写法约束） |
 | `INTERVIEW_JD_PROMPT_VERSION` | `ip-jd-2026.12.16.2` | JD 提示词 / 输入口径 |
 | `INTERVIEW_RESULT_SCHEMA_VERSION` | `1` | 出题结果结构 |
 
@@ -54,8 +54,9 @@
 
 ## 当前口径
 
-- 当前版本：`7.7.3`（2026-12-17：继续收口性能热点——keep-alive 最近 8 页 LRU 上限、旧会话标题批量回填、回答后补充视频引用 rerank 加单次/短超时预算且失败保留 RRF 不降 LLM；详见 `docs/quality/PERFORMANCE.md`）。
-- 上一版本：`7.7.2`（2026-12-17：全量性能审计与低风险热点修复——聊天历史去掉多余 COUNT 查询、会话摘要压缩移出 SSE/同步响应收尾路径并后台执行、流式会话预落库改线程池、历史消息跳过已存视频提及的重复回表查询；面试页书库/知识库/题目抽屉拆为按需加载 chunk；详见 `docs/quality/PERFORMANCE.md`）。
+- 当前版本：`7.7.4`（2026-12-17：超全学习版解除 48 题隐性上限——本地/外部统一每批约 10 题、最多 16 批 / 160 题保护上限；每批带 `coveredTopics` 与全量已生成题干，单批 JSON 抖动只重试当前批；任务日志记录分批进度；实时预览明确只是尾部缓存，不是结果截断；提示词版本升至 `ip-plan-2026.12.17.4`；详见 `docs/interview/2026-12-16-interview-plan-ai.md`）。
+- 上一版本：`7.7.3`（2026-12-17：继续收口性能热点——keep-alive 最近 8 页 LRU 上限、旧会话标题批量回填、回答后补充视频引用 rerank 加单次/短超时预算且失败保留 RRF 不降 LLM；详见 `docs/quality/PERFORMANCE.md`）。
+- 再上一版本：`7.7.2`（2026-12-17：全量性能审计与低风险热点修复——聊天历史去掉多余 COUNT 查询、会话摘要压缩移出 SSE/同步响应收尾路径并后台执行、流式会话预落库改线程池、历史消息跳过已存视频提及的重复回表查询；面试页书库/知识库/题目抽屉拆为按需加载 chunk；详见 `docs/quality/PERFORMANCE.md`）。
 - 再上一版本：`7.7.1`（2026-12-17：出题提示词优化——外部分段后半段强制避让前半段主题并输出 `coveredTopics` 供续写；统一题干 60–80 字、主问只问一个核心问题、多个小问拆成 `followUps`；归一化对过长多问号题干做轻量拆分兜底；提示词版本升至 `ip-plan-2026.12.17.3`）。
 - 再上一版本：`7.6.1`（2026-12-16：桌面端 P2M Desktop 1.0.1 刷新/断网白屏修复——F5/Ctrl+R 安全刷新、离线页自动重连、`will-navigate`/延迟加载/`did-finish-load` 三处根因；前端 `AppErrorBoundary` + `vite:preloadError` 单次自动恢复）。
 - 再上一版本：`7.6.0`（2026-12-16：面试助手读屏与生成计划第 N 题定位；项目状态知识库工具 `get_project_status`、个人面试档案检索 `search_my_interview_archives`；面试页上下文上限 2200→12000 字、面试页意图兜底；面试教练能力包 1.2.0）。

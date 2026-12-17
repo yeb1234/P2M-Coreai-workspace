@@ -570,3 +570,33 @@
 - 题干写法统一：所有非紧凑提示词新增「题干与追问写法」段，要求 `question` 是主问、控制在 60–80 个汉字（硬上限 90 字），只考一个核心问题；原本塞进题干的多个小问拆成 `followUps`（2–4 条、每条一个独立追问）。超全学习版首批提示词、`_full_continuation_prompt` 续写提示词同步更新；本地紧凑模式题干上限从 45 字放宽到 60 字并同样禁止多小问堆砌。
 - 归一化兜底：新增 `_split_multi_question_stem`，当题干超过 80 字且含至少 2 个问号时，保留第一问为主问，后续问句自动并入 `followUps`（去重、最多 4 条）；短题干或无法安全拆分时原样保留。
 - 验证：`test_interview_plan_full_mode.py + test_interview_plan.py + test_interview_library.py + test_interview_generation_cache.py` **64 passed**，覆盖外部分段避重提示词/`coveredTopics` 注入、超全续写避重规则与多问号题干拆分。
+
+## 二十四、2026-12-17 补记：超全学习版解除 48 题隐性上限（v7.7.4，提示词 `ip-plan-2026.12.17.4`）
+
+### 24.1 问题定位
+
+用户反馈本地模型生成超全学习版时界面显示「已输出 24,000 字符」，最终只有 48 题，怀疑 24000 字处结果被截断。排查任务 `d21f86c3ce404bfaae27601e42c77884`（2026-12-17 14:51–14:56，耗时 279s）后确认是两个独立问题：
+
+1. **24,000 只是进度预览缓存上限，不是结果截断**：worker 的 `on_delta` 把累计流式输出写入 `progress_text` 时只保留尾部 `INTERVIEW_JOB_PROGRESS_MAX_CHARS=24000`，前端又只展示尾部 5000 字；但标题用 `activeProgressText.length` 显示「已输出 24,000 字符」，造成“24000 字处被截断”的误解。该任务最终落库 `questions` 为 48 题、结果 JSON 约 49,304 字符，没有截断丢失。
+2. **48 题是本地完整版的硬上限**：旧规则 `FULL_PLAN_MAX_BATCHES_LOCAL=6` × `compact` 下 `batch_size=8` = 48；任务日志显示 6 个批次全部 `done=false`、每批都还有 `nextTopics`，恰好在第 6 批被循环上限截停。外部通道旧规则 12×10=120，另有全局 `FULL_PLAN_MAX_QUESTIONS=120`。
+
+### 24.2 改动
+
+- **统一本地 / 外部批量与保护上限**（`services/interview_plan.py`）：`FULL_PLAN_BATCH_SIZE=10`（本地不再在 compact 下缩成 8）、`FULL_PLAN_MAX_BATCHES_EXTERNAL/LOCAL=16`、`FULL_PLAN_MAX_QUESTIONS=160`。160 题 / 16 批只作成本与死循环保护，何时 `done` 由 LLM 依据覆盖计划判断；接近题量上限时续写提示中的请求题数自动收紧（如只剩 1 道容量就请求约 1 道）。
+- **本地完整版提示词去冲突**：旧本地 `compact_rules` 写「question 不超过 60 字、referenceAnswer 80–140 字」，与完整版 60–80 字 / 180–320 字打架；现本地完整版使用独立输出要求：题干 60–80 字（硬上限 90）、`followUps` 2–4 条、`referenceAnswer` 180–320 字，并显式禁止 JSON 字符串值内出现未转义英文双引号。首批提示要求 `coveragePlan` 列 8–15 个互不重叠的学习模块，`coveredTopics` 2–4 个，`nextTopics` 2–5 个，`done=false`。
+- **续写带进度与全量避重**（`_full_continuation_prompt`）：每批带上 `coveredTopics` 已覆盖主题、`coveragePlan`（最多 16 项）、`nextTopics` 和**全部已生成题干**（原为最近 90 题）；要求顶层必须同时返回 `questions / coveredTopics / nextTopics / done`，覆盖计划未完成不得提前 `done`。模型漏写 `coveredTopics` 时用本批请求的 `nextTopics` 兜底记账；漏写 `done` 时按 false 继续，直到模型显式结束、无题无主题、题量/批数上限或时间预算。
+- **单批 JSON 容错，不再丢掉前面批次**：每批最多就地重试一次；仅对 JSON 格式错误、空内容、`finish_reason=length` 截断重试，截断时把本批请求题数减半（下限 4）并在重试提示强调双引号与完整闭合。`_local_stream_text` 现在识别流末 `finish_reason=length` 并抛出明确「截断」错误，避免把截断当普通 JSON 错。
+- **时间预算落地**：`FULL_PLAN_LOCAL_BUDGET_S=1500`（25 分钟）、`FULL_PLAN_EXTERNAL_BUDGET_S=900`；`_invoke_full_plan` 每批开始前检查剩余预算（低于 `FULL_PLAN_MIN_REMAINING_SECONDS=45` 即停止并保留已生成题目），各批超时按剩余预算收敛。`INTERVIEW_JOB_TIMEOUT_SECONDS` 由 1200s 调整为 1800s（30 分钟），覆盖 1500s 预算 + 检索/入库余量及单次本地调用下限。
+- **分批进度进任务日志**：worker 新增 `on_event` 回调，超全学习版每批完成写 `batch` 事件（`eventLabel=分批进度`），记录本批题数、累计题数、`nextTopics` 数量、`done` 与停止原因；预算耗尽提前收尾也写事件。`merged` 内部记录 `fullStopReason`（`done / question_cap / batch_cap / no_more_topics / time_budget`）供日志排查，不进入 `normalize_plan` 结果契约。
+- **前端预览与步骤文案**（`InterviewPlanTab.tsx`）：预览缓冲达 24000 字时标题改为「预览仅保留最近片段」，底部明确说明只展示最近 5000 字、服务端最多保留尾部 24000 字缓存、「不是结果截断」以及超全学习版会按批继续生成；完整版加载步骤改为「按模块分批生成超全学习版题库（题量由 LLM 根据覆盖情况决定）」，不再显示「生成约 0 道开放式题」。
+
+### 24.3 验证结果
+
+| 项 | 结果 |
+| --- | --- |
+| 后端定向回归 | `test_interview_plan_full_mode.py + test_interview_plan.py + test_interview_plan_jobs.py + test_interview_generation_cache.py + test_interview_library.py` **80 passed**（含本地流式截断识别用例） |
+| 前端单测 / 类型检查 | `interviewPlanQueue.test.tsx` 15 passed（新增 24000 字符预览提示用例）；`npx tsc -b` 通过；`npm run build` 通过 |
+| 真实 Strata 两批提示词验证（关闭思考） | 首批 59.9s / 5148 completion tokens：10 题、`coveragePlan` 12 模块、`coveredTopics` 4 个、`nextTopics` 4 个、`done=false`，平均题干 48.2 字、平均答案 387.7 字、10 个字段齐全，一次解析成功；续写批 63.6s / 5240 tokens：11 题、累计去重后 21 题、`coveredTopics`/`nextTopics` 各 4 个，一次解析成功（该次模型漏写 `done` 字段，代码按 false 继续，并已把「done 不能省略」补进续写提示）。 |
+| 观测说明 | 若一直未显式 `done`，会由 160 题 / 16 批 / 1500s 任一保护上限收尾并在 `batch` 日志写明停止原因，不会静默卡死或丢题。 |
+
+> 本轮仅改代码与前端构建，未新增 Alembic 迁移（`fullStopReason` 不进入结果契约，不新增表字段）。

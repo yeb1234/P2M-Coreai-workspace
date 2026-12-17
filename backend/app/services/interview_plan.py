@@ -146,6 +146,9 @@ MAX_RESUME_CHARS = 8000
 # 计划给 15 分钟（3 倍余量），JD 生成给 10 分钟，超时后交给队列重试/失败退额度。
 LOCAL_PLAN_TIMEOUT_S = 900
 LOCAL_PLAN_BUDGET_S = 930
+# 超全学习版会跨多批累计输出，给本地模型独立的 25 分钟总预算；
+# 队列单次尝试上限 30 分钟，保证预算见底时还能带着已生成题目安全收尾。
+FULL_PLAN_LOCAL_BUDGET_S = 1500
 LOCAL_JD_TIMEOUT_S = 600
 LOCAL_JD_BUDGET_S = 630
 
@@ -155,13 +158,16 @@ EXTERNAL_PLAN_TIMEOUT_S = 180
 EXTERNAL_SEGMENT_THRESHOLD = 10
 
 # 超全学习版：题目数量由 LLM 决定，不按时长硬收敛；主链路通过多批续写生成。
-# 硬上限只做成本/死循环防护，不当作目标题数。
+# 硬上限只做成本/死循环防护，不当作目标题数；本地与外部对齐，不再把本地卡在 6×8=48 题。
 PLAN_MODE_STANDARD = "standard"
 PLAN_MODE_FULL = "full"
-FULL_PLAN_MAX_BATCHES_EXTERNAL = 12
-FULL_PLAN_MAX_BATCHES_LOCAL = 6
+FULL_PLAN_MAX_BATCHES_EXTERNAL = 16
+FULL_PLAN_MAX_BATCHES_LOCAL = 16
 FULL_PLAN_BATCH_SIZE = 10
-FULL_PLAN_MAX_QUESTIONS = 120
+FULL_PLAN_MAX_QUESTIONS = 160
+# 边生成边看预算：剩余时间不够再跑一批时提前收尾，已生成的题目仍然落库。
+FULL_PLAN_MIN_REMAINING_SECONDS = 45
+FULL_PLAN_EXTERNAL_BUDGET_S = 900
 FULL_PLAN_CATEGORY_LABELS = {
     "agent-dev": "常规 Agent 开发",
     "agent-fde": "常规 Agent FDE",
@@ -895,7 +901,7 @@ def _plan_prompt(
     jd_text = jd[:1800] if compact else jd[:4500]
     resume_text = resume[:2200] if compact else resume[:5200]
     compact_rules = ""
-    if compact:
+    if compact and not is_full:
         compact_rules = """
 紧凑输出要求（本次由本地模型执行，必须遵守）：
 - candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
@@ -903,6 +909,16 @@ def _plan_prompt(
 - competencyWeights 4 项，timeline 3–4 段，resumeRisks 3 条，tips 4 条，closingQuestions 3 条。
 - 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
 """
+    elif compact and is_full:
+        # 超全学习版要保留学习材料该有的答案厚度，不能套用标准模式的 60 字/80–140 字压缩口径。
+        compact_rules = """
+本地模型输出要求（超全学习版必须遵守）：
+- candidateSummary、jobSummary、strategy 各不超过 60 字，直接说结论。
+- 每道题：question 控制在 60–80 字（硬上限 90 字），只问一个主问题；多个小问拆到 followUps；why 不超过 25 字；assess 3 条（每条不超过 12 字）；followUps 2–4 条（每条不超过 20 字）；answerOutline 3–4 条（每条不超过 20 字）；referenceAnswer 180–320 字（结论+原理+结合本项目的可照读答案）。
+- 所有 JSON 字符串值内部禁止出现未转义的英文双引号（"），需要引用时改用中文引号「」或“”。
+- 必须输出完整、可解析的 JSON，不要省略字段或括号，不要 Markdown 代码围栏。
+"""
+    if compact and not is_full:
         question_style_rules = "- 题干只问一个主问题；不要把多个小问用问号或顿号串在同一句里，追问放 followUps。"
     else:
         question_style_rules = (
@@ -912,23 +928,26 @@ def _plan_prompt(
         )
     if is_full:
         category_label = FULL_PLAN_CATEGORY_LABELS.get(category, "自定义 JD")
-        first_batch = min(8, FULL_PLAN_BATCH_SIZE) if compact else FULL_PLAN_BATCH_SIZE
-        quantity_block = f"""出题版本：超全学习版（{category_label}）——作为长期学习材料，题目数量由你决定，不设固定上限（本批先输出第 1 批约 {first_batch} 道；后续会按你说的 nextTopics 继续分批生成，直到覆盖完成）。
-学习范围：围绕岗位 JD、简历、联网资料与题库参考，尽量完整覆盖核心能力、常见场景、易错边界和项目追问；不要为了凑数出重复题或低价值八股。"""
+        first_batch = FULL_PLAN_BATCH_SIZE
+        quantity_block = f"""出题版本：超全学习版（{category_label}）——作为长期学习材料，题目数量由你决定，不设固定上限（本批先输出第 1 批约 {first_batch} 道；后续会按你说的 nextTopics 继续分批生成，直到覆盖完成）。不要为了控制总题数提前结束，也不要为了凑数出重复题或低价值八股。
+学习范围：围绕岗位 JD、简历、联网资料与题库参考，尽量完整覆盖核心能力、常见场景、易错边界和项目追问。"""
         timeline_rule = (
             "timeline 用学习模块表示：phases 的 minutes 填建议学习时长即可，不要求合计等于某个固定分钟数；"
-            f"questions 本次只输出第 1 批约 {first_batch} 道，并给出 coveragePlan（计划覆盖的学习模块）和 nextTopics（尚未覆盖、下一批继续的模块）；done 先填 false。"
+            f"questions 本次只输出第 1 批约 {first_batch} 道，并给出 coveragePlan（建议 8–15 个互不重叠的学习模块，覆盖基础概念、工程实现、系统设计/架构取舍、项目深挖、场景排障、评测/成本/安全、行为面）、coveredTopics（本批实际覆盖的 2–4 个主题短词）和 nextTopics（尚未覆盖、下一批继续的 2–5 个模块）；done 先填 false。"
         )
         template_extra = """,
-  "coveragePlan": ["计划覆盖的学习模块"],
-  "nextTopics": ["尚未覆盖、下一批继续的模块"],
+  "coveragePlan": ["计划覆盖的 8–15 个学习模块，互不重叠"],
+  "coveredTopics": ["第 1 批实际覆盖的 2–4 个主题短词"],
+  "nextTopics": ["尚未覆盖、下一批继续的 2–5 个模块"],
   "done": false"""
         full_rules = f"""
 超全学习版额外要求：
-- 题目要能当学习材料：每题 referenceAnswer 可以写到 180–320 字，讲清结论、机制、边界与面试口径；不要编造简历事实。
+- 题目要能当学习材料：每题 referenceAnswer 写到 180–320 字，讲清结论、机制、边界与面试口径；不要编造简历事实。
 - 第一批只输出完整框架（title、candidateSummary、jobSummary、strategy、competencyWeights、timeline、resumeRisks、tips、closingQuestions）和第 1 批题目，不要一次输出全部题。
-- 必须输出 coveragePlan、nextTopics、done 三个字段；后续批次会只续写 questions/nextTopics/done。
-- 题型要混合，避免连续多题同一问法；题干控制在 60–80 字（最多不超过 90 字），只问一个主问题，多个小问拆成 followUps，不要把多个大问题塞进一道题。"""
+- 必须输出 coveragePlan、coveredTopics、nextTopics、done 字段；后续批次会只续写 questions/coveredTopics/nextTopics/done，并会带上已覆盖主题和已生成题干避免重复。
+- 覆盖计划要完整：先规划 8–15 个学习模块，再按 nextTopics 逐批覆盖；核心模块和重点场景没有覆盖完时 done 必须为 false，不要用 48/50 题当作条数上限。
+- 题型要混合，避免连续多题同一问法；题干控制在 60–80 字（最多不超过 90 字），只问一个主问题，多个小问拆成 followUps，不要把多个大问题塞进一道题。
+- JSON 字符串值内禁止出现未转义的英文双引号（"），需要引用时用中文引号「」或“”；不要输出尾随逗号。"""
         intro = (
             "你是一名严格但务实的技术面试官兼学习导师。请基于「目标岗位 JD + 候选人简历 + 联网检索资料 + 个人题库参考」，"
             "设计一套超全学习版题库：不按面试时长硬性限制题数，由你决定覆盖范围与总量，作为长期复习材料。"
@@ -1012,6 +1031,7 @@ def _local_stream_text(
     on_delta 收到的是增量片段（不是累计全文），回调异常只记日志，不能影响生成。
     """
     parts: list[str] = []
+    finish_reason = ""
 
     def _emit(piece: str) -> None:
         if on_delta is None:
@@ -1022,12 +1042,20 @@ def _local_stream_text(
             logger.warning("面试计划流式进度回调失败", exc_info=True)
 
     for chunk in model.stream(prompt):
+        finish = _message_finish_reason(chunk)
+        if finish == "length":
+            finish_reason = "length"
         piece = _content_to_text(getattr(chunk, "content", ""))
         if not piece:
             continue
         parts.append(piece)
         _emit(piece)
-    return "".join(parts)
+    text = "".join(parts)
+    if finish_reason == "length":
+        raise InterviewPlanError(
+            f"local 模型输出达到 token 上限被截断（finish_reason=length，字符数 {len(text)}）"
+        )
+    return text
 
 
 def _invoke_jd(
@@ -1353,31 +1381,52 @@ def _full_continuation_prompt(
     coverage_plan: list[str],
     next_topics: list[str],
     batch_size: int,
+    covered_topics: list[str] | None = None,
 ) -> str:
-    """超全学习版续写提示：只接上一批没覆盖完的模块，LLM 自己决定何时 done。"""
+    """超全学习版续写提示：带上已覆盖主题和全部已生成题干，LLM 自己决定何时 done。"""
     prior = "\n".join(
-        f"- 第{i + 1}题：{text[:110]}" for i, text in enumerate(prior_questions[-90:])
+        f"- 第{i + 1}题：{text[:100]}" for i, text in enumerate(prior_questions)
     )
-    covered = "、".join(coverage_plan[:12]) or "（按上一批内容继续）"
+    planned = "、".join(coverage_plan[:16]) or "（按上一批内容继续）"
+    covered = "、".join((covered_topics or [])[:32]) or "（见已生成题目，按题干判断）"
     pending = "、".join(next_topics[:12]) or "（由你判断还有哪些高价值空白）"
-    return f"""你正在续写同一套「超全学习版」技术面试学习题库（第 {chunk_index + 1} 批）。
+    return f"""你正在续写同一套「超全学习版」技术面试学习题库（第 {chunk_index + 1} 批；已累计 {len(prior_questions)} 道题）。
 
-## 已覆盖 / 计划覆盖模块
+## 覆盖计划（coveragePlan）
+{planned}
+
+## 已经覆盖的主题（不得重复作为主考点）
 {covered}
 
-## 下一批优先补的模块
+## 下一批优先补的模块（nextTopics）
 {pending}
 
-## 已生成题目（绝对不能重复，也不要只换措辞重出）
+## 已生成题目（全部列出，绝对不能重复，也不要只换措辞重出）
 {prior or '（无）'}
 
 ## 续写要求
-1. 只输出一个 JSON 对象：{{"questions": [...], "nextTopics": [...], "done": false}}，不要代码围栏和解释。
-2. 本批生成约 {batch_size} 道新题，优先覆盖 nextTopics 里的模块和尚未覆盖的高价值空白。
-2.1 **主题避重（必须执行）**：已生成的题目和已覆盖模块都不能换个措辞、换个项目名重出；已覆盖主题只能作为新题的背景约束，主考点必须落在尚未覆盖的新主题上。同一批里也不要有两道题考同一主题。
-3. 每道题字段与第一批一致且完整：question、type、difficulty、minutes、why、bankQuestionId、assess、followUps、referenceAnswer、answerOutline。
-4. 题目要当成长期学习材料写：question 只问一个主问题，控制在 60–80 字（最多不超过 90 字），多个小问拆到 followUps（2–4 条，每条一个独立追问），不要把多个问题堆进题干；referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
-5. 如果核心模块已经覆盖完整、没有足够高价值的新题，就返回 "questions": [] 且 "done": true；否则 done 填 false，并在 nextTopics 写下一批还想补的模块。"""
+1. 只输出一个 JSON 对象：{{"questions": [...], "coveredTopics": [...], "nextTopics": [...], "done": false}}，不要代码围栏和解释；顶层必须同时包含这四个字段，尤其是 done 布尔字段不能省略。
+2. 本批生成约 {batch_size} 道新题，优先覆盖 nextTopics 里的模块和覆盖计划里尚未考到的模块；同一批里也不要有两道题考同一主题。
+3. **主题避重（必须执行）**：已生成的题目和已覆盖模块都不能换个措辞、换个项目名重出；已覆盖主题只能作为新题的背景约束，主考点必须落在尚未覆盖的新主题上。
+4. 覆盖判断：如果 coveragePlan 的核心模块和重点场景已经覆盖完整、没有足够高价值的新题，就返回 "questions": []、显式 "done": true，并把 nextTopics 留空；否则显式输出 "done": false，在 coveredTopics 写本批实际覆盖的 2–4 个主题短词，在 nextTopics 写下一批还想补的 2–5 个模块。不要因为已经出了较多题就提前 done。
+5. 每道题字段与第一批一致且完整：question、type、difficulty、minutes、why、bankQuestionId、assess、followUps、referenceAnswer、answerOutline。
+6. 题目要当成长期学习材料写：question 只问一个主问题，控制在 60–80 字（最多不超过 90 字），多个小问拆到 followUps（2–4 条，每条一个独立追问），不要把多个问题堆进题干；referenceAnswer 180–320 字，讲清结论、机制、边界和面试口径。
+7. JSON 字符串值内禁止出现未转义的英文双引号（"），需要引用时用中文引号「」或“”；不要尾随逗号，必须闭合所有括号。"""
+
+
+def _emit_full_plan_event(
+    on_event: Callable[[str, str, dict[str, Any]], None] | None,
+    event: str,
+    message: str,
+    detail: dict[str, Any],
+) -> None:
+    """把分批进度写进任务日志；事件回调失败不影响主生成。"""
+    if on_event is None:
+        return
+    try:
+        on_event(event, message, detail)
+    except Exception:  # noqa: BLE001
+        logger.warning("超全学习版事件回调失败", exc_info=True)
 
 
 def _invoke_full_plan(
@@ -1388,6 +1437,8 @@ def _invoke_full_plan(
     model_override: str | None,
     compact: bool,
     on_delta: Callable[[str], None] | None = None,
+    on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
+    time_budget_s: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     """超全学习版：第一批出框架 + 题目，后续按模型给出的 nextTopics 分段续写直到 done。"""
     config = (
@@ -1398,14 +1449,28 @@ def _invoke_full_plan(
     if not config.base_url or not config.api_key:
         raise InterviewPlanError(f"{provider} 通道没有配置")
     max_batches = FULL_PLAN_MAX_BATCHES_LOCAL if provider == "local" else FULL_PLAN_MAX_BATCHES_EXTERNAL
-    batch_size = 8 if compact else FULL_PLAN_BATCH_SIZE
+    batch_size = FULL_PLAN_BATCH_SIZE
     merged: dict[str, Any] = {}
     collected: list[Any] = []
     prior_questions: list[str] = []
     coverage_plan: list[str] = []
+    covered_topics: list[str] = []
     next_topics: list[str] = []
     batches_done = 0
+    stop_reason = "batch_cap"
+    started = time.monotonic()
+    deadline = started + time_budget_s if time_budget_s and time_budget_s > 0 else None
+
     for index in range(max_batches):
+        if len(collected) >= FULL_PLAN_MAX_QUESTIONS:
+            stop_reason = "question_cap"
+            break
+        if index > 0 and deadline is not None and deadline - time.monotonic() < FULL_PLAN_MIN_REMAINING_SECONDS:
+            stop_reason = "time_budget"
+            break
+        remaining_capacity = max(1, FULL_PLAN_MAX_QUESTIONS - len(collected))
+        request_batch_size = min(batch_size, remaining_capacity)
+        pending_topics = list(next_topics)
         if index == 0:
             prompt = first_prompt
         else:
@@ -1414,33 +1479,67 @@ def _invoke_full_plan(
                 prior_questions=prior_questions,
                 coverage_plan=coverage_plan,
                 next_topics=next_topics,
-                batch_size=batch_size,
+                batch_size=request_batch_size,
+                covered_topics=covered_topics,
             )
             if final_prompt_suffix:
                 prompt = f"{prompt}\n\n## 当前通道补充要求\n{final_prompt_suffix}"
-        if provider == "local":
-            model = build_chat_model(  # type: ignore[arg-type]
-                "local",
-                temperature=0.4,
-                max_tokens=max(5200, min(12000, 2200 + batch_size * 480)),
-                timeout_s=LOCAL_PLAN_TIMEOUT_S,
-                streaming=True,
-                model=model_override,
-            )
-            text = _local_stream_text(model, prompt, on_delta)
-            if not text.strip():
-                raise InterviewPlanError("local 通道在超全学习版续写时返回空内容")
-            parsed = parse_json_object(text)
-        else:
-            model = build_chat_model(  # type: ignore[arg-type]
-                "external",
-                temperature=0.4,
-                max_tokens=max(6000, min(9000, 2000 + batch_size * 560)),
-                timeout_s=EXTERNAL_PLAN_TIMEOUT_S,
-                streaming=False,
-                model=model_override,
-            )
-            parsed = _external_invoke_json(model, prompt, label=f"超全版第 {index + 1} 批")
+
+        parsed: dict[str, Any] | None = None
+        batch_prompt = prompt
+        for parse_attempt in range(2):
+            try:
+                if provider == "local":
+                    timeout_s = LOCAL_PLAN_TIMEOUT_S
+                    if deadline is not None:
+                        remaining_s = max(FULL_PLAN_MIN_REMAINING_SECONDS, deadline - time.monotonic())
+                        timeout_s = int(min(LOCAL_PLAN_TIMEOUT_S, remaining_s))
+                    model = build_chat_model(  # type: ignore[arg-type]
+                        "local",
+                        temperature=0.4,
+                        max_tokens=max(6000, min(12000, 2400 + request_batch_size * 560)),
+                        timeout_s=timeout_s,
+                        streaming=True,
+                        model=model_override,
+                    )
+                    text = _local_stream_text(model, batch_prompt, on_delta)
+                    if not text.strip():
+                        raise InterviewPlanError("local 通道在超全学习版续写时返回空内容")
+                    parsed = parse_json_object(text)
+                else:
+                    timeout_s = EXTERNAL_PLAN_TIMEOUT_S
+                    if deadline is not None:
+                        remaining_s = max(30.0, deadline - time.monotonic())
+                        timeout_s = int(min(EXTERNAL_PLAN_TIMEOUT_S, remaining_s))
+                    model = build_chat_model(  # type: ignore[arg-type]
+                        "external",
+                        temperature=0.4,
+                        max_tokens=max(6500, min(10000, 2200 + request_batch_size * 600)),
+                        timeout_s=timeout_s,
+                        streaming=False,
+                        model=model_override,
+                    )
+                    parsed = _external_invoke_json(model, batch_prompt, label=f"超全版第 {index + 1} 批")
+                break
+            except InterviewPlanError as exc:
+                message = str(exc)
+                retryable = any(token in message for token in ("JSON", "空内容", "截断"))
+                if parse_attempt == 0 and retryable:
+                    # 长任务里任何一批格式抖动都不应该把前面几十题全部丢掉：只重试当前批一次。
+                    logger.warning("超全学习版第 %d 批解析失败，自动重试本批一次: %s", index + 1, exc)
+                    if "截断" in message:
+                        request_batch_size = max(4, request_batch_size // 2)
+                    batch_prompt = (
+                        f"{prompt}\n\n## 本批重试要求\n"
+                        f"上一轮本批输出无法解析（{message[:160]}）。请重新完整输出本批 JSON："
+                        "只输出一个 JSON 对象，字符串值内禁止未转义的英文双引号，需要引用时用中文引号「」或“”，"
+                        f"不要截断，字段完整；本批约 {request_batch_size} 道题。"
+                    )
+                    continue
+                raise
+        if parsed is None:
+            raise InterviewPlanError("超全学习版批次没有返回可解析的 JSON")
+
         raw_questions = parsed.get("questions")
         if isinstance(raw_questions, dict):
             raw_questions = [raw_questions]
@@ -1450,7 +1549,17 @@ def _invoke_full_plan(
             merged = {
                 key: value
                 for key, value in parsed.items()
-                if key not in {"questions", "coveragePlan", "coverage_plan", "nextTopics", "next_topics", "done"}
+                if key
+                not in {
+                    "questions",
+                    "coveragePlan",
+                    "coverage_plan",
+                    "coveredTopics",
+                    "covered_topics",
+                    "nextTopics",
+                    "next_topics",
+                    "done",
+                }
             }
             raw_coverage = parsed.get("coveragePlan") or parsed.get("coverage_plan") or []
             coverage_plan = [str(item).strip() for item in raw_coverage if str(item).strip()][:24]
@@ -1461,26 +1570,94 @@ def _invoke_full_plan(
         if len(collected) > FULL_PLAN_MAX_QUESTIONS:
             collected = collected[:FULL_PLAN_MAX_QUESTIONS]
         prior_questions = [_full_question_stem(item) for item in collected if _full_question_stem(item)]
+
+        raw_covered = parsed.get("coveredTopics") or parsed.get("covered_topics") or []
+        batch_covered = [str(item).strip() for item in raw_covered if str(item).strip()]
+        if not batch_covered and raw_questions and pending_topics:
+            # 模型漏写 coveredTopics 时，按本批要求它优先覆盖的 nextTopics 兜底记账。
+            batch_covered = pending_topics[:4]
+        added_covered = 0
+        for topic in batch_covered[:8]:
+            if topic not in covered_topics:
+                covered_topics.append(topic)
+                added_covered += 1
+        covered_topics = covered_topics[:48]
+
         raw_next = parsed.get("nextTopics") or parsed.get("next_topics") or []
         next_topics = [str(item).strip() for item in raw_next if str(item).strip()][:20]
         done = bool(parsed.get("done"))
         batches_done += 1
         logger.info(
-            "超全学习版第 %d/%d 批完成: 本批=%d 累计=%d nextTopics=%d done=%s",
+            "超全学习版第 %d/%d 批完成: 本批=%d 累计=%d 新增覆盖=%d nextTopics=%d done=%s",
             index + 1,
             max_batches,
             len(raw_questions),
             len(collected),
+            added_covered,
             len(next_topics),
             done,
         )
-        if done or len(collected) >= FULL_PLAN_MAX_QUESTIONS:
+        terminal_reason = ""
+        if done:
+            terminal_reason = "done"
+        elif len(collected) >= FULL_PLAN_MAX_QUESTIONS:
+            terminal_reason = "question_cap"
+        elif not raw_questions and not next_topics:
+            terminal_reason = "no_more_topics"
+        elif index == max_batches - 1:
+            terminal_reason = "batch_cap"
+        if terminal_reason:
+            stop_reason = terminal_reason
+        detail = {
+            "batch": index + 1,
+            "maxBatches": max_batches,
+            "batchQuestions": len(raw_questions),
+            "totalQuestions": len(collected),
+            "nextTopicCount": len(next_topics),
+            "done": done,
+            "stopReason": stop_reason,
+        }
+        if terminal_reason:
+            reason_label = {
+                "done": "模型判定覆盖完成",
+                "question_cap": f"达到题量保护上限 {FULL_PLAN_MAX_QUESTIONS} 题",
+                "no_more_topics": "没有下一批主题",
+                "batch_cap": f"达到批数保护上限 {max_batches} 批",
+                "time_budget": "达到时间预算",
+            }.get(stop_reason, stop_reason)
+            _emit_full_plan_event(
+                on_event,
+                "batch",
+                f"超全学习版第 {index + 1} 批完成：本批 {len(raw_questions)} 题，累计 {len(collected)} 题（{reason_label}）",
+                detail,
+            )
             break
-        if not raw_questions and not next_topics:
-            break
+        _emit_full_plan_event(
+            on_event,
+            "batch",
+            f"超全学习版第 {index + 1} 批完成：本批 {len(raw_questions)} 题，累计 {len(collected)} 题；下一批优先主题 {len(next_topics)} 个",
+            detail,
+        )
+
+    if stop_reason == "time_budget" and batches_done > 0:
+        _emit_full_plan_event(
+            on_event,
+            "batch",
+            f"超全学习版达到时间预算：已保留 {batches_done} 批共 {len(collected)} 题",
+            {"batch": batches_done, "maxBatches": max_batches, "totalQuestions": len(collected), "stopReason": stop_reason},
+        )
     merged["questions"] = collected
     merged["fullBatchCount"] = batches_done
     merged["coveragePlan"] = coverage_plan
+    merged["fullCoveredTopics"] = covered_topics
+    merged["fullStopReason"] = stop_reason
+    logger.info(
+        "超全学习版分段完成: 批次=%d 题数=%d 停止原因=%s 用时=%.1fs",
+        batches_done,
+        len(collected),
+        stop_reason,
+        time.monotonic() - started,
+    )
     return merged, config.model
 
 
@@ -1493,6 +1670,8 @@ def _invoke_plan(
     on_delta: Callable[[str], None] | None = None,
     plan_mode: str = PLAN_MODE_STANDARD,
     full_category: str = "",
+    on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
+    time_budget_s: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     config = (
         resolve_config(provider, 0.4, model_override=model_override)
@@ -1514,6 +1693,8 @@ def _invoke_plan(
             model_override=model_override,
             compact=provider == "local",
             on_delta=on_delta,
+            on_event=on_event,
+            time_budget_s=time_budget_s,
         )
 
     if provider == "local":
@@ -1588,6 +1769,7 @@ def generate_plan(
     full_category: str | None = "",
     progress: Callable[[str], None] | None = None,
     on_delta: Callable[[str], None] | None = None,
+    on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     provider_mode = normalize_llm_provider(llm_provider)
     model_override = normalize_llm_model(llm_model)
@@ -1654,9 +1836,14 @@ def generate_plan(
                 "plan_mode": mode,
                 "full_category": category,
             }
+            if mode == PLAN_MODE_FULL:
+                plan_kwargs["on_event"] = on_event
+                plan_kwargs["time_budget_s"] = (
+                    FULL_PLAN_LOCAL_BUDGET_S if provider == "local" else FULL_PLAN_EXTERNAL_BUDGET_S
+                )
             if effective_model:
                 plan_kwargs["model_override"] = effective_model
-            local_budget = LOCAL_PLAN_BUDGET_S * (2 if mode == PLAN_MODE_FULL else 1)
+            local_budget = FULL_PLAN_LOCAL_BUDGET_S if mode == PLAN_MODE_FULL else LOCAL_PLAN_BUDGET_S
             raw_plan, model_name = call_with_retry(
                 lambda: _invoke_plan(provider, prompt, **plan_kwargs),
                 provider=provider,
