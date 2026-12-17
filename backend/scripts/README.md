@@ -15,7 +15,7 @@
 | `dedupe_videos.py` | 重复视频清理 |
 | `enqueue_missing_summaries.py` | 为缺总结视频补入队 |
 | `generate_sprites_batch.py` | 批量生成雪碧图 |
-| `generate_full_banks.py` / `import_full_banks.py` | 三类完整版学习题库生成与导入（93 / 80 / 86，共 259 题，含同步生成 `bankCounts.ts`） |
+| `generate_full_banks.py` / `import_full_banks.py` | 四类完整版学习题库生成与导入（93 / 80 / 86 / 36，共 295 题，含同步生成 `bankCounts.ts`） |
 | `maintenance.py` | 维护性任务入口 |
 | `migrate_sqlite_to_pg.py` | 旧 SQLite 数据迁移到 PostgreSQL |
 | `pack_media_subset.py` | 打包演示媒体子集 |

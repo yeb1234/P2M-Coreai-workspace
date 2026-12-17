@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { InterviewPlanTab } from '../components/interview/InterviewPlanTab';
 import {
@@ -154,6 +154,34 @@ describe('面试计划题数估算与后端保持一致', () => {
     expect(fileInput?.getAttribute('accept')).toContain('.md');
     expect(fileInput?.getAttribute('accept')).toContain('.docx');
     expect(fileInput?.getAttribute('accept')).toContain('.pdf');
+  });
+
+  it('超全学习版不限制题数，展示四类完整版备选并能打开内置题库', () => {
+    localStorage.clear();
+    const onOpenFullBank = vi.fn();
+    render(<InterviewPlanTab onOpenFullBank={onOpenFullBank} />);
+
+    expect(screen.getByText('出题版本')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /超全学习版/ }));
+    expect(screen.getAllByText(/LLM 决定题数/).length).toBeGreaterThan(0);
+    expect(screen.getByText('完整版备选')).toBeTruthy();
+    expect(screen.getByText('常规 Agent 开发')).toBeTruthy();
+    expect(screen.getByText('常规 Agent FDE')).toBeTruthy();
+    expect(screen.getByText('制造业 FDE')).toBeTruthy();
+    expect(screen.getByText('本地大模型与端侧部署')).toBeTruthy();
+    expect(screen.getByText('自定义 JD')).toBeTruthy();
+    // 超全版下时长按钮被禁用，不按分钟估算题数
+    expect((screen.getByRole('button', { name: '120 分钟' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const openButtons = screen.getAllByRole('button', { name: '打开内置题库' });
+    expect(openButtons).toHaveLength(4);
+    fireEvent.click(openButtons[0]);
+    expect(onOpenFullBank).toHaveBeenCalledWith('full-agent-dev');
+    fireEvent.click(openButtons[3]);
+    expect(onOpenFullBank).toHaveBeenCalledWith('full-local-llm');
+    fireEvent.click(screen.getByRole('button', { name: /自定义 JD/ }));
+    expect(screen.getByText(/系统会先出第 1 批框架与题目/)).toBeTruthy();
+    localStorage.clear();
   });
 
   it('默认简历以 147 看板口径写 P12 与核心项目证据', () => {

@@ -27,6 +27,7 @@ CATEGORY_META = {
     "full-agent-dev": "常规 Agent 开发",
     "full-agent-fde": "常规 Agent FDE",
     "full-manufacturing-fde": "制造业 FDE",
+    "full-local-llm": "本地大模型与端侧部署",
 }
 
 QUESTION_FIELDS = (

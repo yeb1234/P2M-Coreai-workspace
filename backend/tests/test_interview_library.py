@@ -207,7 +207,7 @@ def test_salary_guard_replaces_stale_jd_range():
 
 
 def test_full_learning_banks_are_varied_and_clean():
-    """内置三套完整版学习题库：题量各不相同、按模块递进、追问灵活且不重复。"""
+    """内置四套完整版学习题库：题量各不相同、按模块递进、追问灵活且不重复。"""
     from collections import Counter
 
     full = [item for item in questions() if str(item.get("id") or "").startswith("FULL-")]
@@ -216,8 +216,9 @@ def test_full_learning_banks_are_varied_and_clean():
         "full-agent-dev": 93,
         "full-agent-fde": 80,
         "full-manufacturing-fde": 86,
+        "full-local-llm": 36,
     }
-    assert len(full) == 259
+    assert len(full) == 295
     assert len({item["id"] for item in full}) == len(full)
 
     by_category: dict[str, set[str]] = {}
@@ -234,4 +235,25 @@ def test_full_learning_banks_are_varied_and_clean():
         assert item.get("oralAnswer")
         assert len(item.get("rubric") or []) >= 4
     assert all(len(names) >= 7 for names in chapters.values())
+
+    local = [item for item in full if item["resumeGroup"] == "full-local-llm"]
+    assert local[0]["question"].startswith("你接触过哪些常用的开源大模型")
+    assert "硬件" in local[0]["question"]
+    local_blob = "\n".join(
+        " ".join(
+            [
+                str(item.get("title") or ""),
+                str(item.get("question") or ""),
+                str(item.get("answer") or ""),
+                " ".join(item.get("tags") or []),
+            ]
+        )
+        for item in local
+    )
+    assert "DGX Spark" in local_blob
+    assert "CUDA" in local_blob
+    assert "微调" in local_blob
+    stems = "\n".join(str(item.get("question") or "") for item in local)
+    for sku in ("R9700", "9070 XT", "PRO 6000D"):
+        assert sku not in stems
 

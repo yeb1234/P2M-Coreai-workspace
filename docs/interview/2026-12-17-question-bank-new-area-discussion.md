@@ -283,14 +283,15 @@
 - 读取：`interview_library` 各接口接收当前用户新题，合并后新题排在静态题库之前；题库页来源筛选「AI生成」、分组「新题收藏」；个人学习状态仍按 `question_id` 存 `interview_card_states`。
 - 暂未做：新题编辑/下架、引用子表、旧题迁库、AI 生成自动入库（仍需用户点按钮确认）。
 
-### 8.2 第二阶段：三类内置完整版学习题库（静态 JSON 扩展，`FULL-` 前缀）
+### 8.2 第二阶段：四类内置完整版学习题库（静态 JSON 扩展，`FULL-` 前缀）
 
-- 需求：在「120 分钟 / 20 题」模拟计划之外增加由 LLM 决定题数的「超全学习版」，并把三类最常用的完整学习题库直接预生成好，避免系统每次重复生成。
-- 三类分类 key 与静态题库写入方式（**v7.7.6 重做后**）：
+- 需求：在「120 分钟 / 20 题」模拟计划之外增加由 LLM 决定题数的「超全学习版」，并把常用完整学习题库直接预生成好，避免系统每次重复生成。
+- 四类分类 key 与静态题库写入方式（**v7.7.7**）：
   - `full-agent-dev` 常规 Agent 开发 93 题（`FULL-AD-1001..1093`，8 个模块）
   - `full-agent-fde` 常规 Agent FDE 80 题（`FULL-FDE-1001..1080`，7 个模块）
   - `full-manufacturing-fde` 制造业 FDE 86 题（`FULL-MFG-1001..1086`，7 个模块）
-- 仍按本稿「JSON 作为构建快照」定位：三类题库由 `backend/scripts/generate_full_banks.py` 预生成（DeepSeek V4.1 Flash，按模块路线每批 6 题，题量 93/80/86），再由 `import_full_banks.py` 幂等导入前后端 JSON 副本并生成 `frontend/src/data/interview/bankCounts.ts`；静态题库从 428 题增至 **687 题**，新增 `groups.complete = 完整版 · 学习题库` 与 `resumeGroups` 三个分类。旧版三类各 48 题（共 144 题）已于 v7.7.6 被替换。
-- 题库页顶部新增完整版区域（三类卡片 + 题数/已掌握，题量由 `FULL_BANK_COUNTS` 动态读取），计划页「完整版备选」可直接打开内置题库，也可选 `custom` 贴自定义 JD 走后端超全学习版分段续写。
-- 缓存与 limit：题库列表接口单页上限由 400 提高到 1200，避免 687 题被截断；后续若迁入数据库，仍按本稿建议补 `question_bank_revision` 参与缓存 key。
-- 详细分段续写、去重与验收见 `docs/interview/2026-12-16-interview-plan-ai.md` 第二十三节。
+  - `full-local-llm` 本地大模型与端侧部署 36 题（`FULL-LLM-1001..1036`，7 个模块）
+- 仍按本稿「JSON 作为构建快照」定位：四类题库由 `backend/scripts/generate_full_banks.py` 预生成，再由 `import_full_banks.py` 幂等导入前后端 JSON 副本并生成 `frontend/src/data/interview/bankCounts.ts`；静态题库从 428 题增至 **723 题**（完整版 295 题），新增 `groups.complete = 完整版 · 学习题库` 与 `resumeGroups` 四个分类。旧版三类各 48 题（共 144 题）已于 v7.7.6 被替换。
+- 题库页顶部完整版区域展示四类卡片（题数/已掌握，题量由 `FULL_BANK_COUNTS` 动态读取），计划页「完整版备选」可直接打开内置题库，也可选 `custom` 贴自定义 JD 走后端超全学习版分段续写。
+- 缓存与 limit：题库列表接口单页上限由 400 提高到 1200，避免 723 题被截断；后续若迁入数据库，仍按本稿建议补 `question_bank_revision` 参与缓存 key。
+- 详细分段续写、去重与验收见 `docs/interview/2026-12-16-interview-plan-ai.md` 第二十三节与第二十七节。

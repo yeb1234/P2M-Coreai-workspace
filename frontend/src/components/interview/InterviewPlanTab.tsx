@@ -216,7 +216,7 @@ const JD_STAGE_STEP: Record<string, number> = {
   generating: 1,
   retry_wait: 0,
 };
-/** 超全学习版内置完整题库备选：三类已预先做好并导入题库，第四类由用户贴 JD 现场分段生成。 */
+/** 超全学习版内置完整题库备选：四类已预先做好并导入题库，其他岗位由用户贴 JD 现场分段生成。 */
 export const FULL_PLAN_PRESETS: Array<{
   id: string;
   label: string;
@@ -244,6 +244,13 @@ export const FULL_PLAN_PRESETS: Array<{
     role: '制造业 AI Agent FDE',
     count: FULL_BANK_COUNTS['full-manufacturing-fde'] ?? 0,
     desc: 'MES/QMS/ERP、工业数据、质检与车间落地',
+  },
+  {
+    id: 'full-local-llm',
+    label: '本地大模型与端侧部署',
+    role: '本地大模型与端侧应用工程师 / AI Agent FDE',
+    count: FULL_BANK_COUNTS['full-local-llm'] ?? 0,
+    desc: '开源模型、量化显存、本地推理、端侧与私有化交付',
   },
 ];
 
@@ -1909,7 +1916,7 @@ export const InterviewPlanTab: React.FC<{
             <div className="ip-full-presets">
               <div className="ip-full-presets-head">
                 <span>完整版备选</span>
-                <em>三类已内置完整题库，直接点「打开内置题库」学习；第四类自定义 JD 可在下方贴 JD 后分段生成</em>
+                <em>四类已内置完整题库，直接点「打开内置题库」学习；其他岗位或自定义 JD 可在下方贴 JD 后分段生成</em>
               </div>
               <div className="ip-full-preset-grid" role="group" aria-label="完整版备选类型">
                 {FULL_PLAN_PRESETS.map((preset) => {
@@ -1946,7 +1953,7 @@ export const InterviewPlanTab: React.FC<{
                     disabled={generatingPlan || generatingJd}
                   >
                     <strong>自定义 JD</strong>
-                    <em>遇到第四种岗位：把 JD 贴在下面，用 LLM 分段生成超全版</em>
+                    <em>其他岗位：把 JD 贴在下面，用 LLM 分段生成超全版</em>
                   </button>
                 </div>
               </div>

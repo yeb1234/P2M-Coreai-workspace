@@ -1,13 +1,14 @@
-"""生成三类「超全学习版」静态题库原始 JSON（DeepSeek V4.1 Flash 按路线分批生成）。
+"""生成四类「超全学习版」静态题库原始 JSON（DeepSeek V4.1 Flash 按路线分批生成）。
 
 用法：
     python backend/scripts/generate_full_banks.py
     python backend/scripts/generate_full_banks.py --probe
     python backend/scripts/generate_full_banks.py --category full-agent-dev
+    python backend/scripts/generate_full_banks.py --category full-local-llm
     python backend/scripts/generate_full_banks.py --fresh
 
 要点：
-- 三个方向使用各自由浅入深的学习路线（模块 → 难度 → 逻辑依赖），互相独立、题量不同，
+- 四个方向使用各自由浅入深的学习路线（模块 → 难度 → 逻辑依赖），互相独立、题量不同，
   不再套用「每类 6 模块 × 8 题 = 48 题」的机械配额。
 - 每个模块按计划题量连续分批生成，所有已生成题目都带入下一批提示词，按
   「同层不重复、跨层可加深」严格避重，并要求每批内由浅入深、逐题承接。
@@ -541,6 +542,123 @@ CATEGORIES: list[dict[str, Any]] = [
             },
         ],
     },
+    {
+        "id": "full-local-llm",
+        "prefix": "FULL-LLM",
+        "label": "本地大模型与端侧部署",
+        "role": "本地大模型与端侧应用工程师 / AI Agent FDE（私有化与边缘方向）",
+        "focus": (
+            "面向本地大模型、端侧模型与私有化交付场景：开源模型全景与选型、量化与显存/内存分层、"
+            "本地推理性能与服务化、RAG 组件与端侧小模型、硬件与部署栈、微调/安全/评测，"
+            "以及把本地模型从 PoC 做成可验收、可维护的 FDE 交付。"
+        ),
+        "extraRules": [
+            "第一题必须是开放题，直接问「你接触过哪些常用的开源大模型？它们分别适合怎么用、大致需要什么硬件？」这类问题，让候选人自己展开模型谱系、用途和硬件门槛；该题不强求 60–80 字场景题干。后续题顺着模型→量化→推理→RAG/端侧→硬件→微调→FDE 交付逐层递进。",
+            "硬件题考选型维度、容量/带宽/生态与交付取舍，不考具体显卡 SKU 的显存、缓存或跑分背诵；不要要求候选人背 R9700、9070 XT 等型号参数。可以自然提到 NVIDIA PRO 系列、DGX Spark 这类产品概念，但核心是让候选人讲清用途、边界和为什么选它。",
+            "需要覆盖 NVIDIA 生态的两个基本认知：CUDA/工具链让其常用于微调与推理服务；DGX Spark 这类统一内存盒子适合本地开发、原型和中小规模实验，不等同于数据中心吞吐。",
+            "不要把题写成纯名词解释或参数表复述；每题落到真实决策、排障、评测、成本或客户沟通动作，让候选人能理解原理并知道用在什么地方。",
+        ],
+        "modules": [
+            {
+                "no": "01",
+                "title": "开源模型全景与任务选型",
+                "target": 6,
+                "points": [
+                    "常用开源模型谱系与典型用途",
+                    "Dense 与 MoE 的总参数、激活参数和成本",
+                    "Base、Instruct、Reasoning 与思考模式",
+                    "模型卡、上下文、多模态与许可边界",
+                    "本地运行工具与接口形态",
+                    "按任务、预算和合规澄清本地模型需求",
+                    "模型能力、上下文和许可的现场取舍",
+                    "开源模型版本升级与回归验证",
+                ],
+            },
+            {
+                "no": "02",
+                "title": "量化、显存与内存分层",
+                "target": 6,
+                "points": [
+                    "权重显存估算与余量",
+                    "GGUF、AWQ/GPTQ 与量化格式边界",
+                    "Q 与 IQ、动态量化后缀读法",
+                    "MoE 的显存、内存、SSD 分层与 offload",
+                    "KV 缓存随上下文和并发增长",
+                    "top-1/KL 与业务黄金集评测",
+                    "量化后的能力退化与安全对齐",
+                    "低精度量化、abliterated 版本风险",
+                ],
+            },
+            {
+                "no": "03",
+                "title": "本地推理性能与服务化",
+                "target": 6,
+                "points": [
+                    "prefill/decode 与 TTFT、TPOT",
+                    "prefix cache 复用与租户隔离",
+                    "batching、并发与延迟吞吐取舍",
+                    "容量压测与 SLO 验收",
+                    "OpenAI 兼容接口与网关抽象",
+                    "本地端口暴露、鉴权与审计",
+                    "本地/云端双通道与故障降级",
+                    "监控、超时、队列与可观测性",
+                ],
+            },
+            {
+                "no": "04",
+                "title": "本地 RAG 与端侧小模型",
+                "target": 5,
+                "points": [
+                    "本地 embedding 与 reranker 的分工",
+                    "检索黄金集、Recall 与模型迁移",
+                    "0.5–4B 与 8–15B 端侧模型选型",
+                    "结构化抽取、JSON 校验与确定性兜底",
+                    "端云混合、断网与更新策略",
+                    "工厂报工、异常收集与人工复核",
+                ],
+            },
+            {
+                "no": "05",
+                "title": "硬件生态与部署栈",
+                "target": 5,
+                "points": [
+                    "NVIDIA CUDA 生态与微调工具链",
+                    "DGX Spark 与统一内存的用途边界",
+                    "显存、系统内存与内存带宽的差别",
+                    "多卡并行、通信瓶颈与扩展收益",
+                    "AMD/CPU/NPU 与操作系统栈取舍",
+                    "容器化、驱动版本与离线交付包",
+                    "硬件 TCO、功耗、噪音与运维",
+                ],
+            },
+            {
+                "no": "06",
+                "title": "微调、安全与评测",
+                "target": 4,
+                "points": [
+                    "RAG、微调、Prompt 与换模型的判断顺序",
+                    "LoRA/QLoRA 显存、数据与回归",
+                    "NVIDIA 微调链路与 MoE 注意事项",
+                    "本地部署安全、数据外发与许可",
+                    "黄金集、验收指标与持续回归",
+                    "PII、审计、断网与供应链风险",
+                ],
+            },
+            {
+                "no": "07",
+                "title": "FDE 全链路交付与场景",
+                "target": 4,
+                "points": [
+                    "窄场景 PoC 与价值证明",
+                    "部署—微调—应用—维护的全链路职责",
+                    "客户 IT 交接、升级与运维",
+                    "向老板和客户解释硬件与成本边界",
+                    "现场故障排查、降级与复盘",
+                    "本地模型方案的风险清单与退出条件",
+                ],
+            },
+        ],
+    },
 ]
 
 
@@ -597,6 +715,10 @@ def build_prompt(
         )
     roadmap = "\n".join(roadmap_lines)
     probe_note = "" if not probe else "\n（本次为探针批次：只生成当前模块的一小批题，用于校验题风、结构与输出预算。）\n"
+    extra_rules = "".join(
+        f"{idx}. {rule}\n"
+        for idx, rule in enumerate(category.get("extraRules") or [], start=10)
+    )
     return f"""你是一名严格、务实的 AI Agent 技术面试官兼学习导师。你要为候选人生成「超全学习版」静态学习题库中的一批高质量面试题；这些题用于长期复习，而不是一次限时模拟面试。
 {probe_note}
 <岗位方向>
@@ -636,7 +758,7 @@ def build_prompt(
 7. 项目深挖题只能引用简历里真实出现的项目名和事实（如 P12 的研究中台、P12M 六视角原型、P2 三路召回、P5 三级解析、P1 规则加模型、P7 门禁、P10 双口径、P02 计划确认门）；不得编造规模、指标或「生产已验证」；没有证据的细节要写诚实口径与如何补证据，并提醒面试时不要把原型说成生产。
 8. 学习材料答案：answer 写 320–560 字，用 **结论**、**展开**、**面试口径** 三个 Markdown 小段（必要时加 **失败路径**），讲清机制、边界、取舍、失败场景和验证方式；不灌水、不堆术语，能直接当复习答案。
 9. 结构完整：题目难度要与模块阶段匹配，本批内尽量覆盖不同难度；title 8–18 字直接点明考点；oralAnswer 60–120 字可在面试现场直接口述；rubric 4–5 条、每条 8–20 字；tags 4–6 个。
-{attempt_note}</出题规则>
+{extra_rules}{attempt_note}</出题规则>
 
 只输出严格 JSON 对象，不要 Markdown 代码围栏，不要解释，不要尾随逗号；JSON 字符串内部引用内容用中文引号“”，不要用未转义的英文双引号。结构：
 {{"coveredPoints":["本批实际覆盖的优先考察点名称"],"nextPoints":["本模块尚未覆盖或需继续深挖的点"],"questions":[{{"title":"标题","point":"对应考察点名称","question":"60–80字单主问","type":"concept|scenario|system|project|troubleshoot|compare|behavioral|debug","difficulty":"基础|中档|高级|压轴","minutes":6,"why":"20–45字：模块/考点/承接","answer":"320–560字参考答案","oralAnswer":"60–120字口述版","followUps":["2–6条渐进追问"],"rubric":["4–5条评分点"],"tags":["4–6个标签"]}}]}}

@@ -174,6 +174,7 @@ FULL_PLAN_CATEGORY_LABELS = {
     "agent-dev": "常规 Agent 开发",
     "agent-fde": "常规 Agent FDE",
     "manufacturing-fde": "制造业 FDE",
+    "local-llm": "本地大模型与端侧部署",
     "custom": "自定义 JD",
 }
 
@@ -202,6 +203,12 @@ def normalize_full_category(value: str | None) -> str:
         "manufacturing": "manufacturing-fde",
         "制造业fde": "manufacturing-fde",
         "制造fde": "manufacturing-fde",
+        "full-local-llm": "local-llm",
+        "local_llm": "local-llm",
+        "local-llm": "local-llm",
+        "本地大模型": "local-llm",
+        "本地大模型与端侧部署": "local-llm",
+        "端侧部署": "local-llm",
     }
     raw = aliases.get(raw, raw)
     return raw if raw in FULL_PLAN_CATEGORY_LABELS else "custom"

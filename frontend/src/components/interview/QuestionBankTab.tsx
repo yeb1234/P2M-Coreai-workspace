@@ -240,7 +240,7 @@ export const QuestionBankTab: React.FC<QuestionBankTabProps> = ({ mode, progress
         <div className="iv-complete-strip">
           <div className="iv-project-strip-head">
             <span className="iv-eyebrow">完整版 · 学习题库</span>
-            <p>三类超全学习题共 {completeCategories.reduce((sum, entry) => sum + entry.count, 0)} 道（{completeCategories.map((entry) => `${entry.label} ${entry.count} 道`).join(' / ')}），由 DeepSeek V4.1 Flash 按学习路线分批生成，答案更长、追问 2–6 条，适合长期复习；不是限时模拟面试题量。</p>
+            <p>完整版学习题共 {completeCategories.reduce((sum, entry) => sum + entry.count, 0)} 道（{completeCategories.map((entry) => `${entry.label} ${entry.count} 道`).join(' / ')}），按学习路线分批生成，答案更长、追问 2–6 条，适合长期复习；不是限时模拟面试题量。</p>
           </div>
           <div className="iv-project-groups">
             {completeCategories.map((entry) => {

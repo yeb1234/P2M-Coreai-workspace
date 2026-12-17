@@ -232,6 +232,8 @@ def test_normalize_full_category_aliases():
     assert interview_plan.normalize_full_category("full-agent-dev") == "agent-dev"
     assert interview_plan.normalize_full_category("full-agent-fde") == "agent-fde"
     assert interview_plan.normalize_full_category("full-manufacturing-fde") == "manufacturing-fde"
+    assert interview_plan.normalize_full_category("full-local-llm") == "local-llm"
+    assert interview_plan.normalize_full_category("本地大模型与端侧部署") == "local-llm"
     assert interview_plan.normalize_full_category("unknown") == "custom"
 
 

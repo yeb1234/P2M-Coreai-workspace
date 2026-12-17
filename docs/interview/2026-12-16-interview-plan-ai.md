@@ -522,11 +522,12 @@
 
 - 标准模式继续按面试时长估算题数（如 120 分钟约 20 题），用于限时模拟与考前训练。
 - 新增「超全学习版」：不按分钟限制题数，由 LLM 根据知识覆盖情况决定总题数与分批续写节奏，面向长期学习材料。
-- 内置三类完整版备选，均已提前用 DeepSeek V4.1 Flash（`deepseek-v4.1-flash-1017`，`thinking=disabled`）生成并导入静态题库，直接可学，不必每次现场生成：
+- 内置完整版备选（v7.7.7 起为四类），均已提前生成并导入静态题库，直接可学，不必每次现场生成：
   1. 常规 Agent 开发（`full-agent-dev`，48 题 → v7.7.6 重做为 93 题）
   2. 常规 Agent FDE（`full-agent-fde`，48 题 → v7.7.6 重做为 80 题）
   3. 制造业 FDE（`full-manufacturing-fde`，48 题 → v7.7.6 重做为 86 题）
-- 第四类不预置：用户在下方贴自定义 JD，走 `full_category=custom` 的运行时超全学习版分段生成。
+  4. 本地大模型与端侧部署（`full-local-llm`，v7.7.7 新增 36 题）
+- 其他岗位不预置：用户在下方贴自定义 JD，走 `full_category=custom` 的运行时超全学习版分段生成。
 
 ### 23.2 后端分段续写机制
 
@@ -653,3 +654,38 @@
 - `InterviewPlanTab.tsx` 三张完整版预设卡片改用 `FULL_BANK_COUNTS` 动态题量，打开题库提示语同步动态化；`QuestionBankTab.tsx` 完整版说明动态汇总三类题量。
 - 版本：产品 `7.7.5 → 7.7.6`；运行时出题提示词未改，`INTERVIEW_PLAN_PROMPT_VERSION` 保持 `ip-plan-2026.12.17.5`。
 - 验证：`backend/tests/test_interview_library.py` 18 passed（新增三类完整版题量、模块数、追问范围、无重复题干断言）；前端 `interviewPlan.test.tsx` 11 passed、`npm run build` 通过；重建 `backend / worker / interview-worker` 镜像并验证 `/health`、`/api/interview/questions` 题量与页面展示。
+
+## 二十七、v7.7.7：新增「本地大模型与端侧部署」完整学习题库
+
+### 27.1 需求与定位
+
+- 结合用户近期本地 LLM / 端侧模型实践，新增第四套内置完整版学习题库 **本地大模型与端侧部署**（`full-local-llm`），用于理解本地大模型原理、任务选型、硬件生态与 FDE 私有化交付，不把题库做成显卡型号参数背诵。
+- 题量定为 **36 题 / 7 个模块**（`FULL-LLM-1001..1036`），不再套用 48 题配额；四套完整版共 295 题，静态题库总量 428 + 295 = **723 题**。
+- 第一题改为开放题：「你接触过哪些常用的开源大模型？它们分别适合怎么用、大致需要什么硬件？」从模型谱系、用途和硬件门槛展开，后续题按「模型 → 量化 → 推理 → RAG/端侧 → 硬件 → 微调 → FDE 交付」递进。
+- 硬件题考容量、带宽、CUDA/ROCm 生态、统一内存、微调工具链与交付取舍，不考具体显卡 SKU 的参数；覆盖 NVIDIA 微调工具链与 DGX Spark 统一内存盒子的概念、适用边界和数据中心吞吐差异。
+
+### 27.2 模块与内容
+
+| 模块 | 题量 | 覆盖点 |
+| --- | ---: | --- |
+| 01 开源模型全景与任务选型 | 6 | 常用开源模型谱系、用途与硬件门槛、Dense/MoE、Base/Instruct/Reasoning、模型卡与许可、本地运行工具 |
+| 02 量化、显存与内存分层 | 6 | 权重显存估算、GGUF/AWQ/GPTQ、Q/IQ 后缀、MoE 显存/内存/SSD 分层、KV 缓存、top-1/KL 与业务评测、量化回归与安全对齐 |
+| 03 本地推理性能与服务化 | 6 | prefill/decode、TTFT/TPOT、prefix cache、batching、容量压测与 SLO、OpenAI 兼容网关、鉴权审计与降级 |
+| 04 本地 RAG 与端侧小模型 | 5 | embedding/reranker 分工、检索评测、0.5–4B 与 8–15B 选型、结构化抽取与确定性校验、端云混合 |
+| 05 硬件生态与部署栈 | 5 | CUDA 与微调生态、DGX Spark 边界、显存与统一内存、多卡扩展、AMD/CPU/NPU、容器化与离线交付 |
+| 06 微调、安全与评测 | 4 | RAG/微调/Prompt/换模型判断、LoRA/QLoRA、NVIDIA 微调与 MoE 注意、本地安全合规与黄金集验收 |
+| 07 FDE 全链路交付与场景 | 4 | 窄场景 PoC 与价值证明、全链路职责与 IT 交接、老板/客户沟通、现场故障降级与复盘 |
+
+### 27.3 生成、去重与接入
+
+- `generate_full_banks.py` 的 `CATEGORIES` 新增 `full-local-llm`，支持分类级 `extraRules`（首题开放、不考 SKU 参数、覆盖 NVIDIA/Spark/微调认知）；模块 03 考点同步为 prefix cache 与容量压测/SLO。
+- 生成后审计发现 1014（offload）与 1010/1026 语义重叠、1016（KV 容量规划）与 1011 重叠，定点替换为 **Prefix cache 复用与多租户隔离** 和 **容量压测与 SLO 验收**；同时修正模型输出的 `OpenI/decod/GQTQ` 拼写、收紧过长答案与重复追问。最终 36 题：题干均长 56.1 字（硬上限 ≤90）、答案均长 493.4 字、追问 4–5 条、rubric ≥4；按字符二元组审计无近似重复。
+- `import_full_banks.py` 新增 `full-local-llm → 本地大模型与端侧部署`，幂等导入并同步前后端题库 JSON 与 `bankCounts.ts`（`full-local-llm: 36`）。
+- `interview_plan.py` 的 `FULL_PLAN_CATEGORY_LABELS` 新增 `local-llm`，`normalize_full_category` 支持 `full-local-llm / local-llm / 本地大模型 / 本地大模型与端侧部署 / 端侧部署` 别名。
+- 计划页 `FULL_PLAN_PRESETS` 新增第四张卡片「本地大模型与端侧部署」，题库页完整版区域与说明改为四类动态汇总，自定义 JD 文案改为「其他岗位」。
+- 版本：`7.7.6 → 7.7.7`；运行时出题提示词未改，`INTERVIEW_PLAN_PROMPT_VERSION` 保持 `ip-plan-2026.12.17.5`。
+
+### 27.4 验证
+
+- 后端定向回归 `test_interview_library.py + test_interview_plan_full_mode.py + test_interview_plan.py + test_interview_generation_cache.py`：**73 passed**；新增断言覆盖四类题量、新分类首题开放、NVIDIA/Spark/微调覆盖与题干不含指定 SKU 参数。
+- 前端 `interviewPlan.test.tsx` 11 passed；`npm run build` 通过；重建 `backend / worker / interview-worker` 容器并核对 `/health` 返回 `7.7.7`、题库接口总数 723 与四类完整版题量。

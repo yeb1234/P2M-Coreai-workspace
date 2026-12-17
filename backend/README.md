@@ -47,7 +47,7 @@ backend/
 | `/api/auth` | `auth.py` | 注册 / 登录 / 登出、Cookie 会话 |
 | `/api/calendar-events` | `calendar_events.py` | 日历事件 |
 | `/api/categories` | `categories.py` | 课程 / 分类 |
-| `/api/interview` | `interview.py` | 面试题库（静态 572 题 = 三线 428 + 三类完整版学习题库 144；另有按账号隔离的个人新题区，`GET/POST /questions` 读写并合并展示）、练习评估、简历文件解析（`/resume/parse`）、AI 面试计划 / JD 任务入队与状态查询、面试安排 `/schedules`（周历联动）与复盘 `/review`、资料档案 |
+| `/api/interview` | `interview.py` | 面试题库（静态 723 题 = 原有 428 + 四类完整版学习题库 295；另有按账号隔离的个人新题区，`GET/POST /questions` 读写并合并展示）、练习评估、简历文件解析（`/resume/parse`）、AI 面试计划 / JD 任务入队与状态查询、面试安排 `/schedules`（周历联动）与复盘 `/review`、资料档案 |
 | `/api/learning` | `learning.py` | 学习路径、学习轨迹、画像 |
 | `/api/mcp` | `mcp.py` | MCP HTTP 工具清单与调用 |
 | `/api/memory` | `memory_admin.py` | 长期记忆条目管理 |

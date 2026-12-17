@@ -3,4 +3,5 @@ export const FULL_BANK_COUNTS: Record<string, number> = {
   'full-agent-dev': 93,
   'full-agent-fde': 80,
   'full-manufacturing-fde': 86,
+  'full-local-llm': 36,
 };
