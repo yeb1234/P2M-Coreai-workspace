@@ -365,7 +365,15 @@ def dedupe_overlapping(
     return kept
 
 
-def _api_rerank(query: str, hits: list[Hit], keep: int) -> list[Hit] | None:
+def _api_rerank(
+    query: str,
+    hits: list[Hit],
+    keep: int,
+    *,
+    attempt_limit: int | None = None,
+    timeout_s: float | None = None,
+    wait_limit_s: float | None = None,
+) -> list[Hit] | None:
     """专用 cross-encoder 重排。
 
     返回值的语义必须区分清楚，这是之前踩过的坑：
@@ -394,7 +402,14 @@ def _api_rerank(query: str, hits: list[Hit], keep: int) -> list[Hit] | None:
         else:
             docs.append(hit.text)
 
-    ranked = rerank(query, docs, top_n=len(pool))
+    rerank_kwargs: dict = {"top_n": len(pool)}
+    if attempt_limit is not None:
+        rerank_kwargs["attempt_limit"] = attempt_limit
+    if timeout_s is not None:
+        rerank_kwargs["timeout_s"] = timeout_s
+    if wait_limit_s is not None:
+        rerank_kwargs["wait_limit_s"] = wait_limit_s
+    ranked = rerank(query, docs, **rerank_kwargs)
     if ranked is None:
         return None
 
@@ -421,9 +436,19 @@ def hybrid_search(
     video_ids: list[int] | None = None,
     use_rerank: bool | None = None,
     min_vector_score: float | None = None,
+    allow_llm_rerank: bool = True,
+    rerank_attempt_limit: int | None = None,
+    rerank_timeout_s: float | None = None,
+    rerank_wait_limit_s: float | None = None,
 ) -> dict:
     """检索入口。span 只建在调用线程：内部三路线程池不继承 contextvars，
-    在池内建 span 会断 trace。"""
+    在池内建 span 会断 trace。
+
+    allow_llm_rerank=False 时，API rerank 失败直接保留 RRF 融排结果，不再
+    调用更慢的 LLM listwise；配合 rerank_attempt_limit / rerank_timeout_s /
+    rerank_wait_limit_s 用于「回答后延伸推荐」这类非关键补充引用，避免上游
+    限流把聊天收尾拖住。正常检索工具保持默认的完整重试与 LLM 降级。
+    """
     with tracing.span(
         "retrieval.hybrid",
         as_type="retriever",
@@ -445,6 +470,10 @@ def hybrid_search(
             video_ids=video_ids,
             use_rerank=use_rerank,
             min_vector_score=min_vector_score,
+            allow_llm_rerank=allow_llm_rerank,
+            rerank_attempt_limit=rerank_attempt_limit,
+            rerank_timeout_s=rerank_timeout_s,
+            rerank_wait_limit_s=rerank_wait_limit_s,
         )
         try:
             observation.update(
@@ -469,6 +498,10 @@ def _hybrid_search_impl(
     video_ids: list[int] | None = None,
     use_rerank: bool | None = None,
     min_vector_score: float | None = None,
+    allow_llm_rerank: bool = True,
+    rerank_attempt_limit: int | None = None,
+    rerank_timeout_s: float | None = None,
+    rerank_wait_limit_s: float | None = None,
 ) -> dict:
     """返回 {hits, timings, degraded}。任一通路失败都会降级而非报错。"""
     cfg = get_retrieval_config()
@@ -691,12 +724,25 @@ def _hybrid_search_impl(
     should_rerank = settings.rerank_enabled if use_rerank is None else use_rerank
     if should_rerank and candidates:
         started = time.perf_counter()
-        api_result = _api_rerank(query, candidates, keep=top_k)
+        api_result = _api_rerank(
+            query,
+            candidates,
+            keep=top_k,
+            attempt_limit=rerank_attempt_limit,
+            timeout_s=rerank_timeout_s,
+            wait_limit_s=rerank_wait_limit_s,
+        )
         if api_result is None:
-            # 专用 reranker 不可用（没配 key / 被限流 / 超时），退回 LLM listwise。
-            # 退回路径慢 10 倍且不稳，但比没有重排好。
-            rerank_mode = "llm_fallback"
-            final = _llm_rerank(query, candidates, keep=top_k)
+            if allow_llm_rerank:
+                # 专用 reranker 不可用（没配 key / 被限流 / 超时），退回 LLM listwise。
+                # 退回路径慢 10 倍且不稳，但比没有重排好。
+                rerank_mode = "llm_fallback"
+                final = _llm_rerank(query, candidates, keep=top_k)
+            else:
+                # 调用方只接受可控延迟：保留 RRF 融合排序，不调用慢速 LLM 重排。
+                rerank_mode = "skipped"
+                final = candidates[:top_k]
+                degraded.append("rerank")
         else:
             rerank_mode = "cross_encoder"
             final = api_result

@@ -17,8 +17,9 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import desc
+from sqlalchemy import bindparam, desc, func
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import ChatMessage, ChatSession, MemoryItem
 from app.utils.files import unique_suffix
@@ -63,23 +64,71 @@ def first_user_message_text(db: Session, session_id: str) -> str:
     return row.content if row else ""
 
 
+def backfill_session_titles(db: Session, sessions: list[ChatSession]) -> dict[str, str]:
+    """批量回填旧会话标题：一次取首条用户消息、一次提交，避免列表接口 N+1。
+
+    返回 `{session_id: 新标题}`；原本标题正常的会话不在返回值里，调用方用
+    原 `session.title` 兜底。标题回填不是真实对话，保留每个会话原
+    `updated_at`，否则历史排序会整体错位。
+    """
+    candidates = [session for session in sessions if is_generic_session_title(session.title)]
+    if not candidates:
+        return {}
+    session_ids = [session.id for session in candidates]
+    ranked = (
+        db.query(
+            ChatMessage.session_id.label("session_id"),
+            ChatMessage.content.label("content"),
+            func.row_number()
+            .over(
+                partition_by=ChatMessage.session_id,
+                order_by=(ChatMessage.created_at.asc(), ChatMessage.id.asc()),
+            )
+            .label("rn"),
+        )
+        .filter(ChatMessage.session_id.in_(session_ids), ChatMessage.role == "user")
+        .subquery()
+    )
+    first_rows = (
+        db.query(ranked.c.session_id, ranked.c.content)
+        .filter(ranked.c.rn == 1)
+        .all()
+    )
+    content_by_id = {row.session_id: row.content for row in first_rows}
+
+    titles: dict[str, str] = {}
+    mappings: list[dict] = []
+    for session in candidates:
+        title = derive_session_title(content_by_id.get(session.id, ""))
+        if not title:
+            continue
+        titles[session.id] = title
+        mappings.append(
+            {"b_id": session.id, "b_title": title, "b_updated_at": session.updated_at}
+        )
+    if mappings:
+        table = ChatSession.__table__
+        stmt = (
+            table.update()
+            .where(table.c.id == bindparam("b_id"))
+            .values(title=bindparam("b_title"), updated_at=bindparam("b_updated_at"))
+        )
+        db.execute(stmt, mappings)
+        db.commit()
+        for session in candidates:
+            if session.id in titles:
+                set_committed_value(session, "title", titles[session.id])
+    return titles
+
+
 def backfill_session_title(db: Session, session: ChatSession) -> str:
     """旧会话标题还是「学习对话」时，用第一条用户消息补一个标题。
 
-    标题回填不是一次真实对话，不能改动 updated_at，否则历史排序会整体错位。
+    单会话调用保留给非列表场景；列表接口请用 `backfill_session_titles`。
     """
     if not is_generic_session_title(session.title):
         return session.title
-    title = derive_session_title(first_user_message_text(db, session.id))
-    if title:
-        # 显式带上原 updated_at，绕开 onupdate=datetime.now
-        db.query(ChatSession).filter(ChatSession.id == session.id).update(
-            {ChatSession.title: title, ChatSession.updated_at: session.updated_at},
-            synchronize_session=False,
-        )
-        db.commit()
-        db.refresh(session)
-    return session.title
+    return backfill_session_titles(db, [session]).get(session.id, session.title)
 
 
 # 压缩窗口要和 chat_agent 的历史窗口对齐，否则「未压缩但已被截断」的

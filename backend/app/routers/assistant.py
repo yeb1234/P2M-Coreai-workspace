@@ -68,7 +68,7 @@ from app.services.llm import (
 from app.services.llm_client import OpenAICompatibleClient
 from app.services.memory import (
     append_message,
-    backfill_session_title,
+    backfill_session_titles,
     decode_references,
     ensure_session,
     maybe_compress,
@@ -520,10 +520,11 @@ def list_sessions(
             .limit(limit)
             .all()
         )
+        backfilled_titles = backfill_session_titles(db, rows)
         return [
             {
                 "id": row.id,
-                "title": backfill_session_title(db, row),
+                "title": backfilled_titles.get(row.id, row.title),
                 "scope": row.scope,
                 "video_id": row.video_id,
                 "message_count": row.message_count,

@@ -11,7 +11,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import ChatMessage, ChatSession
-from app.services.memory import maybe_compress, load_conversation
+from app.services.memory import (
+    backfill_session_titles,
+    load_conversation,
+    maybe_compress,
+)
 
 
 def _make_db():
@@ -128,5 +132,57 @@ def test_first_compression_accepts_null_pointer(monkeypatch):
         session = db.query(ChatSession).filter(ChatSession.id == "cache-window").one()
         assert session.summary == "首次摘要"
         assert session.summary_upto_message_id == "20260101000000000000024"
+    finally:
+        db.close()
+
+
+def test_backfill_session_titles_batches_and_keeps_updated_at():
+    """多个旧会话批量回填标题，且不改变历史排序用的 updated_at。"""
+    db = _make_db()
+    try:
+        base = datetime(2026, 1, 1, 0, 0, 0)
+        for index, sid in enumerate(("old-a", "old-b", "normal")):
+            db.add(
+                ChatSession(
+                    id=sid,
+                    title="学习对话" if sid.startswith("old") else "已有标题",
+                    message_count=2,
+                    updated_at=base + timedelta(minutes=index),
+                )
+            )
+            db.add_all(
+                [
+                    ChatMessage(
+                        id=f"{sid}-u1",
+                        session_id=sid,
+                        role="user",
+                        content=f"第一条用户消息 {sid}。后面还有补充",
+                        created_at=base + timedelta(seconds=1),
+                    ),
+                    ChatMessage(
+                        id=f"{sid}-u2",
+                        session_id=sid,
+                        role="user",
+                        content="第二条用户消息不应成为标题",
+                        created_at=base + timedelta(seconds=2),
+                    ),
+                ]
+            )
+        db.commit()
+        sessions = db.query(ChatSession).order_by(ChatSession.id.asc()).all()
+
+        titles = backfill_session_titles(db, sessions)
+
+        assert titles == {
+            "old-a": "第一条用户消息 old-a",
+            "old-b": "第一条用户消息 old-b",
+        }
+        assert "normal" not in titles
+        db.expire_all()
+        rows = {row.id: row for row in db.query(ChatSession).all()}
+        assert rows["old-a"].title == "第一条用户消息 old-a"
+        assert rows["old-b"].title == "第一条用户消息 old-b"
+        assert rows["old-a"].updated_at == base
+        assert rows["old-b"].updated_at == base + timedelta(minutes=1)
     finally:
         db.close()

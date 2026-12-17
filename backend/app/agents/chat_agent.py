@@ -1967,8 +1967,20 @@ async def _stream_chat_impl(
                         reverse=True,
                     )[:5]
                 else:
-                    # 模型没调检索工具（纯概念题 / 闲聊），退化成一次独立检索
-                    ref_result = hybrid_search(retrieval_query, top_k=6, candidate_k=30, use_rerank=True)
+                    # 模型没调检索工具（纯概念题 / 闲聊），退化成一次独立检索。
+                    # 这是回答后的延伸卡片，不是主回答本身：只给单次短超时的
+                    # API 重排机会，失败就保留 RRF 排序，不降到慢速 LLM listwise，
+                    # 避免上游限流/超时把 SSE 收尾拖住几十秒。
+                    ref_result = hybrid_search(
+                        retrieval_query,
+                        top_k=6,
+                        candidate_k=30,
+                        use_rerank=True,
+                        allow_llm_rerank=False,
+                        rerank_attempt_limit=1,
+                        rerank_timeout_s=3.0,
+                        rerank_wait_limit_s=0.5,
+                    )
                     # 只保留真正相关的片段：低于 0.5 的多是「词面沾边」，点了也是浪费时间
                     strong = [h for h in ref_result["hits"] if (h.vector_score or 0) >= 0.5]
                     # 没有强相关结果就不硬塞低分片段：正文已经说“没有”

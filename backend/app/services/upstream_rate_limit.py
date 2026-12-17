@@ -184,8 +184,13 @@ class SlidingWindowLimiter:
                 wait = max(wait, self.window_s)
         return max(0.0, wait)
 
-    def acquire(self, tokens: int = 1) -> None:
-        """阻塞直到窗口允许发一个请求，并记入窗口。"""
+    def acquire(self, tokens: int = 1, *, max_wait_s: float | None = None) -> bool:
+        """阻塞直到窗口允许发一个请求，并记入窗口。
+
+        max_wait_s 不为 None 时作为「最多愿意等多久」的预算：如果本次需要的
+        等待会超出预算，立即返回 False 且不记入窗口。默认 None 保持原来的无限
+        等待语义；返回 True 表示已成功占用窗口（老调用方可以忽略返回值）。
+        """
         tokens = max(1, int(tokens))
         # 单次请求本身超过整分钟预算时不至于永久阻塞：允许单独放行，由服务端兜底
         effective_tokens = tokens
@@ -210,7 +215,9 @@ class SlidingWindowLimiter:
                     self.total_requests += 1
                     self.total_tokens += tokens
                     self.total_wait_s += waited_total
-                    return
+                    return True
+            if max_wait_s is not None and waited_total + wait > max_wait_s:
+                return False
             sleep_s = min(max(wait, 0.01), 1.0)
             self._sleeper(sleep_s)
             waited_total += sleep_s

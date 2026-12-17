@@ -79,6 +79,20 @@ def test_sliding_window_rpm_waits_for_window():
     assert limiter.total_requests == 3
 
 
+def test_acquire_max_wait_returns_false_without_blocking_or_recording():
+    fake = FakeClock()
+    limiter = SlidingWindowLimiter(
+        "test-budget", rpm=2, tpm=0, window_s=60, clock=fake.clock, sleeper=fake.sleep
+    )
+    assert limiter.acquire(1) is True
+    assert limiter.acquire(1) is True
+    # 下一次需要等满 60 秒，超出 1 秒预算：立即放弃、不睡、不占新窗口名额
+    assert limiter.acquire(1, max_wait_s=1.0) is False
+    assert fake.now == 0.0
+    assert fake.sleeps == []
+    assert limiter.total_requests == 2
+
+
 def test_sliding_window_tpm_releases_after_oldest_expires():
     fake = FakeClock()
     limiter = SlidingWindowLimiter(
@@ -208,8 +222,9 @@ class _NoopLimiter:
         self.acquired = 0
         self.penalties = 0
 
-    def acquire(self, tokens=1):
+    def acquire(self, tokens=1, *, max_wait_s=None):
         self.acquired += 1
+        return True
 
     def penalize(self, seconds):
         self.penalties += 1

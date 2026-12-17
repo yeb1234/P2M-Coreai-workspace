@@ -57,10 +57,14 @@ def rerank(
     *,
     top_n: int | None = None,
     timeout_s: float | None = None,
+    attempt_limit: int | None = None,
+    wait_limit_s: float | None = None,
 ) -> list[tuple[int, float]] | None:
     """返回 [(原始下标, 相关性分数)]，按分数降序。
 
     失败返回 None —— 调用方应当 fallback 到 LLM 重排，而不是让检索挂掉。
+    attempt_limit / wait_limit_s 供回答后的补充引用等「可等可不等的非关键
+    重排」收紧等待预算；默认沿用 settings 里的完整重试策略。
     """
     if not rerank_available():
         return None
@@ -71,7 +75,7 @@ def rerank(
         return None
 
     timeout = float(timeout_s or settings.rerank_timeout_s or 12.0)
-    max_attempts = max(1, int(settings.rerank_max_retries or 4))
+    max_attempts = max(1, int(attempt_limit or settings.rerank_max_retries or 4))
     base_s = float(settings.rerank_retry_base_s or 1.0)
     max_s = float(settings.rerank_retry_max_s or 20.0)
     check_docs = [(d or "")[:1200] for d in documents]
@@ -97,7 +101,12 @@ def rerank(
     data = None
     last_error = "未知错误"
     for attempt in range(max_attempts):
-        limiter.acquire(estimated_tokens)
+        if not limiter.acquire(estimated_tokens, max_wait_s=wait_limit_s):
+            logger.warning(
+                "rerank 客户端限流等待超过 %.2fs，跳过本次重排",
+                float(wait_limit_s or 0.0),
+            )
+            return None
         try:
             with httpx.Client(timeout=timeout) as client:
                 resp = client.post(settings.rerank_api_url, json=body, headers=headers)
@@ -174,7 +183,7 @@ def rerank(
         break
 
     if data is None:
-        logger.warning("rerank 调用失败（%s），回退到 LLM 重排", last_error)
+        logger.warning("rerank 调用失败（%s），返回 None 由调用方降级", last_error)
         return None
 
     results = data.get("results")

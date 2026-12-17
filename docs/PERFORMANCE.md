@@ -15,6 +15,22 @@
 
 ### 2026-12-17
 
+#### v7.7.3：继续收口三项剩余性能热点
+
+- **改了什么**：
+  - 前端 keep-alive 加 LRU 上限 `MAX_KEEP_ALIVE_PAGES = 8`（`components/layout/AppLayout.tsx`）：按最近访问顺序保留最近 8 个页面，超出时销毁最久未访问页面；保活页面保持原有挂载顺序，不在切换时移动 DOM；当前页永远保留。
+  - 会话列表标题回填批量化（`services/memory.py::backfill_session_titles`）：对标题仍是通用文案的旧会话，用一次窗口函数查询取每个会话首条用户消息，再用一条 Core executemany UPDATE 提交；保留各会话原 `updated_at`，`list_sessions` 不再逐条查询 + 逐条 commit；单会话 `backfill_session_title` 保留兼容。
+  - 回答后补充视频引用的 rerank 增加可控预算：`upstream_rate_limit.SlidingWindowLimiter.acquire` 支持可选 `max_wait_s`（超出预算立即返回 `False`、不睡眠不占名额，默认行为不变）；`rerank_client.rerank` 新增 `attempt_limit` / `wait_limit_s`；`hybrid_search` 新增 `allow_llm_rerank` / `rerank_attempt_limit` / `rerank_timeout_s` / `rerank_wait_limit_s` 并透传；`chat_agent.py` 回答后的延伸引用改用单次尝试、3s 超时、0.5s 限流等待、失败保留 RRF 排序（`rerank_mode="skipped"`、`degraded` 记 `rerank`），不降到慢速 LLM listwise。正常 `search_videos` 工具仍走完整重试与 LLM 降级。
+- **优化前**：
+  - keep-alive 无上限，访问页面越多，隐藏 DOM、定时器和订阅常驻越多；
+  - 旧会话标题回填在列表循环里逐条查首条消息、逐条 commit + refresh；
+  - 补充引用在 SiliconFlow rerank 429/超时后会重试 4 次（每次最长 12s、退避到 20s，并可能等待共享冷却），失败还会退到约 5s 级的 LLM listwise，最坏把 SSE 收尾拖住几十秒，而它只是回答后的延伸卡片。
+- **优化后（结构性收益，未编造毫秒数）**：
+  - 长时间浏览 20+ 页面时，隐藏页面数量封顶 8 个；最近使用的页面（含正在轮询的页面）保持原实例，切回旧页面才会重新挂载；
+  - 会话列表标题回填从 N 次 SELECT + N 次 commit 降为 1 次首条消息查询 + 1 次批次 UPDATE；
+  - 回答后补充引用在 rerank 不可用时最坏约 3.5s（3s 请求超时 + 0.5s 客户端限流等待）就退回 RRF 排序，不再触发多轮退避或 LLM 重排；正常 rerank 成功时仍走 cross-encoder，引用卡片质量口径不变。
+- **依据**：`frontend/src/__tests__` 全量 62 文件 / 479 用例通过、`npm run build` 通过；后端定向 26 passed（含新增 `test_acquire_max_wait_returns_false_without_blocking_or_recording`、`test_backfill_session_titles_batches_and_keeps_updated_at`）；后端全量套件含实时探活/外部依赖用例，本轮未等到结束，因此未宣称全量通过。
+
 #### v7.7.2：全量性能审计与低风险热点修复
 
 - **改了什么**：

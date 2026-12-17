@@ -105,14 +105,18 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
    * 现在只挂载「访问过的」页面，切走时 display:none 而不是销毁 DOM。
    * 不一次性挂 29 个页面（那会把全部 lazy chunk 都拉下来），
    * 而是访问一个加一个 —— 首次进入的开销和原来一样。
+   * 最多保留最近使用的 8 个页面（LRU）：再老的页面切回时重新挂载，
+   * 避免长时间使用后几十个页面的 DOM、定时器和订阅一直常驻内存。
    *
-   * 副作用：页面的 setInterval / 事件订阅在隐藏后仍然活着。
+   * 副作用：保活页面的 setInterval / 事件订阅在隐藏后仍然活着。
    * 这是有意的 —— 计时器、任务轮询本来就应该跨页面继续跑，
    * 切走就停反而会让番茄钟中断。
    */
+  const MAX_KEEP_ALIVE_PAGES = 8;
   const [mountedIds, setMountedIds] = useState<string[]>(() =>
     currentPage ? [currentPage.id] : []
   );
+  const recentlyUsedRef = useRef<string[]>(currentPage ? [currentPage.id] : []);
   const mainRef = useRef<HTMLElement | null>(null);
   const scrollByPath = useRef<Record<string, number>>({});
   const activeKey = currentPage?.path ?? '';
@@ -130,9 +134,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ storesReady = true }) => {
 
   useEffect(() => {
     if (!currentPage) return;
-    setMountedIds((prev) =>
-      prev.includes(currentPage.id) ? prev : [...prev, currentPage.id]
-    );
+    const id = currentPage.id;
+    const recent = [id, ...recentlyUsedRef.current.filter((pageId) => pageId !== id)];
+    recentlyUsedRef.current = recent;
+    setMountedIds((prev) => {
+      const keep = new Set(recent.slice(0, MAX_KEEP_ALIVE_PAGES));
+      const next = prev.filter((pageId) => keep.has(pageId));
+      if (!next.includes(id)) next.push(id);
+      return next.length === prev.length && next.every((pageId, i) => pageId === prev[i])
+        ? prev
+        : next;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage?.id]);
 
